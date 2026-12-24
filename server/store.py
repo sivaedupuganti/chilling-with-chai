@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from server.english_words import ENGLISH_CODENAMES_WORDS
 from server.prompts import RAW_PROMPTS
 from server.starshot_bank import STARSHOT_QUESTIONS
 from server.telugu_words import TELUGU_CODENAMES_WORDS
@@ -267,6 +268,25 @@ def _default_games() -> List[Dict]:
         },
     }
 
+    english_codenames_live = {
+        "id": "english-codenames",
+        "slug": "english-codenames",
+        "title": "English Codenames",
+        "tagline": "Classic two-team word association! Separate views for Spymaster (full color key) and Operatives with 1,000+ words.",
+        "icon": "🕵️",
+        "template": "codenames",
+        "theme": "ocean",
+        "minPlayers": 2,
+        "maxPlayers": 16,
+        "settings": {
+            "targetScore": 25,
+            "timerSeconds": 0,
+        },
+        "content": {
+            "words": [{"en": w, "te": ""} for w in ENGLISH_CODENAMES_WORDS],
+        },
+    }
+
     telugu_codenames_live = {
         "id": "telugu-codenames",
         "slug": "telugu-codenames",
@@ -308,6 +328,7 @@ def _default_games() -> List[Dict]:
 
     return [
         wrap(starshot_live, featured=True),
+        wrap(english_codenames_live, featured=True),
         wrap(telugu_codenames_live, featured=True),
         wrap(flag_quest_live, featured=True),
         wrap(bubble_hop_live, featured=True),

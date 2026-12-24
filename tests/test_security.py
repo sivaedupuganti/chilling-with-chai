@@ -150,6 +150,8 @@ class TestSecurityControls(unittest.TestCase):
             handle_action({"type": "join_room", "clientId": "p1", "code": code, "name": "Alice"})
             for action in (
                 {"type": "update_settings", "clientId": "p1", "code": code, "targetScore": 99},
+                {"type": "start_game", "clientId": "p1", "code": code},
+                {"type": "next_round", "clientId": "p1", "code": code},
                 {"type": "merge_groups", "clientId": "p1", "code": code, "sourceGroupId": "a", "targetGroupId": "b"},
                 {"type": "split_player", "clientId": "p1", "code": code, "groupId": "a", "playerId": "p1"},
                 {"type": "lock_scores", "clientId": "p1", "code": code},

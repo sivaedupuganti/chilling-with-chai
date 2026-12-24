@@ -2864,53 +2864,70 @@
             }
           </div>
 
-          <div class="panel-card">
-            <h2>${esc(room.gameTitle)} Settings</h2>
-            <p>${esc(room.gameTagline)}</p>
-            ${renderTriviaModifierPills(room)}
-            <div class="settings-row">
-              <div class="seg-group">
-                <span class="field-label">${
-                  room.template === "bubble-pop"
-                    ? "Words to Win"
-                    : room.template === "starshot"
-                    ? "Points to Win (×10 km)"
-                    : "Points to Win"
-                }</span>
-                <div class="seg-buttons">
-                  ${(room.template === "starshot" ? [250, 350, 500, 700] : [10, 15, 25, 35])
-                    .map(
-                      (val) => `<button class="seg-btn ${room.settings.targetScore === val ? "active" : ""}" data-target-score="${val}">${val}</button>`
-                    )
-                    .join("")}
-                </div>
-              </div>
-              <div class="seg-group">
-                <span class="field-label">Round Timer</span>
-                <div class="seg-buttons">
-                  ${timerOptions
-                    .map(
-                      (opt) => `<button class="seg-btn ${room.settings.timerSeconds === opt.v ? "active" : ""}" data-timer-sec="${opt.v}">${opt.label}</button>`
-                    )
-                    .join("")}
-                </div>
-              </div>
-              ${
-                room.template === "starshot"
-                  ? `<div class="seg-group">
-                       <span class="field-label">Live Fact-Check (New Answers)</span>
+          ${
+            room.isHost
+              ? `<div class="panel-card">
+                   <h2>${esc(room.gameTitle)} Settings</h2>
+                   <p>${esc(room.gameTagline)}</p>
+                   ${renderTriviaModifierPills(room)}
+                   <div class="settings-row">
+                     <div class="seg-group">
+                       <span class="field-label">${
+                         room.template === "bubble-pop"
+                           ? "Words to Win"
+                           : room.template === "starshot"
+                           ? "Points to Win (×10 km)"
+                           : "Points to Win"
+                       }</span>
                        <div class="seg-buttons">
-                         <button class="seg-btn ${room.settings.liveValidation !== false ? "active" : ""}" data-live-val="true">🛰️ On</button>
-                         <button class="seg-btn ${room.settings.liveValidation === false ? "active" : ""}" data-live-val="false">Off</button>
+                         ${(room.template === "starshot" ? [250, 350, 500, 700] : [10, 15, 25, 35])
+                           .map(
+                             (val) => `<button class="seg-btn ${room.settings.targetScore === val ? "active" : ""}" data-target-score="${val}">${val}</button>`
+                           )
+                           .join("")}
                        </div>
-                     </div>`
-                  : ""
-              }
-            </div>
-            <button id="btn-start-game" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"}>
-              ${canStart ? "Start Game →" : "Need at least 2 players"}
-            </button>
-          </div>
+                     </div>
+                     <div class="seg-group">
+                       <span class="field-label">Round Timer</span>
+                       <div class="seg-buttons">
+                         ${timerOptions
+                           .map(
+                             (opt) => `<button class="seg-btn ${room.settings.timerSeconds === opt.v ? "active" : ""}" data-timer-sec="${opt.v}">${opt.label}</button>`
+                           )
+                           .join("")}
+                       </div>
+                     </div>
+                     ${
+                       room.template === "starshot"
+                         ? `<div class="seg-group">
+                              <span class="field-label">Live Fact-Check (New Answers)</span>
+                              <div class="seg-buttons">
+                                <button class="seg-btn ${room.settings.liveValidation !== false ? "active" : ""}" data-live-val="true">🛰️ On</button>
+                                <button class="seg-btn ${room.settings.liveValidation === false ? "active" : ""}" data-live-val="false">Off</button>
+                              </div>
+                            </div>`
+                         : ""
+                     }
+                   </div>
+                   <button id="btn-start-game" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"}>
+                     ${canStart ? "Start Game →" : "Need at least 2 players"}
+                   </button>
+                 </div>`
+              : `<div class="panel-card lobby-waiting-card">
+                   <div class="lobby-waiting-head">
+                     <span class="lobby-waiting-icon" aria-hidden="true">${esc(room.gameIcon || "🎮")}</span>
+                     <div>
+                       <h2>${esc(room.gameTitle)}</h2>
+                       <p>${esc(room.gameTagline)}</p>
+                     </div>
+                   </div>
+                   ${renderTriviaModifierPills(room)}
+                   <div class="lobby-waiting-status">
+                     <span class="join-link-live-dot" aria-hidden="true"></span>
+                     <span>You're in! Waiting for the host to start the game…</span>
+                   </div>
+                 </div>`
+          }
         </div>
       </section>
     `;
@@ -3519,6 +3536,7 @@
     const me = getMe();
     const joinUrl = buildJoinUrl(room.code);
     const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 170) : "";
+    const isTelugu = room.gameId === "telugu-codenames" || (room.gameTitle || "").includes("తెలుగు");
     const redPlayers = room.players.filter((p) => p.team === "red");
     const bluePlayers = room.players.filter((p) => p.team === "blue");
     const redSpy = redPlayers.filter((p) => p.cnRole === "spymaster");
@@ -3565,19 +3583,26 @@
             <div class="cn-brand-row">
               <span class="cn-emoji">${esc(room.gameIcon || "🕵️")}</span>
               <div>
-                <h2>${esc(room.gameTitle || "తెలుగు Codenames")}</h2>
-                <p>${esc(room.gameTagline || "Telugu words in English — two teams, separate Spymaster & Team views!")}</p>
+                <h2>${esc(room.gameTitle || "Codenames")}</h2>
+                <p>${esc(room.gameTagline || "Two teams, separate Spymaster & Team views!")}</p>
               </div>
             </div>
             <div class="cn-rules-mini">
-              <span><strong>Spymaster (క్లూ ఇచ్చేవారు)</strong> sees the full color key and gives a 1-word clue + count.</span>
-              <span><strong>Operatives (జట్టు సభ్యులు)</strong> see clean cards and guess their team's words. Avoid the Assassin ☠️!</span>
+              <span><strong>${isTelugu ? "Spymaster (క్లూ ఇచ్చేవారు)" : "Spymaster"}</strong> sees the full color key and gives a 1-word clue + count.</span>
+              <span><strong>${isTelugu ? "Operatives (జట్టు సభ్యులు)" : "Operatives"}</strong> see clean cards and guess their team's words. Avoid the Assassin ☠️!</span>
             </div>
             <div class="cn-lobby-actions">
-              ${room.isHost ? `<button id="cn-shuffle-btn" class="btn btn-ghost btn-sm">🔀 Shuffle Teams</button>` : ""}
-              <button id="cn-start-btn" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"}>
-                ${canStart ? "Start Game →" : "Need at least 2 players"}
-              </button>
+              ${
+                room.isHost
+                  ? `<button id="cn-shuffle-btn" class="btn btn-ghost btn-sm">🔀 Shuffle Teams</button>
+                     <button id="cn-start-btn" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"}>
+                       ${canStart ? "Start Game →" : "Need at least 2 players"}
+                     </button>`
+                  : `<div class="lobby-waiting-status">
+                       <span class="join-link-live-dot" aria-hidden="true"></span>
+                       <span>Pick your team &amp; role below — waiting for host to start…</span>
+                     </div>`
+              }
             </div>
           </div>
         </div>
@@ -3585,7 +3610,7 @@
         <div class="cn-teams-grid">
           <div class="panel-card cn-team-card cn-team-red">
             <div class="cn-team-head">
-              <h3>🔴 Red Team <span class="cn-te-sub">ఎరుపు జట్టు</span></h3>
+              <h3>🔴 Red Team${isTelugu ? ` <span class="cn-te-sub">ఎరుపు జట్టు</span>` : ""}</h3>
               <span class="cn-count-pill">${redPlayers.length}</span>
             </div>
             <div class="cn-role-section">
@@ -3608,7 +3633,7 @@
 
           <div class="panel-card cn-team-card cn-team-blue">
             <div class="cn-team-head">
-              <h3>🔵 Blue Team <span class="cn-te-sub">నీలం జట్టు</span></h3>
+              <h3>🔵 Blue Team${isTelugu ? ` <span class="cn-te-sub">నీలం జట్టు</span>` : ""}</h3>
               <span class="cn-count-pill">${bluePlayers.length}</span>
             </div>
             <div class="cn-role-section">
@@ -3658,15 +3683,20 @@
          </div>`
       : "";
 
+    const isTelugu = room.gameId === "telugu-codenames" || (cn.board || []).some((c) => Boolean(c.telugu));
     const roleBanner = isFinished
       ? `<div class="cn-status-banner cn-banner-win-${esc(cn.winner || "red")}">
            <div>
              <strong>${cn.winner === "red" ? "🔴 Red Team Wins!" : "🔵 Blue Team Wins!"}</strong>
-             <span>${cn.winReason === "assassin" ? " — The other team hit the Assassin card ☠️!" : " — Found all their Telugu words!"}</span>
+             <span>${cn.winReason === "assassin" ? " — The other team hit the Assassin card ☠️!" : isTelugu ? " — Found all their Telugu words!" : " — Found all their words!"}</span>
            </div>
            <div class="cn-win-btns">
-             <button id="cn-new-board" class="btn btn-gold btn-sm">New Board →</button>
-             <button id="cn-back-lobby" class="btn btn-ghost btn-sm">Teams Lobby</button>
+             ${
+               room.isHost
+                 ? `<button id="cn-new-board" class="btn btn-gold btn-sm">New Board →</button>
+                    <button id="cn-back-lobby" class="btn btn-ghost btn-sm">Teams Lobby</button>`
+                 : `<span class="pill pill-round">Waiting for host...</span>`
+             }
            </div>
          </div>`
       : canSeeKey
@@ -3941,6 +3971,9 @@
     document.getElementById("cn-request-hint-btn")?.addEventListener("click", async () => {
       const res = await sendAction({ type: "cn_request_hint" });
       if (res?.type === "error") showToast(res.message, true);
+      else if (res?.noHints || (res?.ok && Array.isArray(res.hints) && res.hints.length === 0)) {
+        showToast(res.message || "No safe clue hints found — your hint charge wasn't used.");
+      }
     });
     const highlightHintWords = (wordsCsv) => {
       const targetSet = new Set(

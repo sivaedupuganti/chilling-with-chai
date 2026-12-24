@@ -404,6 +404,8 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
 
         if action_type in ("start_game", "next_round"):
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can start the game."}
             if len(room["players"]) < 2:
                 add_bot_players(room, count=2 - len(room["players"]))
             if action_type == "start_game" and room["phase"] != Phases.LOBBY:
@@ -532,8 +534,15 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
         if action_type == "cn_request_hint":
             hints = codenames_request_hint(room, client_id)
             if hints is not None:
-                broadcast_room(room, event="cn_hint")
-                return 200, {"ok": True, "hints": hints}
+                if hints:
+                    broadcast_room(room, event="cn_hint")
+                    return 200, {"ok": True, "hints": hints}
+                return 200, {
+                    "ok": True,
+                    "hints": [],
+                    "noHints": True,
+                    "message": "No safe clue hints found for the remaining words — your hint charge wasn't used.",
+                }
             return 400, {"type": "error", "message": "Hints are limited to 2 per game on your Spymaster clue turn."}
 
         if action_type == "reveal_now":

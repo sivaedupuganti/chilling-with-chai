@@ -4445,3 +4445,49 @@ code {
     width: 100%;
   }
 }
+
+.lobby-waiting-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lobby-waiting-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lobby-waiting-head h2 {
+  margin: 0 0 3px;
+}
+
+.lobby-waiting-head p {
+  margin: 0;
+}
+
+.lobby-waiting-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.65rem;
+  flex-shrink: 0;
+}
+
+.lobby-waiting-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-border);
+  color: var(--teal-deep);
+  font-size: 0.92rem;
+  font-weight: 700;
+}

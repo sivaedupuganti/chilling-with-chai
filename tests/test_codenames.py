@@ -10,11 +10,14 @@ from server.game_logic import (
     codenames_give_clue,
     codenames_guess_card,
     codenames_request_hint,
+    codenames_spymaster_hints,
     create_room,
     serialize_room_for_client,
     start_round,
 )
+from server.english_words import ENGLISH_CODENAMES_WORDS
 from server.store import ADMIN_EMAIL, store
+from server.telugu_clues import CLUE_THEMES
 from server.telugu_words import TELUGU_CODENAMES_WORDS
 
 
@@ -232,11 +235,110 @@ class TestTeluguCodenames(unittest.TestCase):
         self.assertTrue(codenames_end_turn(room, "p4"))
         self.assertIsNone(codenames_request_hint(room, "p1"))
 
+    def test_clue_themes_cover_all_words_and_avoid_assassin(self):
+        word_set = {w["en"].upper() for w in TELUGU_CODENAMES_WORDS}
+        all_theme_words = set().union(*CLUE_THEMES.values())
+        self.assertEqual(word_set - all_theme_words, set())
+        self.assertEqual(all_theme_words - word_set, set())
+
+        room = _make_codenames_room()
+        for _ in range(100):
+            start_round(room)
+            cn = room["codenames"]
+            assassin_words = {c["word"].upper() for c in cn["board"] if c["role"] == "assassin"}
+            for team in ("red", "blue"):
+                hints = codenames_spymaster_hints(room, team)
+                self.assertTrue(hints, f"Expected non-empty hints for {team}")
+                for h in hints:
+                    self.assertFalse(CLUE_THEMES[h["clue"]] & assassin_words)
+
+    def test_empty_hint_does_not_spend_charge(self):
+        room = _make_codenames_room()
+        start_round(room)
+        cn = room["codenames"]
+        cn["turn"] = "blue"
+        cn["turnPhase"] = "clue"
+        # Replace all blue words with unknown tokens so no theme can match
+        for card in cn["board"]:
+            if card["role"] == "blue":
+                card["word"] = "ZZZZ_UNKNOWN"
+        hints = codenames_request_hint(room, "p3")
+        self.assertEqual(hints, [])
+        self.assertEqual(serialize_room_for_client(room, "p3")["codenames"]["hintsLeft"], 2)
+
     def test_published_live_in_arcade(self):
         public_ids = [g["id"] for g in store.list_public_games()]
         self.assertIn("telugu-codenames", public_ids)
         studio_games = store.list_studio_games({"email": ADMIN_EMAIL, "role": "admin"})
         game = next((g for g in studio_games if g["id"] == "telugu-codenames"), None)
+        self.assertIsNotNone(game)
+        self.assertEqual(game["stage"], "live")
+        self.assertTrue(game["published"])
+        self.assertEqual(game["template"], "codenames")
+
+
+class TestEnglishCodenames(unittest.TestCase):
+    def _make_english_room(self):
+        cfg = {
+            "id": "english-codenames",
+            "title": "English Codenames",
+            "template": "codenames",
+            "content": {"words": [{"en": w, "te": ""} for w in ENGLISH_CODENAMES_WORDS]},
+        }
+        room = create_room("ENG1", "p1", game_config=cfg)
+        add_or_reconnect_player(room, "p1", "Alice")
+        add_or_reconnect_player(room, "p2", "Bob")
+        add_or_reconnect_player(room, "p3", "Carol")
+        add_or_reconnect_player(room, "p4", "Dave")
+        codenames_assign_role(room, "p1", "red", "spymaster")
+        codenames_assign_role(room, "p2", "red", "operative")
+        codenames_assign_role(room, "p3", "blue", "spymaster")
+        codenames_assign_role(room, "p4", "blue", "operative")
+        return room
+
+    def test_word_bank_size_and_uniqueness(self):
+        self.assertGreaterEqual(len(ENGLISH_CODENAMES_WORDS), 500)
+        seen = set()
+        for word in ENGLISH_CODENAMES_WORDS:
+            self.assertTrue(word)
+            self.assertEqual(word, word.strip().upper())
+            self.assertNotIn("_", word)
+            self.assertNotIn(word, seen, f"Duplicate word: {word}")
+            seen.add(word)
+
+    def test_no_repeated_words_across_twenty_games(self):
+        room = self._make_english_room()
+        seen = set()
+        for _ in range(20):
+            start_round(room)
+            board_words = {c["word"] for c in room["codenames"]["board"]}
+            self.assertEqual(len(board_words), 25)
+            self.assertEqual(seen.intersection(board_words), set())
+            seen.update(board_words)
+
+    def test_english_spymaster_hints_avoid_assassin(self):
+        room = self._make_english_room()
+        start_round(room)
+        cn = room["codenames"]
+        cn["turn"] = "red"
+        cn["board"][0]["word"], cn["board"][0]["role"] = "OCEAN", "red"
+        cn["board"][1]["word"], cn["board"][1]["role"] = "WHALE", "red"
+        cn["board"][2]["word"], cn["board"][2]["role"] = "SHARK", "red"
+        cn["board"][3]["word"], cn["board"][3]["role"] = "PLANET", "red"
+        cn["board"][4]["word"], cn["board"][4]["role"] = "COMET", "red"
+        cn["board"][5]["word"], cn["board"][5]["role"] = "STAR", "assassin"
+
+        hints = codenames_request_hint(room, "p1")
+        self.assertIsNotNone(hints)
+        clues = [h["clue"] for h in hints]
+        self.assertIn("OCEAN", clues)
+        self.assertNotIn("SPACE", clues)  # STAR is assassin!
+
+    def test_published_live_in_arcade(self):
+        public_ids = [g["id"] for g in store.list_public_games()]
+        self.assertIn("english-codenames", public_ids)
+        studio_games = store.list_studio_games({"email": ADMIN_EMAIL, "role": "admin"})
+        game = next((g for g in studio_games if g["id"] == "english-codenames"), None)
         self.assertIsNotNone(game)
         self.assertEqual(game["stage"], "live")
         self.assertTrue(game["published"])

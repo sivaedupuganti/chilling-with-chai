@@ -20,6 +20,7 @@ from server.starshot_bank import (
     match_starshot_answer,
     normalize_starshot_text,
 )
+from server.english_words import ENGLISH_CLUE_THEMES, ENGLISH_CODENAMES_WORDS
 from server.telugu_clues import CLUE_THEMES
 from server.telugu_words import TELUGU_CODENAMES_WORDS
 
@@ -1391,9 +1392,11 @@ def codenames_spymaster_hints(room: Dict, team: str, limit: int = 6) -> List[Dic
         if e.get("type") == "clue"
     }
 
+    is_telugu = any(c.get("telugu") for c in cn.get("board", []))
+    themes = CLUE_THEMES if is_telugu else ENGLISH_CLUE_THEMES
     own_set = set(own_words)
     suggestions: List[tuple] = []
-    for clue, theme_words in CLUE_THEMES.items():
+    for clue, theme_words in themes.items():
         if clue in used_clues:
             continue
         # Never suggest a clue word that matches an unrevealed assassin card!
@@ -1430,11 +1433,47 @@ def codenames_spymaster_hints(room: Dict, team: str, limit: int = 6) -> List[Dic
         )
 
     suggestions.sort(key=lambda x: x[0], reverse=True)
-    return [item for _, item in suggestions[:limit]]
+    if suggestions:
+        return [item for _, item in suggestions[:limit]]
 
+    # Fallback: if no safe 2+ word theme exists (e.g. scattered hand or endgame),
+    # suggest safe single-word clues avoiding the assassin and opponent words.
+    single_suggestions: List[tuple] = []
+    for clue, theme_words in CLUE_THEMES.items():
+        if clue in used_clues:
+            continue
+        if theme_words & assassin_words:
+            continue
+        matched_own = [w for w in own_words if w in theme_words]
+        if len(matched_own) != 1:
+            continue
+        matched_opp = sorted(theme_words & opp_words)
+        if matched_opp:
+            continue
+        matched_neutral = sorted(theme_words & neutral_words)
+        avoids = matched_neutral
+        risk = "safe" if not avoids else "careful"
+        # Prefer zero neutral hits and more specific (smaller) themes
+        score = (
+            -len(matched_neutral),
+            -len(theme_words),
+            -len(clue),
+        )
+        single_suggestions.append(
+            (
+                score,
+                {
+                    "clue": clue,
+                    "count": 1,
+                    "words": matched_own,
+                    "avoids": avoids,
+                    "risk": risk,
+                },
+            )
+        )
 
-    suggestions.sort(key=lambda x: x[0], reverse=True)
-    return [item for _, item in suggestions[:limit]]
+    single_suggestions.sort(key=lambda x: x[0], reverse=True)
+    return [item for _, item in single_suggestions[:limit]]
 
 
 def codenames_request_hint(room: Dict, player_id: str) -> Optional[List[Dict]]:
@@ -1463,9 +1502,10 @@ def codenames_request_hint(room: Dict, player_id: str) -> Optional[List[Dict]]:
     if cn["hintsUsed"].get(team, 0) >= limit:
         return None
     hints = codenames_spymaster_hints(room, team)
-    cn["hintsUsed"][team] = cn["hintsUsed"].get(team, 0) + 1
-    cn["activeHints"][team] = hints
-    room["updatedAt"] = _now_ms()
+    if hints:
+        cn["hintsUsed"][team] = cn["hintsUsed"].get(team, 0) + 1
+        cn["activeHints"][team] = hints
+        room["updatedAt"] = _now_ms()
     return hints
 
 
@@ -1501,7 +1541,10 @@ def init_codenames_board(room: Dict) -> Dict:
     room["deckIndex"] += 25
     # Fallback if custom word bank has fewer than 25 words
     if len(selected) < 25:
-        fallback = list(TELUGU_CODENAMES_WORDS)
+        if room.get("gameId") == "english-codenames":
+            fallback = [{"en": w, "te": ""} for w in ENGLISH_CODENAMES_WORDS]
+        else:
+            fallback = list(TELUGU_CODENAMES_WORDS)
         random.shuffle(fallback)
         used = {w["en"] for w in selected}
         for fb in fallback:
