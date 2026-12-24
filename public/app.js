@@ -3086,7 +3086,6 @@
 
   function renderDeepDiveReveal(room) {
     const pr = room.currentPrompt || {};
-    const catchRows = room.deepDiveCatch || [];
     return `
       <section class="stage-stack dd-reveal-stage">
         <div class="dd-reveal-header">
@@ -3109,40 +3108,6 @@
         <div id="dd-results-list" class="dd-results-grid">
           ${renderDeepDiveResultCards(room)}
         </div>
-
-        ${
-          catchRows.length
-            ? `<details class="dd-catch-panel" open>
-                 <summary class="dd-catch-summary">
-                   <span>🔭 Mission Log — See How Far Answers Fly</span>
-                   <span class="dd-catch-sub">Highlighted = launched by this room</span>
-                 </summary>
-                 <div class="dd-catch-grid">
-                   ${catchRows
-                     .map((row) => {
-                       const meta = DD_TIER_META[row.tier] || DD_TIER_META.schooler;
-                       return `
-                         <div class="dd-catch-row tier-${esc(row.tier)}">
-                           <div class="dd-catch-row-head">
-                             <span class="dd-tier-pill tier-${esc(row.tier)}">${meta.icon} ${esc(row.label)}</span>
-                             <span class="dd-catch-depth">${Number(row.depth).toLocaleString()} km · +${row.points} pts (${row.totalCount} total)</span>
-                           </div>
-                           <div class="dd-catch-chips">
-                             ${(row.samples || [])
-                               .map(
-                                 (s) =>
-                                   `<span class="dd-catch-chip ${s.guessed ? "guessed" : ""}">${esc(s.name)}</span>`
-                               )
-                               .join("")}
-                           </div>
-                         </div>
-                       `;
-                     })
-                     .join("")}
-                 </div>
-               </details>`
-            : ""
-        }
 
         <div class="host-controls">
           ${
