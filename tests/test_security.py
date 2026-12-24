@@ -84,6 +84,88 @@ class TestSecurityControls(unittest.TestCase):
         ):
             self.assertTrue(check_kids_friendly(safe)[0])
 
+    def test_abuse_guard_temp_ban(self):
+        from server.security import AbuseGuard
+
+        guard = AbuseGuard(max_strikes=3, strike_window_sec=60, ban_seconds=120)
+        self.assertFalse(guard.is_banned("203.0.113.10")[0])
+        self.assertFalse(guard.record_strike("203.0.113.10", 1)[0])
+        self.assertFalse(guard.record_strike("203.0.113.10", 1)[0])
+        banned, dur = guard.record_strike("203.0.113.10", 1)
+        self.assertTrue(banned)
+        self.assertEqual(dur, 120)
+        is_b, retry = guard.is_banned("203.0.113.10")
+        self.assertTrue(is_b)
+        self.assertGreaterEqual(retry, 1)
+        # Localhost is never banned
+        self.assertFalse(guard.record_strike("127.0.0.1", 10)[0])
+
+    def test_bot_ua_probe_path_origin_and_ip_spoofing(self):
+        from server.security import (
+            is_allowed_origin,
+            is_probe_path,
+            is_suspicious_user_agent,
+            resolve_client_ip,
+        )
+
+        self.assertTrue(is_suspicious_user_agent("sqlmap/1.7"))
+        self.assertTrue(is_suspicious_user_agent("Mozilla/5.0 Nikto/2.1.6"))
+        self.assertFalse(is_suspicious_user_agent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"))
+
+        self.assertTrue(is_probe_path("/.env"))
+        self.assertTrue(is_probe_path("/.git/config"))
+        self.assertTrue(is_probe_path("/wp-login.php"))
+        self.assertTrue(is_probe_path("/../../etc/passwd"))
+        self.assertFalse(is_probe_path("/api/arcade/games"))
+        self.assertFalse(is_probe_path("/play"))
+
+        self.assertTrue(is_allowed_origin("", "chillinwithchai.fun"))
+        self.assertTrue(is_allowed_origin("https://chillinwithchai.fun", "chillinwithchai.fun"))
+        self.assertFalse(is_allowed_origin("https://evil.example", "chillinwithchai.fun"))
+        self.assertFalse(is_allowed_origin("null", "chillinwithchai.fun"))
+
+        # Uses rightmost proxy IP to resist spoofed leftmost X-Forwarded-For headers
+        self.assertEqual(
+            resolve_client_ip("10.0.0.1", "1.1.1.1, 2.2.2.2, 198.51.100.42"),
+            "198.51.100.42",
+        )
+
+    def test_draft_preview_token_scoping(self):
+        from server.auth import create_draft_preview_token, verify_draft_preview_token
+        from server.store import ADMIN_EMAIL, store
+
+        tok = create_draft_preview_token(ADMIN_EMAIL, "game-alpha")
+        self.assertIsNotNone(verify_draft_preview_token(tok, "game-alpha", store))
+        # Scoped strictly to game-alpha
+        self.assertIsNone(verify_draft_preview_token(tok, "game-beta", store))
+        self.assertIsNone(verify_draft_preview_token("bad.token", "game-alpha", store))
+
+    def test_host_only_room_actions_and_player_cap(self):
+        from server.app import handle_action, rooms
+
+        status, created = handle_action({"type": "create_room", "clientId": "host-sec", "gameId": "great-minds"})
+        self.assertEqual(status, 200)
+        code = created["code"]
+        try:
+            handle_action({"type": "join_room", "clientId": "p1", "code": code, "name": "Alice"})
+            for action in (
+                {"type": "update_settings", "clientId": "p1", "code": code, "targetScore": 99},
+                {"type": "merge_groups", "clientId": "p1", "code": code, "sourceGroupId": "a", "targetGroupId": "b"},
+                {"type": "split_player", "clientId": "p1", "code": code, "groupId": "a", "playerId": "p1"},
+                {"type": "lock_scores", "clientId": "p1", "code": code},
+                {"type": "reset_game", "clientId": "p1", "code": code},
+            ):
+                st, _ = handle_action(action)
+                self.assertEqual(st, 403, f"Non-host should be blocked from {action['type']}")
+
+            # Enforce maxPlayers cap
+            rooms[code]["maxPlayers"] = 2
+            handle_action({"type": "join_room", "clientId": "p2", "code": code, "name": "Bob"})
+            st_full, _ = handle_action({"type": "join_room", "clientId": "p3", "code": code, "name": "Eve"})
+            self.assertEqual(st_full, 409)
+        finally:
+            rooms.pop(code, None)
+
 
 if __name__ == "__main__":
     unittest.main()

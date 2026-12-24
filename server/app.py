@@ -19,8 +19,10 @@ if str(ROOT_DIR) not in sys.path:
 
 from server.auth import (
     claim_invite_with_code,
+    create_draft_preview_token,
     get_auth_config,
     sign_in_with_google,
+    verify_draft_preview_token,
     verify_session_token,
 )
 from server.builder import (
@@ -42,7 +44,7 @@ from server.game_logic import (
     add_or_reconnect_player,
     all_active_players_locked,
     all_voters_done,
-    apply_deep_dive_live_verdict,
+    apply_starshot_live_verdict,
     auto_play_bots_for_phase,
     bubble_burst,
     bubble_pop,
@@ -53,8 +55,6 @@ from server.game_logic import (
     codenames_randomize_teams,
     codenames_request_hint,
     create_room,
-    deep_dive_needs_live_validation,
-    deep_dive_override_tier,
     enter_reveal,
     finalize_round_scores,
     generate_room_code,
@@ -65,6 +65,8 @@ from server.game_logic import (
     serialize_room_for_client,
     skip_prompt,
     split_player_from_group,
+    starshot_needs_live_validation,
+    starshot_override_tier,
     start_round,
     submit_answer,
     submit_vote,
@@ -75,15 +77,35 @@ from server.game_logic import (
 )
 from server.live_validator import validate_new_answer_realtime
 from server.prompts import create_shuffled_deck
-from server.security import check_kids_friendly, rate_limiter, sanitize_creator_input
+from server.security import (
+    abuse_guard,
+    check_kids_friendly,
+    is_allowed_origin,
+    is_probe_path,
+    is_suspicious_user_agent,
+    rate_limiter,
+    resolve_client_ip,
+    sanitize_creator_input,
+)
 from server.store import TEMPLATES, THEMES, store
 
 PUBLIC_DIR = ROOT_DIR / "public"
 PORT = int(os.environ.get("PORT", "3000"))
 
+# Defensive limits against bots, automation, and resource-exhaustion attacks
+MAX_ROOMS = int(os.environ.get("MAX_ROOMS", "500"))
+MAX_SSE_GLOBAL = int(os.environ.get("MAX_SSE_GLOBAL", "600"))
+MAX_SSE_PER_ROOM = int(os.environ.get("MAX_SSE_PER_ROOM", "40"))
+MAX_SSE_PER_IP = int(os.environ.get("MAX_SSE_PER_IP", "16"))
+ALLOWED_ORIGINS = tuple(
+    o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()
+)
+_live_validator_sem = threading.BoundedSemaphore(6)
+
 state_lock = threading.RLock()
 rooms: Dict[str, Dict] = {}
 subscribers: Dict[str, List[Tuple[str, "queue.Queue"]]] = {}
+sse_ip_counts: Dict[str, int] = {}
 
 
 def get_lan_ip() -> str:
@@ -146,25 +168,23 @@ def ensure_room_host(room: Dict) -> None:
         room["hostId"] = next(iter(connected_ids))
 
 
-def trigger_deep_dive_live_validation(room: Dict, player_id: str, force: bool = False) -> bool:
-    """Spawn a non-blocking background thread to validate an unlisted Deep Orbit answer in real time."""
+def trigger_starshot_live_validation(room: Dict, player_id: str, force: bool = False) -> bool:
+    """Spawn a non-blocking background thread to validate an unlisted Starshot answer in real time."""
     if not force and not room.get("settings", {}).get("liveValidation", True):
         return False
-    if force and room.get("template") == "deep-dive":
-        # Clear any cached verdict for this player's current answer so Host can force re-check
+    if force and room.get("template") == "starshot":
         player = next((p for p in room["players"] if p["id"] == player_id), None)
         if player and player.get("answer"):
-            from server.krillion_bank import normalize_dd_text
-            norm_a = normalize_dd_text(player["answer"])
-            room.setdefault("deepDiveLiveCache", {}).pop((player_id, norm_a), None)
-            # Mark entry validating in Reveal if currently revealed
+            from server.starshot_bank import normalize_starshot_text
+            norm_a = normalize_starshot_text(player["answer"])
+            room.setdefault("starshotLiveCache", {}).pop((player_id, norm_a), None)
             if room.get("phase") == Phases.REVEAL:
-                entry = next((r for r in room.get("deepDiveResults", []) if r["playerId"] == player_id), None)
+                entry = next((r for r in room.get("starshotResults", []) if r["playerId"] == player_id), None)
                 if entry:
                     entry["validating"] = True
                     entry["overridden"] = False
                     entry["validationReason"] = "Verifying accuracy in real time…"
-    job = deep_dive_needs_live_validation(room, player_id, force=force)
+    job = starshot_needs_live_validation(room, player_id, force=force)
     if not job:
         return False
     code = room["code"]
@@ -174,30 +194,35 @@ def trigger_deep_dive_live_validation(room: Dict, player_id: str, force: bool = 
     raw_ans = job["rawAnswer"]
 
     def _worker() -> None:
-        verdict = validate_new_answer_realtime(prompt_copy, raw_ans)
+        if not _live_validator_sem.acquire(blocking=False):
+            return
+        try:
+            verdict = validate_new_answer_realtime(prompt_copy, raw_ans)
+        finally:
+            _live_validator_sem.release()
         should_broadcast = False
         target_room = None
         with state_lock:
             target_room = rooms.get(code)
             if target_room:
-                should_broadcast = apply_deep_dive_live_verdict(
+                should_broadcast = apply_starshot_live_verdict(
                     target_room, round_num, prompt_id, player_id, raw_ans, verdict
                 )
         if should_broadcast and target_room:
-            broadcast_room(target_room, event="dd_validated")
+            broadcast_room(target_room, event="starshot_validated")
 
     t = threading.Thread(target=_worker, daemon=True)
     t.start()
     return True
 
 
-def trigger_pending_deep_dive_validations(room: Dict) -> None:
+def trigger_pending_starshot_validations(room: Dict) -> None:
     """Ensure every player with a pending unlisted answer in Reveal has a live validator running."""
-    if room.get("template") != "deep-dive":
+    if room.get("template") != "starshot":
         return
-    for r in room.get("deepDiveResults") or []:
+    for r in room.get("starshotResults") or []:
         if r.get("validating"):
-            trigger_deep_dive_live_validation(room, r["playerId"])
+            trigger_starshot_live_validation(room, r["playerId"])
 
 
 def background_ticker() -> None:
@@ -211,7 +236,7 @@ def background_ticker() -> None:
                 if room.get("roundEndsAt") and now_ms >= room["roundEndsAt"]:
                     if room["phase"] == Phases.WRITING:
                         enter_reveal(room)
-                        trigger_pending_deep_dive_validations(room)
+                        trigger_pending_starshot_validations(room)
                         to_broadcast.append((room, "reveal" if room["phase"] == Phases.REVEAL else "voting_started"))
                     elif room["phase"] == Phases.VOTING:
                         finalize_round_scores(room)
@@ -236,11 +261,15 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
 
     with state_lock:
         if action_type == "create_room":
+            if len(rooms) >= MAX_ROOMS:
+                return 503, {"type": "error", "message": "Arcade is at room capacity right now. Please try again shortly."}
             game_id = str(data.get("gameId") or "great-minds").strip()
             game_record = store.get_game(game_id)
             game_config = None
             if game_record:
                 use_draft = bool(data.get("previewDraft")) and store.can_edit_game(user, game_record)
+                if not game_record.get("published") and not use_draft:
+                    return 404, {"type": "error", "message": "Game is not published."}
                 game_config = game_record["draft"] if use_draft else game_record["live"]
                 if not use_draft:
                     store.increment_plays(game_id)
@@ -284,6 +313,10 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 broadcast_room(room)
                 return 200, resp
 
+            max_players = max(2, min(24, int(room.get("maxPlayers") or 20)))
+            already_in = any(p["id"] == client_id for p in room["players"])
+            if not already_in and len(room["players"]) >= max_players:
+                return 409, {"type": "error", "message": f"This room is full ({max_players} players max)."}
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {
@@ -316,7 +349,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             return 200, {"type": "left"}
 
         if action_type == "update_settings":
-            if client_id != room["hostId"] and room["phase"] != Phases.LOBBY:
+            if client_id != room["hostId"]:
                 return 403, {"type": "error", "message": "Only the host can change settings."}
             target = data.get("targetScore")
             if isinstance(target, int) and 3 <= target <= 1000:
@@ -339,6 +372,10 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
 
         if action_type == "join_as_player":
+            max_players = max(2, min(24, int(room.get("maxPlayers") or 20)))
+            already_in = any(p["id"] == client_id for p in room["players"])
+            if not already_in and len(room["players"]) >= max_players:
+                return 409, {"type": "error", "message": f"This room is full ({max_players} players max)."}
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
@@ -386,16 +423,16 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if submit_answer(room, client_id, data.get("answer", "")):
                 if all_active_players_locked(room):
                     enter_reveal(room)
-                    trigger_pending_deep_dive_validations(room)
+                    trigger_pending_starshot_validations(room)
                     auto_play_bots_for_phase(room)
                     broadcast_room(
                         room,
                         event="voting_started" if room["phase"] == Phases.VOTING else "reveal",
                     )
                 else:
-                    # Speculatively validate any unlisted Deep Orbit answer while other players are still thinking!
-                    if room.get("template") == "deep-dive":
-                        trigger_deep_dive_live_validation(room, client_id)
+                    # Speculatively validate any unlisted Starshot answer while other players are still thinking!
+                    if room.get("template") == "starshot":
+                        trigger_starshot_live_validation(room, client_id)
                     broadcast_room(room, event="answer_locked")
             return 200, {"ok": True}
 
@@ -502,7 +539,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
         if action_type == "reveal_now":
             if room["phase"] == Phases.WRITING:
                 enter_reveal(room)
-                trigger_pending_deep_dive_validations(room)
+                trigger_pending_starshot_validations(room)
                 broadcast_room(
                     room,
                     event="voting_started" if room["phase"] == Phases.VOTING else "reveal",
@@ -516,38 +553,44 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             return 200, {"ok": True}
 
         if action_type == "merge_groups":
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can merge answer groups."}
             if merge_groups(room, str(data.get("sourceGroupId") or ""), str(data.get("targetGroupId") or "")):
                 broadcast_room(room, event="groups_updated")
             return 200, {"ok": True}
 
         if action_type == "split_player":
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can split answer groups."}
             if split_player_from_group(room, str(data.get("groupId") or ""), str(data.get("playerId") or "")):
                 broadcast_room(room, event="groups_updated")
             return 200, {"ok": True}
 
-        if action_type == "dd_override_tier":
+        if action_type == "starshot_override_tier":
             if client_id != room["hostId"]:
                 return 403, {"type": "error", "message": "Only the host can adjust answer tiers."}
-            if deep_dive_override_tier(room, str(data.get("playerId") or ""), str(data.get("tier") or "")):
+            if starshot_override_tier(room, str(data.get("playerId") or ""), str(data.get("tier") or "")):
                 broadcast_room(room, event="groups_updated")
             return 200, {"ok": True}
 
-        if action_type == "dd_revalidate":
+        if action_type == "starshot_revalidate":
             if client_id != room["hostId"]:
                 return 403, {"type": "error", "message": "Only the host can trigger live verification."}
             pid = str(data.get("playerId") or "")
-            if trigger_deep_dive_live_validation(room, pid, force=True):
+            if trigger_starshot_live_validation(room, pid, force=True):
                 broadcast_room(room, event="groups_updated")
             return 200, {"ok": True}
 
         if action_type == "lock_scores":
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can lock round scores."}
             if finalize_round_scores(room):
                 has_pair = (
                     room.get("template") == "blank-slate"
                     and any(len(g["playerIds"]) == 2 for g in room["groups"])
                 ) or (
-                    room.get("template") == "deep-dive"
-                    and any(r.get("tier") == "krillion" for r in room.get("deepDiveResults", []))
+                    room.get("template") == "starshot"
+                    and any(r.get("tier") == "supernova" for r in room.get("starshotResults", []))
                 )
                 ev = (
                     "game_finished"
@@ -558,6 +601,8 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             return 200, {"ok": True}
 
         if action_type == "reset_game":
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can reset the game."}
             reset_game(room)
             broadcast_room(room, event="game_reset")
             return 200, {"ok": True}
@@ -579,24 +624,63 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         return None
 
     def _read_json(self) -> Optional[Dict]:
-        length = int(self.headers.get("Content-Length") or "0")
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            return None
         if length <= 0 or length > 512 * 1024:
             return None
         try:
-            return json.loads(self.rfile.read(length).decode("utf-8"))
+            parsed = json.loads(self.rfile.read(length).decode("utf-8"))
+            return parsed if isinstance(parsed, dict) else None
         except (ValueError, UnicodeDecodeError):
             return None
 
     def _client_ip(self) -> str:
-        fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-        return fwd or (self.client_address[0] if self.client_address else "unknown")
+        remote = self.client_address[0] if self.client_address else "unknown"
+        return resolve_client_ip(remote, self.headers.get("X-Forwarded-For") or "")
 
-    def _check_rate_limit(self, bucket: str, key: str, max_req: int, window_sec: int = 60) -> bool:
-        allowed, retry = rate_limiter.allow(f"{bucket}:{key}", max_req, window_sec)
-        if not allowed:
+    def _send_security_headers(self, frame_options: str = "DENY") -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", frame_options)
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
+        self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
+    def _pre_flight_guard(self, pathname: str) -> bool:
+        """Block banned IPs, known scanner User-Agents, and automated probe paths."""
+        ip = self._client_ip()
+        banned, retry = abuse_guard.is_banned(ip)
+        if banned:
             self.send_response(429)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Retry-After", str(retry))
+            self._send_security_headers()
+            raw = json.dumps({"error": f"Temporarily blocked due to abusive traffic. Try again in {retry}s."}).encode("utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return False
+        ua = self.headers.get("User-Agent") or ""
+        if is_suspicious_user_agent(ua):
+            abuse_guard.record_strike(ip, weight=3)
+            self._send_json(403, {"error": "Forbidden."})
+            return False
+        if is_probe_path(pathname):
+            abuse_guard.record_strike(ip, weight=2)
+            self._send_json(403, {"error": "Forbidden."})
+            return False
+        return True
+
+    def _check_rate_limit(self, bucket: str, key: str, max_req: int, window_sec: int = 60, strike: bool = True) -> bool:
+        allowed, retry = rate_limiter.allow(f"{bucket}:{key}", max_req, window_sec)
+        if not allowed:
+            if strike:
+                abuse_guard.record_strike(self._client_ip(), weight=1)
+            self.send_response(429)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Retry-After", str(retry))
+            self._send_security_headers()
             raw = json.dumps({"error": f"Too many requests — please wait {retry}s and try again."}).encode("utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
@@ -609,8 +693,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self._send_security_headers()
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(raw)
@@ -628,6 +711,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", f"{mime or 'application/octet-stream'}; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
+        self._send_security_headers()
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         self.wfile.write(content)
@@ -636,7 +720,12 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         pathname = parsed.path
 
+        if not self._pre_flight_guard(pathname):
+            return
+
         if pathname == "/api/server-info":
+            if not self._check_rate_limit("server_info", self._client_ip(), 60, 60):
+                return
             self._send_json(
                 200,
                 {
@@ -648,6 +737,35 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                     "port": PORT,
                 },
             )
+            return
+
+        if pathname == "/api/room/preview":
+            if not self._check_rate_limit("room_preview", self._client_ip(), 30, 60):
+                return
+            qs = parse_qs(parsed.query)
+            raw_code = (qs.get("code", [""])[0] or "").strip().upper()
+            clean_code = "".join(ch for ch in raw_code if ch.isalnum())[:6]
+            if not clean_code:
+                self._send_json(400, {"exists": False, "error": "Missing room code."})
+                return
+            with state_lock:
+                room = rooms.get(clean_code)
+                if not room:
+                    self._send_json(200, {"exists": False, "code": clean_code})
+                    return
+                raw_max = room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or 20
+                preview = {
+                    "exists": True,
+                    "code": room["code"],
+                    "gameTitle": room.get("gameTitle") or "Party Game",
+                    "gameIcon": room.get("gameIcon") or "🎮",
+                    "gameTagline": room.get("gameTagline") or "",
+                    "template": room.get("template") or "",
+                    "phase": room.get("phase") or Phases.LOBBY,
+                    "playerCount": len(room.get("players") or []),
+                    "maxPlayers": max(2, min(24, int(raw_max))),
+                }
+            self._send_json(200, preview)
             return
 
         if pathname == "/api/auth/config":
@@ -663,25 +781,43 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return
 
         if pathname == "/api/arcade/games":
+            if not self._check_rate_limit("arcade_read", self._client_ip(), 60, 60):
+                return
             self._send_json(200, {"games": store.list_public_games(), "themes": THEMES})
             return
 
         if pathname == "/api/arcade/game":
+            if not self._check_rate_limit("arcade_read", self._client_ip(), 60, 60):
+                return
             qs = parse_qs(parsed.query)
             gid = (qs.get("id", [""])[0] or "").strip()
             game = store.get_game(gid)
             if not game:
                 self._send_json(404, {"error": "Game not found."})
                 return
+            if not game.get("published") and not store.can_edit_game(self._current_user(), game):
+                self._send_json(404, {"error": "Game not found."})
+                return
             self._send_json(200, {"game": game["live"], "version": game.get("version", 1)})
             return
 
         if pathname == "/api/arcade/custom-html":
+            if not self._check_rate_limit("custom_html", self._client_ip(), 40, 60):
+                return
             qs = parse_qs(parsed.query)
             gid = (qs.get("id", [""])[0] or "").strip()
             mode = (qs.get("mode", ["live"])[0] or "live").strip().lower()
             game = store.get_game(gid)
             if not game:
+                self.send_error(404, "Game not found")
+                return
+            if mode == "draft":
+                preview_tok = (qs.get("preview", [""])[0] or "").strip()
+                user = self._current_user() or verify_draft_preview_token(preview_tok, gid, store)
+                if not user or not store.can_edit_game(user, game):
+                    self._send_json(403, {"error": "Not authorized to preview this draft game."})
+                    return
+            elif not game.get("published") and not store.can_edit_game(self._current_user(), game):
                 self.send_error(404, "Game not found")
                 return
             cfg = game["draft"] if mode == "draft" else game["live"]
@@ -692,7 +828,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             if mode == "draft":
                 reporter = (
                     "<script>(function(){"
-                    "function r(m,l,c){try{window.parent.postMessage({type:'chai-runtime-error',message:String(m||'Unknown error').slice(0,300),line:l||0,col:c||0},'*');}catch(_){}}"
+                    "function r(m,l,c){try{window.parent.postMessage({type:'chai-runtime-error',message:String(m||'Unknown error').slice(0,300),line:l||0,col:c||0},window.location.origin==='null'?'*':window.location.origin);}catch(_){}}"
                     "window.addEventListener('error',function(e){r(e.message||(e.error&&e.error.message)||'Script error',e.lineno,e.colno);});"
                     "window.addEventListener('unhandledrejection',function(e){var x=e.reason;r('Unhandled Promise: '+((x&&x.message)||x),0,0);});"
                     "})();</script>"
@@ -708,7 +844,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https:; connect-src 'none';")
+            self._send_security_headers(frame_options="SAMEORIGIN")
+            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https:; connect-src 'none'; frame-ancestors 'self';")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(raw)
@@ -726,6 +863,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             games = store.list_studio_games(user)
             for g in games:
                 g["description"] = build_finalized_description(g["draft"])
+                g["draftPreviewToken"] = create_draft_preview_token(user["email"], g["id"])
             self._send_json(200, {"games": games, "themes": THEMES})
             return
 
@@ -745,7 +883,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 return
             if not self._check_rate_limit("itunes_search", user["email"], 30, 60):
                 return
-            q = (query.get("q") or [""])[0].strip()
+            qs = parse_qs(parsed.query)
+            q = (qs.get("q") or [""])[0].strip()
             results = search_itunes_song_previews(q, limit=6) if q else []
             self._send_json(200, {"results": results})
             return
@@ -761,6 +900,9 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return
 
         if pathname == "/api/events":
+            client_ip = self._client_ip()
+            if not self._check_rate_limit("sse_connect", client_ip, 20, 60):
+                return
             qs = parse_qs(parsed.query)
             code = (qs.get("room", [""])[0] or "").upper().strip()
             client_id = (qs.get("clientId", [""])[0] or "").strip()
@@ -769,8 +911,15 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 if not room or not client_id:
                     self._send_json(404, {"type": "session_expired"})
                     return
+                total_sse = sum(sse_ip_counts.values())
+                ip_sse = sse_ip_counts.get(client_ip, 0)
+                room_sse = len(subscribers.get(code, []))
+                if total_sse >= MAX_SSE_GLOBAL or ip_sse >= MAX_SSE_PER_IP or room_sse >= MAX_SSE_PER_ROOM:
+                    self._send_json(429, {"error": "Too many live connections. Please try again shortly."})
+                    return
                 q = queue.Queue(maxsize=40)
                 subscribers.setdefault(code, []).append((client_id, q))
+                sse_ip_counts[client_ip] = ip_sse + 1
                 player = next((p for p in room["players"] if p["id"] == client_id), None)
                 if player:
                     player["connected"] = True
@@ -786,6 +935,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache, no-transform")
             self.send_header("Connection", "keep-alive")
             self.send_header("X-Accel-Buffering", "no")
+            self._send_security_headers()
             self.end_headers()
 
             try:
@@ -803,6 +953,11 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 pass
             finally:
                 with state_lock:
+                    cur_cnt = sse_ip_counts.get(client_ip, 0)
+                    if cur_cnt <= 1:
+                        sse_ip_counts.pop(client_ip, None)
+                    else:
+                        sse_ip_counts[client_ip] = cur_cnt - 1
                     subs = subscribers.get(code, [])
                     subscribers[code] = [(cid, qq) for cid, qq in subs if qq is not q]
                     still_connected = any(cid == client_id for cid, _ in subscribers[code])
@@ -830,6 +985,19 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         pathname = parsed.path
+
+        if not self._pre_flight_guard(pathname):
+            return
+
+        if not is_allowed_origin(
+            self.headers.get("Origin") or "",
+            self.headers.get("Host") or "",
+            ALLOWED_ORIGINS,
+        ):
+            abuse_guard.record_strike(self._client_ip(), weight=2)
+            self._send_json(403, {"error": "Cross-origin request blocked."})
+            return
+
         body = self._read_json()
         if body is None:
             self._send_json(400, {"error": "Invalid JSON body."})
@@ -837,7 +1005,15 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
 
         # --- Room actions ---
         if pathname == "/api/action":
-            if not self._check_rate_limit("action", self._client_ip(), 120, 60):
+            client_ip = self._client_ip()
+            if not self._check_rate_limit("action", client_ip, 120, 60):
+                return
+            action_type = str(body.get("type") or "").strip()
+            if action_type == "create_room" and not self._check_rate_limit("create_room", client_ip, 10, 60):
+                return
+            if action_type == "join_room" and not self._check_rate_limit("join_room", client_ip, 30, 60):
+                return
+            if action_type == "dd_revalidate" and not self._check_rate_limit("dd_revalidate", client_ip, 10, 60):
                 return
             status, resp = handle_action(body, user=self._current_user())
             self._send_json(status, resp)

@@ -9,7 +9,7 @@ This file is automatically discovered by Antigravity in every conversation for t
 - **GCP Project:** `great-minds-party-8472`
 - **Region:** `us-central1`
 - **Cloud Run Direct URL:** `https://great-minds-357576762111.us-central1.run.app`
-- **Persistent Data Bucket:** `gs://great-minds-party-8472-data/` (mounted to `ARCADE_DATA_DIR`, stores `arcade.json` and `deep_orbit_verified.json`)
+- **Persistent Data Bucket:** `gs://great-minds-party-8472-data/` (mounted to `ARCADE_DATA_DIR`, stores `arcade.json` and `starshot_verified.json`)
 - **macOS `gcloud` Python Override:** Always set `CLOUDSDK_PYTHON=/opt/homebrew/bin/python3.13` because macOS system Python 3.9 is unsupported by `gcloud`.
 
 ### Deploy Command (Cloud Run)
@@ -31,7 +31,7 @@ curl -s "https://chillinwithchai.fun/api/arcade/games" | python3 -m json.tool | 
 
 - **Remote (`origin`):** `git@github.com:sivaedupuganti/chilling-with-chai.git`
 - **Default Branch:** `main`
-- Never commit local runtime files (`data/arcade.json`, `data/deep_orbit_verified.json`, `.env`, `.env.local`).
+- Never commit local runtime files (`data/arcade.json`, `data/starshot_verified.json`, `.env`, `.env.local`).
 
 ## Local Development & Tests
 

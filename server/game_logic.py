@@ -11,16 +11,15 @@ import re
 import time
 from typing import Dict, List, Optional, Set
 
-from server.krillion_bank import (
-    DEEP_DIVE_QUESTIONS,
-    DEEP_DIVE_TIERS,
-    TIER_ORDER,
-    build_the_catch,
-    match_deep_dive_answer,
-    normalize_dd_text,
-)
 from server.live_validator import verified_cache
 from server.prompts import create_shuffled_deck
+from server.starshot_bank import (
+    STARSHOT_QUESTIONS,
+    STARSHOT_TIERS,
+    TIER_ORDER,
+    match_starshot_answer,
+    normalize_starshot_text,
+)
 from server.telugu_clues import CLUE_THEMES
 from server.telugu_words import TELUGU_CODENAMES_WORDS
 
@@ -126,10 +125,10 @@ def _build_deck_for_game(game_config: Optional[Dict], custom_prompts: Optional[L
         return create_shuffled_deck(custom_prompts)
     template = game_config.get("template", "blank-slate")
     content = game_config.get("content", {})
-    if template == "deep-dive":
+    if template == "starshot":
         items = list(content.get("questions") or [])
         if not items:
-            items = list(DEEP_DIVE_QUESTIONS)
+            items = list(STARSHOT_QUESTIONS)
         random.shuffle(items)
         return items
     if template == "trivia":
@@ -235,10 +234,9 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
         "lightningLog": [],
         "players": [],
         "groups": [],
-        "deepDiveResults": [],  # For deep-dive: per-player evaluated space altitude results
-        "deepDiveCatch": [],    # For deep-dive: sample answers across every rarity tier
-        "deepDiveLiveCache": {},  # Per-round cache of real-time validated verdicts
-        "deepDiveInFlight": set(),  # In-flight background validation keys
+        "starshotResults": [],  # For starshot: per-player evaluated space altitude results
+        "starshotLiveCache": {},  # Per-round cache of real-time validated verdicts
+        "starshotInFlight": set(),  # In-flight background validation keys
         "voteEntries": [],  # For prompt-vote: [{ id, playerId, text, votes: [voterIds] }]
         "codenames": None,  # For codenames: { board, turn, turnPhase, clue, ... }
         "history": [],
@@ -333,7 +331,7 @@ def remove_player(room: Dict, player_id: str) -> None:
     for g in room["groups"]:
         g["playerIds"] = [pid for pid in g["playerIds"] if pid != player_id]
     room["groups"] = [g for g in room["groups"] if g["playerIds"]]
-    room["deepDiveResults"] = [r for r in room.get("deepDiveResults", []) if r["playerId"] != player_id]
+    room["starshotResults"] = [r for r in room.get("starshotResults", []) if r["playerId"] != player_id]
     room["voteEntries"] = [e for e in room.get("voteEntries", []) if e["playerId"] != player_id]
     if room.get("template") == "trivia" and room.get("settings", {}).get("scribeMode"):
         _ensure_trivia_scribes(room)
@@ -351,7 +349,7 @@ def rename_player(room: Dict, player_id: str, raw_name: str) -> Optional[Dict]:
     for w in room.get("winners", []):
         if w["id"] == player_id:
             w["name"] = clean_name
-    for r in room.get("deepDiveResults", []):
+    for r in room.get("starshotResults", []):
         if r["playerId"] == player_id:
             r["playerName"] = clean_name
     room["updatedAt"] = _now_ms()
@@ -414,10 +412,9 @@ def auto_play_bots_for_phase(room: Dict) -> None:
                 if not bot.get("locked"):
                     word = BOT_BLANK_WORDS[0] if i == 0 else random.choice(BOT_BLANK_WORDS)
                     submit_answer(room, bot["id"], word)
-        elif template == "deep-dive":
+        elif template == "starshot":
             tiers = (room.get("currentPrompt") or {}).get("tiers") or {}
-            # Spread simulated bots across distinct rarity tiers so ocean dive playtesting looks vibrant
-            tier_pool = ["plankton", "too_clever", "schooler", "rare", "deep_cut", "krillion"]
+            tier_pool = list(TIER_ORDER)
             weights = [22, 20, 24, 18, 11, 5]
             for i, bot in enumerate(bots):
                 if bot.get("locked"):
@@ -447,10 +444,9 @@ def start_round(room: Dict) -> None:
     room["round"] += 1
     room["phase"] = Phases.WRITING
     room["groups"] = []
-    room["deepDiveResults"] = []
-    room["deepDiveCatch"] = []
-    room["deepDiveLiveCache"] = {}
-    room["deepDiveInFlight"] = set()
+    room["starshotResults"] = []
+    room["starshotLiveCache"] = {}
+    room["starshotInFlight"] = set()
     room["voteEntries"] = []
     template = room.get("template", "blank-slate")
     if template == "bubble-pop":
@@ -618,7 +614,7 @@ def submit_answer(room: Dict, player_id: str, raw_answer: str) -> bool:
         return False
     if not trivia_can_answer(room, player):
         return False
-    max_len = 90 if room.get("template") == "prompt-vote" else (48 if room.get("template") == "deep-dive" else 32)
+    max_len = 90 if room.get("template") == "prompt-vote" else (48 if room.get("template") == "starshot" else 32)
     cleaned = sanitize_display_answer(raw_answer, max_len=max_len)
     if not cleaned:
         return False
@@ -782,27 +778,27 @@ def enter_reveal(room: Dict) -> None:
     room["phase"] = Phases.REVEAL
     if template == "blank-slate":
         room["groups"] = build_initial_groups(room["players"])
-    elif template == "deep-dive":
+    elif template == "starshot":
         prompt = room.get("currentPrompt") or {}
         prompt_id = str(prompt.get("id") or "")
-        live_cache = room.get("deepDiveLiveCache") or {}
+        live_cache = room.get("starshotLiveCache") or {}
         raw_results = []
         for p in room["players"]:
             raw_ans = str(p.get("answer") or "").strip()
-            ev = match_deep_dive_answer(prompt, raw_ans)
+            ev = match_starshot_answer(prompt, raw_ans)
             validating = False
             live_verified = False
             val_reason = ""
             val_source = "bank" if ev["matched"] else ""
 
             if not ev["matched"] and raw_ans and room.get("settings", {}).get("liveValidation", True):
-                norm_key = normalize_dd_text(raw_ans)
+                norm_key = normalize_starshot_text(raw_ans)
                 verdict = live_cache.get((p["id"], norm_key))
                 if verdict is None:
                     cached = verified_cache.get(prompt_id, raw_ans)
                     if cached is not None:
-                        tid = cached["tier"] if cached.get("valid") and cached["tier"] in DEEP_DIVE_TIERS else "invalid"
-                        meta = DEEP_DIVE_TIERS[tid]
+                        tid = cached["tier"] if cached.get("valid") and cached["tier"] in STARSHOT_TIERS else "scrubbed"
+                        meta = STARSHOT_TIERS[tid]
                         verdict = {
                             "status": "verified" if cached.get("valid") else "rejected",
                             "valid": bool(cached.get("valid")),
@@ -812,7 +808,7 @@ def enter_reveal(room: Dict) -> None:
                             "tier": tid,
                             "tierLabel": meta["label"],
                             "points": meta["points"],
-                            "depth": meta["depth"],
+                            "altitude": meta["altitude"],
                             "zone": meta["zone"],
                             "reason": cached.get("reason", ""),
                             "source": "cache",
@@ -823,17 +819,16 @@ def enter_reveal(room: Dict) -> None:
                         "canonical": verdict.get("canonical", ""),
                         "rawAnswer": raw_ans,
                         "spellCorrected": bool(verdict.get("spellCorrected")),
-                        "tier": verdict.get("tier", "invalid"),
-                        "tierLabel": verdict.get("tierLabel", DEEP_DIVE_TIERS["invalid"]["label"]),
+                        "tier": verdict.get("tier", "scrubbed"),
+                        "tierLabel": verdict.get("tierLabel", STARSHOT_TIERS["scrubbed"]["label"]),
                         "points": int(verdict.get("points", 0)),
-                        "depth": int(verdict.get("depth", 0)),
-                        "zone": verdict.get("zone", DEEP_DIVE_TIERS["invalid"]["zone"]),
+                        "altitude": int(verdict.get("altitude", 0)),
+                        "zone": verdict.get("zone", STARSHOT_TIERS["scrubbed"]["zone"]),
                     }
                     live_verified = verdict.get("status") == "verified"
                     val_reason = str(verdict.get("reason") or "")
                     val_source = str(verdict.get("source") or "live")
                 elif len(norm_key) >= 2:
-                    # Needs real-time validation in background!
                     validating = True
                     val_reason = "Verifying accuracy in real time…"
                     val_source = "pending"
@@ -850,7 +845,7 @@ def enter_reveal(room: Dict) -> None:
                     "tier": ev["tier"],
                     "tierLabel": ev["tierLabel"],
                     "points": ev["points"],
-                    "depth": ev["depth"],
+                    "altitude": ev["altitude"],
                     "zone": ev["zone"],
                     "sharedCount": 1,
                     "overridden": False,
@@ -860,7 +855,7 @@ def enter_reveal(room: Dict) -> None:
                     "validationSource": val_source,
                 }
             )
-        _recompute_deep_dive_rankings(room, raw_results)
+        _recompute_starshot_rankings(room, raw_results)
         room["groups"] = []
     elif template == "trivia":
         prompt = room.get("currentPrompt") or {}
@@ -921,29 +916,26 @@ def split_player_from_group(room: Dict, group_id: str, player_id: str) -> bool:
     return True
 
 
-def _recompute_deep_dive_rankings(room: Dict, results: List[Dict]) -> None:
-    """Recompute shared-answer counts, sort farthest-first, and refresh Mission Log highlights."""
+def _recompute_starshot_rankings(room: Dict, results: List[Dict]) -> None:
+    """Recompute shared-answer counts and sort farthest-first."""
     canon_counts: Dict[str, int] = {}
-    matched_canonicals: List[str] = []
     for item in results:
         if item.get("matched") and item.get("canonical"):
-            ck = normalize_dd_text(item["canonical"])
+            ck = normalize_starshot_text(item["canonical"])
             canon_counts[ck] = canon_counts.get(ck, 0) + 1
-            matched_canonicals.append(item["canonical"])
     for item in results:
         if item.get("matched") and item.get("canonical"):
-            ck = normalize_dd_text(item["canonical"])
+            ck = normalize_starshot_text(item["canonical"])
             item["sharedCount"] = canon_counts.get(ck, 1)
         else:
             item["sharedCount"] = 1
-    results.sort(key=lambda r: (bool(r.get("validating")), -int(r.get("points", 0)), -int(r.get("depth", 0)), r["playerName"].lower()))
-    room["deepDiveResults"] = results
-    room["deepDiveCatch"] = build_the_catch(room.get("currentPrompt") or {}, matched_canonicals)
+    results.sort(key=lambda r: (bool(r.get("validating")), -int(r.get("points", 0)), -int(r.get("altitude", 0)), r["playerName"].lower()))
+    room["starshotResults"] = results
 
 
-def deep_dive_needs_live_validation(room: Dict, player_id: str, force: bool = False) -> Optional[Dict]:
+def starshot_needs_live_validation(room: Dict, player_id: str, force: bool = False) -> Optional[Dict]:
     """Return {round, prompt, playerId, rawAnswer, key} if player's answer needs real-time validation."""
-    if room.get("template") != "deep-dive":
+    if room.get("template") != "starshot":
         return None
     if not force and not room.get("settings", {}).get("liveValidation", True):
         return None
@@ -954,18 +946,18 @@ def deep_dive_needs_live_validation(room: Dict, player_id: str, force: bool = Fa
     if not player:
         return None
     raw_ans = str(player.get("answer") or "").strip()
-    norm = normalize_dd_text(raw_ans)
+    norm = normalize_starshot_text(raw_ans)
     if len(norm) < 2:
         return None
-    if match_deep_dive_answer(prompt, raw_ans)["matched"]:
+    if match_starshot_answer(prompt, raw_ans)["matched"]:
         return None
-    live_cache = room.setdefault("deepDiveLiveCache", {})
+    live_cache = room.setdefault("starshotLiveCache", {})
     if (player_id, norm) in live_cache:
         return None
     if verified_cache.get(str(prompt.get("id") or ""), raw_ans) is not None:
         return None
     key = (room["round"], player_id, norm)
-    in_flight = room.setdefault("deepDiveInFlight", set())
+    in_flight = room.setdefault("starshotInFlight", set())
     if key in in_flight:
         return None
     in_flight.add(key)
@@ -979,71 +971,70 @@ def deep_dive_needs_live_validation(room: Dict, player_id: str, force: bool = Fa
     }
 
 
-def apply_deep_dive_live_verdict(
+def apply_starshot_live_verdict(
     room: Dict, round_num: int, prompt_id: str, player_id: str, raw_answer: str, verdict: Dict
 ) -> bool:
     """Apply a completed real-time validation verdict to the room; returns True if an active REVEAL updated."""
-    norm = normalize_dd_text(raw_answer)
-    in_flight = room.get("deepDiveInFlight")
+    norm = normalize_starshot_text(raw_answer)
+    in_flight = room.get("starshotInFlight")
     if isinstance(in_flight, set):
         in_flight.discard((round_num, player_id, norm))
 
-    if room.get("template") != "deep-dive" or room.get("round") != round_num:
+    if room.get("template") != "starshot" or room.get("round") != round_num:
         return False
     cur_pid = str((room.get("currentPrompt") or {}).get("id") or "")
     if cur_pid != str(prompt_id or ""):
         return False
 
-    room.setdefault("deepDiveLiveCache", {})[(player_id, norm)] = verdict
+    room.setdefault("starshotLiveCache", {})[(player_id, norm)] = verdict
 
     if room.get("phase") != Phases.REVEAL:
         return False
 
-    results = room.get("deepDiveResults") or []
+    results = room.get("starshotResults") or []
     entry = next((r for r in results if r["playerId"] == player_id), None)
     if not entry or entry.get("overridden"):
         return False
 
-    # Only apply if this verdict matches the player's current revealed answer
-    if normalize_dd_text(entry.get("rawAnswer") or "") != norm:
+    if normalize_starshot_text(entry.get("rawAnswer") or "") != norm:
         return False
 
     entry["validating"] = False
     entry["matched"] = bool(verdict.get("valid"))
     entry["canonical"] = verdict.get("canonical", "") if entry["matched"] else ""
     entry["spellCorrected"] = bool(verdict.get("spellCorrected")) if entry["matched"] else False
-    entry["tier"] = verdict.get("tier", "invalid") if entry["matched"] else "invalid"
-    entry["tierLabel"] = verdict.get("tierLabel", DEEP_DIVE_TIERS["invalid"]["label"])
+    entry["tier"] = verdict.get("tier", "scrubbed") if entry["matched"] else "scrubbed"
+    entry["tierLabel"] = verdict.get("tierLabel", STARSHOT_TIERS["scrubbed"]["label"])
     entry["points"] = int(verdict.get("points", 0)) if entry["matched"] else 0
-    entry["depth"] = int(verdict.get("depth", 0)) if entry["matched"] else 0
-    entry["zone"] = verdict.get("zone", DEEP_DIVE_TIERS["invalid"]["zone"])
+    entry["altitude"] = int(verdict.get("altitude", 0)) if entry["matched"] else 0
+    entry["zone"] = verdict.get("zone", STARSHOT_TIERS["scrubbed"]["zone"])
     entry["liveVerified"] = verdict.get("status") == "verified"
     entry["validationReason"] = str(verdict.get("reason") or "")
     entry["validationSource"] = str(verdict.get("source") or "live")
 
-    _recompute_deep_dive_rankings(room, results)
+    _recompute_starshot_rankings(room, results)
     room["updatedAt"] = _now_ms()
     return True
 
 
-def deep_dive_override_tier(room: Dict, player_id: str, tier_id: str) -> bool:
-    """Allow the Host during Reveal to accept an unlisted niche answer or adjust a player's rarity tier."""
-    if room["phase"] != Phases.REVEAL or room.get("template") != "deep-dive":
+def starshot_override_tier(room: Dict, player_id: str, tier_id: str) -> bool:
+    """Allow the Host during Reveal to accept an unlisted niche answer or adjust a player's altitude tier."""
+    if room["phase"] != Phases.REVEAL or room.get("template") != "starshot":
         return False
     clean_tier = str(tier_id or "").strip().lower()
-    if clean_tier not in DEEP_DIVE_TIERS:
+    if clean_tier not in STARSHOT_TIERS:
         return False
-    results = room.get("deepDiveResults") or []
+    results = room.get("starshotResults") or []
     entry = next((r for r in results if r["playerId"] == player_id), None)
     if not entry:
         return False
-    meta = DEEP_DIVE_TIERS[clean_tier]
+    meta = STARSHOT_TIERS[clean_tier]
     entry["tier"] = clean_tier
     entry["tierLabel"] = meta["label"]
     entry["points"] = meta["points"]
-    entry["depth"] = meta["depth"]
+    entry["altitude"] = meta["altitude"]
     entry["zone"] = meta["zone"]
-    entry["matched"] = clean_tier != "invalid"
+    entry["matched"] = clean_tier != "scrubbed"
     entry["overridden"] = True
     entry["validating"] = False
     entry["validationReason"] = "Approved by Host Judge" if entry["matched"] else "Marked scrubbed by Host Judge"
@@ -1051,7 +1042,7 @@ def deep_dive_override_tier(room: Dict, player_id: str, tier_id: str) -> bool:
         entry["canonical"] = entry["rawAnswer"] or "Accepted"
     elif not entry["matched"]:
         entry["canonical"] = ""
-    _recompute_deep_dive_rankings(room, results)
+    _recompute_starshot_rankings(room, results)
     room["updatedAt"] = _now_ms()
     return True
 
@@ -1119,14 +1110,14 @@ def finalize_round_scores(room: Dict) -> bool:
             if player:
                 player["score"] += pts
                 player["lastDelta"] = pts
-    elif template == "deep-dive":
-        for r in room.get("deepDiveResults", []):
+    elif template == "starshot":
+        for r in room.get("starshotResults", []):
             pts = int(r.get("points", 0))
             player = next((p for p in room["players"] if p["id"] == r["playerId"]), None)
             if player:
                 player["score"] += pts
                 player["lastDelta"] = pts
-                player["lastTier"] = r.get("tier", "invalid")
+                player["lastTier"] = r.get("tier", "scrubbed")
 
     highest = max((p["score"] for p in room["players"]), default=0)
     if highest >= room["settings"]["targetScore"]:
@@ -1152,10 +1143,9 @@ def reset_game(room: Dict) -> None:
     room["lightningTurnStats"] = None
     room["lightningLog"] = []
     room["groups"] = []
-    room["deepDiveResults"] = []
-    room["deepDiveCatch"] = []
-    room["deepDiveLiveCache"] = {}
-    room["deepDiveInFlight"] = set()
+    room["starshotResults"] = []
+    room["starshotLiveCache"] = {}
+    room["starshotInFlight"] = set()
     room["voteEntries"] = []
     room["codenames"] = None
     room["winners"] = []
@@ -1206,8 +1196,8 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
             "audioUrl": prompt_out.get("audioUrl", "") if (has_audio and is_host_viewer) else "",
             "clipSeconds": int(prompt_out.get("clipSeconds", 15) or 15) if has_audio else 0,
         }
-    elif template == "deep-dive" and prompt_out:
-        # Never leak the answer tiers while players are answering (and keep payload lean on reveal via deepDiveCatch)!
+    elif template == "starshot" and prompt_out:
+        # Never leak the answer tiers while players are answering!
         prompt_out = {
             "id": prompt_out.get("id"),
             "category": prompt_out.get("category", "General"),
@@ -1369,9 +1359,8 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
             else None
         ),
         "groups": groups_out,
-        "deepDiveResults": list(room.get("deepDiveResults") or []) if (template == "deep-dive" and not is_writing) else [],
-        "deepDiveCatch": list(room.get("deepDiveCatch") or []) if (template == "deep-dive" and not is_writing) else [],
-        "deepDiveTiers": DEEP_DIVE_TIERS if template == "deep-dive" else None,
+        "starshotResults": list(room.get("starshotResults") or []) if (template == "starshot" and not is_writing) else [],
+        "starshotTiers": STARSHOT_TIERS if template == "starshot" else None,
         "voteEntries": vote_entries_out,
         "codenames": codenames_out,
     }

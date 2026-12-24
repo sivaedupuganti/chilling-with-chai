@@ -155,3 +155,42 @@ def get_auth_config() -> Dict:
         "googleClientId": GOOGLE_CLIENT_ID,
         "inviteOnly": True,
     }
+
+
+PREVIEW_TOKEN_TTL_SEC = 60 * 60 * 2  # 2 hours, scoped to one game's draft preview
+
+
+def create_draft_preview_token(email: str, game_id: str) -> str:
+    """Create a short-lived HMAC-signed token strictly scoped to previewing one game's draft HTML."""
+    payload = {
+        "scope": "draft_preview",
+        "email": str(email or "").lower(),
+        "gameId": str(game_id or ""),
+        "exp": int(time.time()) + PREVIEW_TOKEN_TTL_SEC,
+    }
+    body = _b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = _b64encode(hmac.new(_SESSION_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest())
+    return f"{body}.{sig}"
+
+
+def verify_draft_preview_token(token: str, game_id: str, store: ArcadeStore) -> Optional[Dict]:
+    """Verify a draft preview token for the exact target game_id and confirm user still exists."""
+    if not token or "." not in token or not game_id:
+        return None
+    try:
+        body, sig = token.split(".", 1)
+        expected = _b64encode(
+            hmac.new(_SESSION_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
+        )
+        if not hmac.compare_digest(sig, expected):
+            return None
+        payload = json.loads(_b64decode(body).decode("utf-8"))
+        if payload.get("scope") != "draft_preview":
+            return None
+        if payload.get("gameId") != game_id:
+            return None
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return store.get_user(str(payload.get("email") or "").lower())
+    except Exception:
+        return None

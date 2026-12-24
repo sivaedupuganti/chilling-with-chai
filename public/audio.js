@@ -90,7 +90,7 @@ class SoundFX {
     this.playTone(880, 0.05, 'sine', 0.05, 0);
   }
 
-  divePlunge(maxAlt = 500) {
+  rocketLaunch(maxAlt = 500) {
     // Ascending rocket ignition & orbital boost chime!
     const steps = maxAlt >= 850 ? 6 : maxAlt >= 300 ? 4 : 3;
     const baseFreqs = [220, 293.66, 369.99, 440, 554.37, 659.25];
@@ -99,7 +99,7 @@ class SoundFX {
     }
   }
 
-  krillionGem() {
+  supernovaChime() {
     // Radiant supernova deep-space arpeggio!
     const notes = [587.33, 739.99, 880.0, 1174.66, 1479.98];
     notes.forEach((n, i) => {

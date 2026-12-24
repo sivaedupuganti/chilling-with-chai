@@ -901,10 +901,10 @@ def verify_game_end_to_end(game_config: Dict) -> Dict:
                 bubble_burst(room, "p2")
                 bubble_burst(room, "p2")
                 record("Pop, hearts & win state verified", p1["popped"] == 1 and room["phase"] == Phases.FINISHED, f"Popped={p1['popped']}, phase after 3 bursts={room['phase']}.")
-            elif template == "deep-dive":
+            elif template == "starshot":
                 tiers = (room.get("currentPrompt") or {}).get("tiers") or {}
-                common_ans = (tiers.get("plankton") or [{"name": "Duck"}])[0]
-                rare_ans = (tiers.get("krillion") or tiers.get("deep_cut") or [{"name": "Shoebill"}])[0]
+                common_ans = (tiers.get("liftoff") or [{"name": "Duck"}])[0]
+                rare_ans = (tiers.get("supernova") or tiers.get("interplanetary") or [{"name": "Shoebill"}])[0]
                 submit_answer(room, "p1", rare_ans["name"] if isinstance(rare_ans, dict) else str(rare_ans))
                 submit_answer(room, "p2", common_ans["name"] if isinstance(common_ans, dict) else str(common_ans))
                 enter_reveal(room)
@@ -1461,9 +1461,9 @@ def build_finalized_description(cfg: Dict) -> Dict:
         ]
         if len(items) < 1 and not has_pending_repo:
             open_questions.append("Add at least 1 prompt.")
-    elif template == "deep-dive":
-        style_label = "Deep Orbit (Space Niche Trivia)"
-        rules = "Every question has many valid answers! Type the most obscure correct answer you can think of — auto spell-check fixes minor typos, and rarer answers launch your rocket higher into deep space for up to +100 pts (1,000 km)."
+    elif template == "starshot":
+        style_label = "Starshot (Space Launch Niche Trivia)"
+        rules = "Every question has many valid answers! Type the most obscure correct answer you can think of — auto spell-check fixes minor typos, and rarer answers blast your rocket farther from Earth for up to +100 pts (1,000 km)."
         win_rule = f"First to {target} points ({target * 10:,} km altitude) wins."
         content_label = f"{len(items)} launch prompts"
         controls = "Type any valid answer on your device before time runs out; host can adjust tier rulings on reveal."
@@ -1471,7 +1471,7 @@ def build_finalized_description(cfg: Dict) -> Dict:
             "Everyone sees the same multi-answer prompt and secretly types their most niche valid answer.",
             "Spelling is automatically corrected to the most relevant valid answer for that prompt.",
             "Once locked in, every player's rocket launches simultaneously from Earth into space based on answer rarity (10–100 pts).",
-            f"Explore the Mission Log to see the rarest answers, award points, and race to {target} pts!",
+            f"Award points and race to {target} pts!",
         ]
         acceptance_criteria = [
             "Contains multi-answer prompts stratified into rarity tiers (Liftoff to One in a Galaxy).",

@@ -55,6 +55,10 @@
     roomCode: null,
     role: null,
     room: null,
+    pendingJoinCode: "",
+    pendingJoinPreview: null,
+    pendingJoinEditCode: false,
+    pendingJoinLoading: false,
     serverInfo: { baseUrl: window.location.origin },
     eventSource: null,
     clockOffsetMs: 0,
@@ -129,7 +133,7 @@
     if (t === "prompt-vote") return "Prompt & Vote";
     if (t === "bubble-pop") return "Typing Arcade";
     if (t === "codenames") return "Team Word Grid";
-    if (t === "deep-dive") return "Space Niche";
+    if (t === "starshot") return "Space Launch";
     if (t === "custom-code") return "AI Built Game";
     return "Word Match";
   }
@@ -363,6 +367,10 @@
     state.role = null;
     state.selectedGroupId = null;
     state.draftAnswer = "";
+    state.pendingJoinCode = "";
+    state.pendingJoinPreview = null;
+    state.pendingJoinEditCode = false;
+    state.pendingJoinLoading = false;
     clearRoomSession();
     render();
   }
@@ -583,7 +591,7 @@
       roundPill.classList.add("hidden");
       leaveBtn.classList.add("hidden");
       editNameBtn.classList.add("hidden");
-      navArcade.classList.toggle("hidden", state.view === "arcade");
+      navArcade.classList.toggle("hidden", state.view === "arcade" && !state.pendingJoinCode);
       navStudio.classList.remove("hidden");
       navStudio.textContent = state.user ? `Creator Studio (${state.user.role})` : "Creator Studio";
     }
@@ -593,15 +601,15 @@
   // --- Views: Arcade Hub ---
   let activeBubbleGame = null;
   let bubbleKeyHandler = null;
-  let activeDeepDiveOcean = null;
-  let activeDeepDiveKey = "";
+  let activeStarshotLaunch = null;
+  let activeStarshotKey = "";
 
-  function stopDeepDiveOcean() {
-    if (activeDeepDiveOcean) {
-      activeDeepDiveOcean.destroy();
-      activeDeepDiveOcean = null;
+  function stopStarshotLaunch() {
+    if (activeStarshotLaunch) {
+      activeStarshotLaunch.destroy();
+      activeStarshotLaunch = null;
     }
-    activeDeepDiveKey = "";
+    activeStarshotKey = "";
   }
 
   function stopBubbleGame() {
@@ -754,9 +762,273 @@
     window.addEventListener("keydown", bubbleKeyHandler);
   }
 
-  function renderArcadeHub() {
+  function extractRoomCodeFromInput(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return "";
+    // Support pasting a full join link such as https://chillinwithchai.fun/?room=K7QP or /room/K7QP
+    const queryMatch = text.match(/[?&](?:room|join)=([A-Za-z0-9]{1,6})/i);
+    if (queryMatch) return queryMatch[1].toUpperCase().slice(0, 4);
+    const pathMatch = text.match(/\/(?:room|play)\/([A-Za-z0-9]{1,6})(?:[/?#]|$)/i);
+    if (pathMatch) return pathMatch[1].toUpperCase().slice(0, 4);
+    return text.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+  }
+
+  function extractRoomCodeFromLocation() {
     const params = new URLSearchParams(window.location.search);
-    const urlRoom = (params.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+    const qRoom = params.get("room") || params.get("join") || "";
+    if (qRoom) return extractRoomCodeFromInput(qRoom);
+    const pathname = window.location.pathname || "";
+    const m = pathname.match(/^\/(?:room|play)\/([^/?#]+)/i);
+    if (m && m[1]) {
+      try {
+        return extractRoomCodeFromInput(decodeURIComponent(m[1]));
+      } catch {
+        return extractRoomCodeFromInput(m[1]);
+      }
+    }
+    return "";
+  }
+
+  function buildJoinUrl(code) {
+    const base = (state.serverInfo && state.serverInfo.baseUrl) || window.location.origin;
+    return `${base}/?room=${encodeURIComponent(code)}`;
+  }
+
+  function displayJoinUrl(url) {
+    return String(url || "").replace(/^https?:\/\//i, "");
+  }
+
+  function clearPendingJoin() {
+    state.pendingJoinCode = "";
+    state.pendingJoinPreview = null;
+    state.pendingJoinEditCode = false;
+    state.pendingJoinLoading = false;
+  }
+
+  let joinPreviewReqId = 0;
+
+  async function loadJoinRoomPreview(code) {
+    const clean = extractRoomCodeFromInput(code);
+    if (!clean) {
+      state.pendingJoinPreview = null;
+      state.pendingJoinLoading = false;
+      return;
+    }
+    const reqId = ++joinPreviewReqId;
+    state.pendingJoinLoading = true;
+    const { ok, data } = await apiFetch(`/api/room/preview?code=${encodeURIComponent(clean)}`);
+    if (reqId !== joinPreviewReqId || state.pendingJoinCode !== clean || state.room) return;
+    state.pendingJoinLoading = false;
+    state.pendingJoinPreview = ok && data ? data : null;
+    // Preserve typed name & focus when refreshing the join-by-link screen
+    const nameEl = document.getElementById("join-name");
+    const typedName = nameEl ? nameEl.value : null;
+    const wasFocused = nameEl && document.activeElement === nameEl;
+    const selStart = wasFocused ? nameEl.selectionStart : null;
+    render();
+    if (typedName !== null) {
+      const nextName = document.getElementById("join-name");
+      if (nextName) {
+        nextName.value = typedName;
+        if (wasFocused) {
+          nextName.focus();
+          if (selStart !== null) {
+            try { nextName.setSelectionRange(selStart, selStart); } catch {}
+          }
+        }
+      }
+    }
+  }
+
+  function renderShareLinkBlock(room) {
+    const joinUrl = buildJoinUrl(room.code);
+    const shortUrl = displayJoinUrl(joinUrl);
+    const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+    return `
+      <div class="share-link-box">
+        <div class="share-link-label">Or invite friends with a direct link</div>
+        <button type="button" class="join-url-pill join-url-pill-btn" data-copy-join-link="true" title="Click to copy join link">
+          <span class="join-url-text">${esc(shortUrl)}</span>
+          <span class="join-url-copy-hint" aria-hidden="true">Copy</span>
+        </button>
+        <div class="share-link-actions">
+          <button id="btn-copy-link" type="button" class="btn btn-teal btn-sm" data-copy-join-link="true">🔗 Copy Join Link</button>
+          ${canShare ? `<button id="btn-share-link" type="button" class="btn btn-ghost btn-sm">↗ Share</button>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  function bindShareLinkEvents(room) {
+    if (!room || !room.code) return;
+    const url = buildJoinUrl(room.code);
+    const copyAction = async () => {
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      } catch {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = url;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand("copy");
+          document.body.removeChild(ta);
+        } catch {}
+      }
+      const btn = document.getElementById("btn-copy-link");
+      if (copied && btn) {
+        const orig = "🔗 Copy Join Link";
+        btn.textContent = "✓ Join Link Copied!";
+        btn.classList.add("is-copied");
+        setTimeout(() => {
+          const cur = document.getElementById("btn-copy-link");
+          if (cur) {
+            cur.textContent = orig;
+            cur.classList.remove("is-copied");
+          }
+        }, 2200);
+      }
+      showToast(copied ? "Join link copied — send it to friends!" : url);
+    };
+
+    document.querySelectorAll("[data-copy-join-link]").forEach((el) => {
+      el.addEventListener("click", copyAction);
+    });
+
+    document.getElementById("btn-share-link")?.addEventListener("click", async () => {
+      try {
+        await navigator.share({
+          title: `Join ${room.gameTitle || "Chilling with Chai"}`,
+          text: `Join my ${room.gameTitle || "party game"} room (${room.code}) on Chilling with Chai!`,
+          url,
+        });
+      } catch (err) {
+        if (err && err.name !== "AbortError") copyAction();
+      }
+    });
+  }
+
+  function renderJoinByLinkView() {
+    const code = state.pendingJoinCode;
+    const preview = state.pendingJoinPreview;
+    const saved = loadSession();
+    const defaultName = saved.lastName || "";
+    const notFound = Boolean(preview && preview.exists === false);
+    const isLive = Boolean(preview && preview.exists);
+    const isFull = Boolean(isLive && preview.playerCount >= preview.maxPlayers);
+    const showCodeInput = notFound || state.pendingJoinEditCode;
+
+    let statusPill = `<span class="join-link-status"><span class="join-link-live-dot"></span>INVITE LINK • ROOM ${esc(code)}</span>`;
+    let headingHtml = `<h1>Join Room <span>${esc(code)}</span></h1>`;
+    let sublineHtml = `<p class="join-link-sub">Enter your name below to join your friend's live game.</p>`;
+    let ctaLabel = `Join Room ${code} →`;
+
+    if (isLive) {
+      const pCount = Number(preview.playerCount || 0);
+      const pWord = pCount === 1 ? "player" : "players";
+      const phaseMsg =
+        preview.phase === "lobby"
+          ? pCount === 0
+            ? "Host is waiting in the lobby — enter your name to jump in."
+            : `${pCount} ${pWord} waiting in the lobby — enter your name to jump in.`
+          : preview.phase === "finished"
+          ? `Game just wrapped (${pCount} ${pWord}) — join for the next round!`
+          : `Game in progress (${pCount} ${pWord}) — enter your name to jump right in.`;
+
+      statusPill = `<span class="join-link-status is-live"><span class="join-link-live-dot"></span>LIVE ROOM • ${esc(preview.code)}</span>`;
+      headingHtml = `
+        <div class="join-link-game">
+          <span class="join-link-game-icon" aria-hidden="true">${esc(preview.gameIcon || "🎮")}</span>
+          <div>
+            <h1>Join ${esc(preview.gameTitle || "Party Game")}</h1>
+            ${preview.gameTagline ? `<div class="join-link-tagline">${esc(preview.gameTagline)}</div>` : ""}
+          </div>
+        </div>
+      `;
+      sublineHtml = `<p class="join-link-sub">${esc(phaseMsg)}</p>`;
+      ctaLabel = `Join ${preview.gameTitle || "Game"} →`;
+    } else if (notFound) {
+      statusPill = `<span class="join-link-status is-expired">ROOM NOT FOUND • ${esc(code)}</span>`;
+      headingHtml = `<h1>Room ${esc(code)} isn't active</h1>`;
+      sublineHtml = `<p class="join-link-sub">This join link may have expired or the host closed the room. Enter another 4-letter code below, or browse games to host a new one.</p>`;
+      ctaLabel = `Join Room →`;
+    } else if (state.pendingJoinLoading) {
+      sublineHtml = `<p class="join-link-sub">Connecting to room <strong>${esc(code)}</strong> — enter your name to jump right in.</p>`;
+    }
+
+    return `
+      <section class="join-link-screen">
+        <div class="join-link-card">
+          ${statusPill}
+          ${headingHtml}
+          ${sublineHtml}
+          ${isFull ? `<div class="join-link-warn">This room is currently full (${preview.maxPlayers}/${preview.maxPlayers} players).</div>` : ""}
+
+          <form id="join-form" class="join-link-form">
+            <div class="join-field">
+              <label class="field-label" for="join-name">Your Name</label>
+              <input
+                id="join-name"
+                class="text-input join-link-input"
+                type="text"
+                maxlength="18"
+                placeholder="Enter your name"
+                autocomplete="nickname"
+                value="${esc(defaultName)}"
+                required
+              />
+            </div>
+
+            ${
+              showCodeInput
+                ? `<div class="join-field">
+                     <label class="field-label" for="join-code">Room Code (or paste a join link)</label>
+                     <input
+                       id="join-code"
+                       class="text-input code-input join-link-input"
+                       type="text"
+                       placeholder="4-LETTER CODE"
+                       autocomplete="off"
+                       autocapitalize="characters"
+                       spellcheck="false"
+                       value="${esc(code)}"
+                       required
+                     />
+                   </div>`
+                : `<div class="join-link-code-bar">
+                     <div>
+                       <span class="join-code-caption">Room Code</span>
+                       <strong class="join-code-value">${esc(code)}</strong>
+                     </div>
+                     <button id="btn-edit-join-code" type="button" class="btn btn-ghost btn-sm">Change code</button>
+                     <input id="join-code" type="hidden" value="${esc(code)}" />
+                   </div>`
+            }
+
+            <button id="btn-join-submit" type="submit" class="btn btn-teal btn-lg join-link-submit" ${isFull ? "disabled" : ""}>
+              ${esc(isFull ? "Room Full" : ctaLabel)}
+            </button>
+          </form>
+
+          <div class="join-link-reassure">No account needed • Plays right in your browser</div>
+        </div>
+
+        <div class="join-link-footer">
+          <span>Want to host your own game instead?</span>
+          <button id="btn-browse-arcade" type="button" class="join-link-browse-btn">Browse all games →</button>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderArcadeHub() {
+    if (state.pendingJoinCode) {
+      return renderJoinByLinkView();
+    }
     const saved = loadSession();
     const defaultName = saved.lastName || "";
 
@@ -766,7 +1038,7 @@
           <div>
             <span class="hero-badge">TV • iPad • Phone Party Arcade</span>
             <h1>CHILLING WITH <span>CHAI</span></h1>
-            <p>Host a party game on the TV, join with a 4-letter code, or create your own game in minutes.</p>
+            <p>Host a party game on the TV, join a friend's room with a code or link, or create your own game in minutes.</p>
             <div class="hero-cta-row">
               <button id="btn-hero-host" type="button" class="btn btn-gold btn-sm">🎮 Host a Game</button>
               <button id="btn-hero-create" type="button" class="btn btn-teal btn-sm">✨ Create a Game</button>
@@ -774,9 +1046,21 @@
           </div>
 
           <form id="join-form" class="quick-join-card">
-            <input id="join-name" class="text-input" type="text" maxlength="18" placeholder="Your name" value="${esc(defaultName)}" required />
-            <input id="join-code" class="text-input code-input" type="text" maxlength="4" placeholder="CODE" value="${esc(urlRoom)}" required />
-            <button type="submit" class="btn btn-teal btn-sm" style="min-height:44px;">Join Room</button>
+            <div class="quick-join-head">
+              <span class="quick-join-title">🎟️ Join a Friend's Room</span>
+              <span class="quick-join-sub">Enter the 4-letter code or paste an invite link</span>
+            </div>
+            <div class="quick-join-fields">
+              <label class="quick-join-field">
+                <span class="quick-join-label">Your name</span>
+                <input id="join-name" class="text-input" type="text" maxlength="18" placeholder="e.g. Maya" autocomplete="nickname" value="${esc(defaultName)}" required />
+              </label>
+              <label class="quick-join-field quick-join-code-field">
+                <span class="quick-join-label">Room code</span>
+                <input id="join-code" class="text-input code-input" type="text" placeholder="ABCD" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+              </label>
+              <button id="btn-join-submit" type="submit" class="btn btn-teal btn-sm quick-join-btn">Join Room →</button>
+            </div>
           </form>
         </div>
 
@@ -1562,11 +1846,11 @@
         <textarea id="ed-bubble-words" class="custom-prompts-area" style="min-height:160px; font-family:ui-monospace,monospace;">${esc(words.join("\n"))}</textarea>
       `;
     }
-    if (tmpl === "deep-dive") {
+    if (tmpl === "starshot") {
       const questions = ed.content?.questions || [];
       return `
         <div class="rule-tip" style="margin:0;">
-          <strong>Deep Orbit Niche Bank:</strong> ${questions.length} multi-answer prompts with 6 space altitude tiers (Liftoff → One in a Galaxy!) and automatic spelling correction.
+          <strong>Starshot Launch Bank:</strong> ${questions.length} multi-answer prompts with 6 space altitude tiers (Liftoff → Supernova!) and automatic spelling correction.
         </div>
       `;
     }
@@ -2421,12 +2705,12 @@
             const bonusTags = [];
             if (p.lastSpeedBonus) bonusTags.push("⚡ Speed");
             if (p.lastStreakBonus) bonusTags.push("🔥 Streak");
-            const isDeepDive = room.template === "deep-dive";
+            const isStarshot = room.template === "starshot";
             const deltaHtml =
               p.lastDelta > 0
-                ? `<span class="delta-pill ${p.lastDelta >= 60 || (!isDeepDive && p.lastDelta >= 3) ? "plus3" : "plus1"}">+${p.lastDelta}${
-                    isDeepDive
-                      ? ` (${(p.lastDelta * 10).toLocaleString()} km${p.lastTier === "krillion" ? " 🌟 GALAXY!" : ""})`
+                ? `<span class="delta-pill ${p.lastDelta >= 60 || (!isStarshot && p.lastDelta >= 3) ? "plus3" : "plus1"}">+${p.lastDelta}${
+                    isStarshot
+                      ? ` (${(p.lastDelta * 10).toLocaleString()} km${p.lastTier === "supernova" ? " 🌟 SUPERNOVA!" : ""})`
                       : room.template === "blank-slate" && p.lastDelta === 3
                       ? " GREAT MINDS!"
                       : bonusTags.length
@@ -2446,7 +2730,7 @@
                   <div class="lb-name"><span>${esc(p.name)}${teamPill}${streakPill}</span>${deltaHtml}</div>
                   <div class="lb-bar"><div class="lb-bar-fill" style="width:${pct}%; background:${esc(p.color)}"></div></div>
                 </div>
-                <div class="lb-score">${p.score}${isDeepDive ? `<span class="dd-lb-depth">${(p.score * 10).toLocaleString()} km</span>` : ""}</div>
+                <div class="lb-score">${p.score}${isStarshot ? `<span class="ss-lb-alt">${(p.score * 10).toLocaleString()} km</span>` : ""}</div>
               </div>
             `;
           })
@@ -2457,7 +2741,7 @@
 
   function renderLobby(room) {
     const me = getMe();
-    const joinUrl = `${state.serverInfo.baseUrl}/?room=${room.code}`;
+    const joinUrl = buildJoinUrl(room.code);
     const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 200) : "";
     const canStart = room.players.length >= 2;
     const timerOptions = [
@@ -2473,10 +2757,9 @@
         <div class="qr-card">
           <div class="qr-label">${esc(room.gameIcon || "🎮")} ${esc(room.gameTitle || "Arcade Game")}</div>
           <div class="qr-box">${qrSvg}</div>
-          <div class="qr-label">Scan or enter code</div>
+          <div class="qr-label">Scan QR or enter room code</div>
           <div class="room-code-huge">${esc(room.code)}</div>
-          <div class="join-url-pill">${esc(joinUrl)}</div>
-          <button id="btn-copy-link" class="btn btn-ghost btn-sm">Copy Join Link</button>
+          ${renderShareLinkBlock(room)}
         </div>
 
         <div class="lobby-main">
@@ -2590,12 +2873,12 @@
                 <span class="field-label">${
                   room.template === "bubble-pop"
                     ? "Words to Win"
-                    : room.template === "deep-dive"
+                    : room.template === "starshot"
                     ? "Points to Win (×10 km)"
                     : "Points to Win"
                 }</span>
                 <div class="seg-buttons">
-                  ${(room.template === "deep-dive" ? [250, 350, 500, 700] : [10, 15, 25, 35])
+                  ${(room.template === "starshot" ? [250, 350, 500, 700] : [10, 15, 25, 35])
                     .map(
                       (val) => `<button class="seg-btn ${room.settings.targetScore === val ? "active" : ""}" data-target-score="${val}">${val}</button>`
                     )
@@ -2613,7 +2896,7 @@
                 </div>
               </div>
               ${
-                room.template === "deep-dive"
+                room.template === "starshot"
                   ? `<div class="seg-group">
                        <span class="field-label">Live Fact-Check (New Answers)</span>
                        <div class="seg-buttons">
@@ -2825,30 +3108,30 @@
           ? `<div class="locked-card"><div class="pill pill-round">Submitted ✓</div><div style="font-size:1.25rem; font-weight:800;">"${esc(me.answer)}"</div><button id="btn-unlock-answer" class="btn btn-ghost btn-sm">Edit</button></div>`
           : `<form id="answer-form" class="answer-box"><input id="answer-input" class="dry-erase-input" style="text-transform:none; font-size:1.3rem;" type="text" maxlength="90" placeholder="Write your funniest answer..." value="${esc(state.draftAnswer)}" autocomplete="off" /><button type="submit" class="btn btn-teal btn-lg">Submit Answer</button></form>`;
       }
-    } else if (template === "deep-dive") {
+    } else if (template === "starshot") {
       const pr = room.currentPrompt || {};
       promptHtml = `
-        <div class="dd-prompt-card">
-          <div class="dd-prompt-meta">
-            <span class="dd-cat-pill">🚀 ${esc(pr.category || "Deep Orbit")}</span>
-            <span class="dd-spell-note">✨ Auto Spell-Check On</span>
-            ${room.settings?.liveValidation !== false ? `<span class="dd-live-note">🛰️ Live Fact-Check On</span>` : ""}
+        <div class="ss-prompt-card">
+          <div class="ss-prompt-meta">
+            <span class="ss-cat-pill">🚀 ${esc(pr.category || "Starshot")}</span>
+            <span class="ss-spell-note">✨ Auto Spell-Check On</span>
+            ${room.settings?.liveValidation !== false ? `<span class="ss-live-note">🛰️ Live Fact-Check On</span>` : ""}
           </div>
-          <h2 class="dd-prompt-title">${esc(pr.text || "")}</h2>
-          ${pr.hint ? `<p class="dd-prompt-hint">${esc(pr.hint)}</p>` : ""}
-          <div class="dd-tier-strip" aria-label="Space launch altitude tiers">
-            <span class="dd-tier-chip tier-plankton">Liftoff <strong>+10</strong></span>
-            <span class="dd-tier-chip tier-too_clever">Stratosphere <strong>+15</strong></span>
-            <span class="dd-tier-chip tier-schooler">Low Orbit <strong>+30</strong></span>
-            <span class="dd-tier-chip tier-rare">Lunar <strong>+60</strong></span>
-            <span class="dd-tier-chip tier-deep_cut">Interplanetary <strong>+85</strong></span>
-            <span class="dd-tier-chip tier-krillion">Galaxy! <strong>+100</strong></span>
+          <h2 class="ss-prompt-title">${esc(pr.text || "")}</h2>
+          ${pr.hint ? `<p class="ss-prompt-hint">${esc(pr.hint)}</p>` : ""}
+          <div class="ss-tier-strip" aria-label="Space launch altitude tiers">
+            <span class="ss-tier-chip tier-liftoff">Liftoff <strong>+10</strong></span>
+            <span class="ss-tier-chip tier-stratosphere">Stratosphere <strong>+15</strong></span>
+            <span class="ss-tier-chip tier-low_orbit">Low Orbit <strong>+30</strong></span>
+            <span class="ss-tier-chip tier-lunar">Lunar <strong>+60</strong></span>
+            <span class="ss-tier-chip tier-interplanetary">Interplanetary <strong>+85</strong></span>
+            <span class="ss-tier-chip tier-supernova">Supernova! <strong>+100</strong></span>
           </div>
         </div>
       `;
       if (me) {
         inputHtml = me.locked
-          ? `<div class="locked-card dd-locked-card"><div class="pill pill-round">Rocket Fueled ✓</div><div class="locked-word">${esc(me.answer)}</div><p style="margin:0; font-size:0.84rem; color:var(--text-muted);">Waiting for every astronaut to lock in for liftoff…</p><button id="btn-unlock-answer" class="btn btn-ghost btn-sm">Change Answer</button></div>`
+          ? `<div class="locked-card ss-locked-card"><div class="pill pill-round">Rocket Fueled ✓</div><div class="locked-word">${esc(me.answer)}</div><p style="margin:0; font-size:0.84rem; color:var(--text-muted);">Waiting for every astronaut to lock in for liftoff…</p><button id="btn-unlock-answer" class="btn btn-ghost btn-sm">Change Answer</button></div>`
           : `<form id="answer-form" class="answer-box"><input id="answer-input" class="dry-erase-input" style="text-transform:none; font-size:1.35rem;" type="text" maxlength="48" placeholder="Type your most obscure valid answer..." value="${esc(state.draftAnswer)}" autocomplete="off" /><button type="submit" class="btn btn-teal btn-lg">🚀 Lock In Launch</button></form>`;
       }
     } else if (template === "trivia") {
@@ -2993,87 +3276,87 @@
     `;
   }
 
-  const DD_TIER_META = {
-    krillion: { icon: "🌟", label: "One in a Galaxy!", pts: 100 },
-    deep_cut: { icon: "🪐", label: "Interplanetary", pts: 85 },
-    rare: { icon: "🌙", label: "Lunar Orbit", pts: 60 },
-    schooler: { icon: "🛰️", label: "Low Orbit", pts: 30 },
-    too_clever: { icon: "✈️", label: "Stratosphere Trap", pts: 15 },
-    plankton: { icon: "☁️", label: "Liftoff", pts: 10 },
-    invalid: { icon: "💨", label: "Launch Scrubbed", pts: 0 },
+  const STARSHOT_TIER_META = {
+    supernova: { icon: "🌟", label: "Supernova!", pts: 100 },
+    interplanetary: { icon: "🪐", label: "Interplanetary", pts: 85 },
+    lunar: { icon: "🌙", label: "Lunar Orbit", pts: 60 },
+    low_orbit: { icon: "🛰️", label: "Low Orbit", pts: 30 },
+    stratosphere: { icon: "✈️", label: "Stratosphere Trap", pts: 15 },
+    liftoff: { icon: "☁️", label: "Liftoff", pts: 10 },
+    scrubbed: { icon: "💨", label: "Launch Scrubbed", pts: 0 },
   };
 
-  function renderDeepDiveResultCards(room) {
-    const results = room.deepDiveResults || [];
-    const maxDepth = Math.max(0, ...results.map((r) => Number(r.depth || 0)));
-    const tierOrder = ["krillion", "deep_cut", "rare", "schooler", "too_clever", "plankton", "invalid"];
+  function renderStarshotResultCards(room) {
+    const results = room.starshotResults || [];
+    const maxAlt = Math.max(0, ...results.map((r) => Number(r.altitude || 0)));
+    const tierOrder = ["supernova", "interplanetary", "lunar", "low_orbit", "stratosphere", "liftoff", "scrubbed"];
 
     return results
       .map((r) => {
-        const meta = DD_TIER_META[r.tier] || DD_TIER_META.invalid;
+        const meta = STARSHOT_TIER_META[r.tier] || STARSHOT_TIER_META.scrubbed;
         const isValidating = Boolean(r.validating);
-        const isDeepest = !isValidating && maxDepth > 0 && Number(r.depth || 0) === maxDepth;
+        const isFarthest = !isValidating && maxAlt > 0 && Number(r.altitude || 0) === maxAlt;
         const displayAns = r.matched
           ? r.canonical || r.rawAnswer
           : r.rawAnswer || "(No answer)";
         const spellHtml = r.spellCorrected
-          ? `<div class="dd-spell-pill">✨ Spell-corrected from "${esc(r.rawAnswer)}"</div>`
+          ? `<div class="ss-spell-pill">✨ Spell-corrected from "${esc(r.rawAnswer)}"</div>`
           : "";
         const liveBadgeHtml = isValidating
-          ? `<span class="dd-validating-pill">🛰️ Verifying accuracy…</span>`
+          ? `<span class="ss-validating-pill">🛰️ Verifying accuracy…</span>`
           : r.liveVerified
-          ? `<span class="dd-live-verified-pill">🛰️ Live Verified</span>`
+          ? `<span class="ss-live-verified-pill">🛰️ Live Verified</span>`
           : "";
         const reasonHtml =
           !isValidating && r.validationReason
-            ? `<div class="dd-reason-line">${esc(r.validationReason)}</div>`
+            ? `<div class="ss-reason-line">${esc(r.validationReason)}</div>`
             : "";
         const sharedHtml =
           r.matched && Number(r.sharedCount || 1) > 1
-            ? `<span class="dd-shared-pill">👯 Same Orbit (${r.sharedCount})</span>`
+            ? `<span class="ss-shared-pill">👯 Same Orbit (${r.sharedCount})</span>`
             : "";
         const overrideHtml = room.isHost
-          ? `<div class="dd-override-wrap">
+          ? `<div class="ss-override-wrap">
                <span>Judge:</span>
-               <select class="dd-override-select" data-dd-override="${esc(r.playerId)}">
+               <select class="ss-override-select" data-ss-override="${esc(r.playerId)}">
                  ${tierOrder
                    .map((tid) => {
-                     const m = DD_TIER_META[tid];
+                     const m = STARSHOT_TIER_META[tid];
                      return `<option value="${tid}" ${r.tier === tid ? "selected" : ""}>${m.icon} ${m.label} (+${m.pts})</option>`;
                    })
                    .join("")}
                </select>
                ${
                  !r.matched && !isValidating && r.rawAnswer
-                   ? `<button type="button" class="btn btn-ghost btn-sm dd-reval-btn" data-dd-revalidate="${esc(r.playerId)}" title="Run live fact-check">🛰️ Verify</button>`
+                   ? `<button type="button" class="btn btn-ghost btn-sm ss-reval-btn" data-ss-revalidate="${esc(r.playerId)}" title="Run live fact-check">🛰️ Verify</button>`
                    : ""
                }
              </div>`
           : "";
         return `
-          <div class="dd-result-card tier-${esc(isValidating ? "rare" : r.tier)} ${isDeepest ? "is-deepest" : ""} ${isValidating ? "is-validating" : ""}">
-            <div class="dd-res-head">
-              <div class="dd-res-player">
+          <div class="ss-result-card tier-${esc(isValidating ? "lunar" : r.tier)} ${isFarthest ? "is-farthest" : ""} ${isValidating ? "is-validating" : ""}">
+            <div class="ss-res-head">
+              <div class="ss-res-player">
                 <div class="avatar-dot" style="background:${esc(r.playerColor)}">${esc(initials(r.playerName))}</div>
                 <div>
-                  <div class="dd-res-name">${isDeepest ? "👑 " : ""}${esc(r.playerName)}</div>
-                  <div class="dd-res-zone">${isValidating ? "Scanning live…" : `${esc(r.zone || "Launchpad")} · ${Number(r.depth || 0).toLocaleString()} km`}</div>
+                  <div class="ss-res-name">${isFarthest ? "👑 " : ""}${esc(r.playerName)}</div>
+                  <div class="ss-res-zone">${isValidating ? "Scanning live…" : `${esc(r.zone || "Launchpad")} · ${Number(r.altitude || 0).toLocaleString()} km`}</div>
                 </div>
               </div>
-              <div class="dd-res-score">
+              <div class="ss-res-score">
                 ${
                   isValidating
-                    ? `<span class="dd-validating-pill">📡 Checking…</span>`
-                    : `<span class="dd-tier-pill tier-${esc(r.tier)}">${meta.icon} ${esc(r.tierLabel || meta.label)}</span>`
+                    ? `<span class="ss-validating-pill">📡 Checking…</span>`
+                    : `<span class="ss-tier-pill tier-${esc(r.tier)}">${meta.icon} ${esc(r.tierLabel || meta.label)}</span>`
                 }
                 <strong>${isValidating ? "…" : `+${Number(r.points || 0)} pts`}</strong>
               </div>
             </div>
-            <div class="dd-res-answer">
-              <span class="dd-ans-main">${esc(displayAns)}</span>
+            <div class="ss-res-answer">
+              <span class="ss-ans-main">${esc(displayAns)}</span>
               ${liveBadgeHtml}
               ${sharedHtml}
-              ${r.overridden ? `<span class="dd-shared-pill">⚖️ Host Ruling</span>` : ""}
+              ${r.overridden ? `<span class="ss-shared-pill">⚖️ Host Ruling</span>` : ""}
             </div>
             ${spellHtml}
             ${reasonHtml}
@@ -3084,40 +3367,40 @@
       .join("");
   }
 
-  function renderDeepDiveReveal(room) {
+  function renderStarshotReveal(room) {
     const pr = room.currentPrompt || {};
     return `
-      <section class="stage-stack dd-reveal-stage">
-        <div class="dd-reveal-header">
+      <section class="stage-stack ss-reveal-stage">
+        <div class="ss-reveal-header">
           <div>
-            <div class="dd-prompt-meta" style="margin-bottom:4px;">
-              <span class="dd-cat-pill">🚀 ${esc(pr.category || "Deep Orbit")}</span>
+            <div class="ss-prompt-meta" style="margin-bottom:4px;">
+              <span class="ss-cat-pill">🚀 ${esc(pr.category || "Starshot")}</span>
               <span class="pill pill-code">Launch #${room.round} Reveal</span>
             </div>
-            <h2 class="dd-reveal-question">${esc(pr.text || "")}</h2>
+            <h2 class="ss-reveal-question">${esc(pr.text || "")}</h2>
           </div>
-          <div class="dd-reveal-actions">
-            <button id="btn-dd-replay" class="btn btn-ghost btn-sm" type="button">↻ Replay Launch</button>
+          <div class="ss-reveal-actions">
+            <button id="btn-ss-replay" class="btn btn-ghost btn-sm" type="button">↻ Replay Launch</button>
           </div>
         </div>
 
-        <div class="dd-ocean-stage">
-          <canvas id="deep-dive-canvas" class="dd-ocean-canvas"></canvas>
+        <div class="ss-launch-stage">
+          <canvas id="starshot-canvas" class="ss-launch-canvas"></canvas>
         </div>
 
-        <div id="dd-results-list" class="dd-results-grid">
-          ${renderDeepDiveResultCards(room)}
+        <div id="ss-results-list" class="ss-results-grid">
+          ${renderStarshotResultCards(room)}
         </div>
 
         <div class="host-controls">
           ${
             room.isHost
               ? (() => {
-                  const pendingCnt = (room.deepDiveResults || []).filter((r) => r.validating).length;
+                  const pendingCnt = (room.starshotResults || []).filter((r) => r.validating).length;
                   return `<button id="btn-lock-scores" class="btn btn-gold btn-lg">${
                     pendingCnt > 0
                       ? `🛰️ Verifying ${pendingCnt}… (Award Now →)`
-                      : "Award Orbit Points →"
+                      : "Award Launch Points →"
                   }</button>`;
                 })()
               : `<span class="pill pill-round">Waiting for host to award points…</span>`
@@ -3128,8 +3411,8 @@
   }
 
   function renderReveal(room) {
-    if (room.template === "deep-dive") {
-      return renderDeepDiveReveal(room);
+    if (room.template === "starshot") {
+      return renderStarshotReveal(room);
     }
     const playerMap = Object.fromEntries(room.players.map((p) => [p.id, p]));
     const template = room.template || "blank-slate";
@@ -3220,7 +3503,7 @@
           <div class="crown">👑</div>
           <h1 class="winner-title">${esc(names)} ${room.winners.length > 1 ? "Win!" : "Wins!"}</h1>
           <p style="color:var(--text-muted); margin:0;">Reached ${room.winners[0]?.score || room.settings.targetScore} points${
-            room.template === "deep-dive" ? ` (${((room.winners[0]?.score || room.settings.targetScore) * 10).toLocaleString()} km altitude)` : ""
+            room.template === "starshot" ? ` (${((room.winners[0]?.score || room.settings.targetScore) * 10).toLocaleString()} km altitude)` : ""
           } in ${room.round} rounds!</p>
         </div>
         ${renderLeaderboard(room)}
@@ -3234,8 +3517,8 @@
 
   function renderCodenamesLobby(room) {
     const me = getMe();
-    const joinUrl = `${state.baseUrl}/?join=${encodeURIComponent(room.code)}`;
-    const qrSvg = window.GreatMindsQR ? window.GreatMindsQR.renderSvg(joinUrl, 170) : "";
+    const joinUrl = buildJoinUrl(room.code);
+    const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 170) : "";
     const redPlayers = room.players.filter((p) => p.team === "red");
     const bluePlayers = room.players.filter((p) => p.team === "blue");
     const redSpy = redPlayers.filter((p) => p.cnRole === "spymaster");
@@ -3263,8 +3546,10 @@
       <section class="cn-lobby">
         <div class="cn-lobby-top">
           <div class="panel-card cn-join-card">
-            <div class="qr-wrap">${qrSvg}</div>
+            <div class="qr-box">${qrSvg}</div>
+            <div class="qr-label">Scan QR or enter code</div>
             <div class="room-code-big">${esc(room.code)}</div>
+            ${renderShareLinkBlock(room)}
             <div class="join-hint">Join on each player's phone so the <strong>Spymaster</strong> gets a private key grid!</div>
             ${
               !me
@@ -3550,13 +3835,16 @@
   }
 
   function bindCodenamesEvents(room) {
+    if (room && room.phase === "lobby") {
+      bindShareLinkEvents(room);
+    }
     document.getElementById("host-join-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const nameInput = document.getElementById("host-join-name");
       const name = (nameInput?.value || "").trim();
       if (!name) return;
       state.playerName = name;
-      saveSession();
+      saveSession({ lastName: name });
       await sendAction({ type: "join_as_player", name });
     });
     document.querySelectorAll("[data-kick-id]").forEach((btn) => {
@@ -3711,6 +3999,9 @@
       }
       return "/studio";
     }
+    if (state.view === "arcade" && state.pendingJoinCode) {
+      return `/?room=${encodeURIComponent(state.pendingJoinCode)}`;
+    }
     return "/";
   }
 
@@ -3747,7 +4038,7 @@
         if (rest[1] === "test" && gid) {
           const g = state.studioGames.find((x) => x.id === gid);
           if (g && g.draft?.template === "custom-code" && g.draft?.content?.gameHtml) {
-            state.customFrameGame = { id: g.id, title: g.draft.title, mode: "draft" };
+            state.customFrameGame = { id: g.id, title: g.draft.title, mode: "draft", previewToken: g.draftPreviewToken || "" };
             state.view = "custom";
             return;
           }
@@ -3779,6 +4070,17 @@
 
     state.view = "arcade";
     state.customFrameGame = null;
+    const urlRoom = extractRoomCodeFromLocation();
+    if (urlRoom && !state.room) {
+      if (state.pendingJoinCode !== urlRoom) {
+        state.pendingJoinCode = urlRoom;
+        state.pendingJoinPreview = null;
+        state.pendingJoinEditCode = false;
+        loadJoinRoomPreview(urlRoom);
+      }
+    } else if (!urlRoom) {
+      clearPendingJoin();
+    }
   }
 
   // --- Main Render ---
@@ -3831,35 +4133,34 @@
       }
       stopBubbleGame();
       mpBubbleWord = "";
-      if (state.room.template === "deep-dive" && phase === "reveal") {
-        const ddKey = `${state.room.code}:${state.room.round}`;
-        const existingDdCanvas = document.getElementById("deep-dive-canvas");
-        if (existingDdCanvas && activeDeepDiveOcean && activeDeepDiveKey === ddKey && activeDeepDiveOcean.canvas === existingDdCanvas) {
-          // Smoothly update krill positions & cards in-place (e.g., when Host overrides a tier) without resetting the canvas!
-          activeDeepDiveOcean.setResults(state.room.deepDiveResults || [], { fromSurface: false });
-          const listEl = document.getElementById("dd-results-list");
+      if (state.room.template === "starshot" && phase === "reveal") {
+        const ssKey = `${state.room.code}:${state.room.round}`;
+        const existingCanvas = document.getElementById("starshot-canvas");
+        if (existingCanvas && activeStarshotLaunch && activeStarshotKey === ssKey && activeStarshotLaunch.canvas === existingCanvas) {
+          activeStarshotLaunch.setResults(state.room.starshotResults || [], { fromPad: false });
+          const listEl = document.getElementById("ss-results-list");
           if (listEl) {
-            listEl.innerHTML = renderDeepDiveResultCards(state.room);
-            bindDeepDiveOverrideEvents();
+            listEl.innerHTML = renderStarshotResultCards(state.room);
+            bindStarshotOverrideEvents();
           }
           const lockBtn = document.getElementById("btn-lock-scores");
           if (lockBtn) {
-            const pendingCnt = (state.room.deepDiveResults || []).filter((r) => r.validating).length;
-            lockBtn.textContent = pendingCnt > 0 ? `🛰️ Verifying ${pendingCnt}… (Award Now →)` : "Award Orbit Points →";
+            const pendingCnt = (state.room.starshotResults || []).filter((r) => r.validating).length;
+            lockBtn.textContent = pendingCnt > 0 ? `🛰️ Verifying ${pendingCnt}… (Award Now →)` : "Award Launch Points →";
           }
           return;
         }
-        stopDeepDiveOcean();
-        root.innerHTML = renderDeepDiveReveal(state.room);
-        const canvas = document.getElementById("deep-dive-canvas");
-        if (canvas && window.DeepDiveOcean) {
-          activeDeepDiveOcean = new window.DeepDiveOcean(canvas, state.room.deepDiveResults || []);
-          activeDeepDiveKey = ddKey;
+        stopStarshotLaunch();
+        root.innerHTML = renderStarshotReveal(state.room);
+        const canvas = document.getElementById("starshot-canvas");
+        if (canvas && window.StarshotLaunch) {
+          activeStarshotLaunch = new window.StarshotLaunch(canvas, state.room.starshotResults || []);
+          activeStarshotKey = ssKey;
         }
         bindRoomEvents("reveal");
         return;
       }
-      stopDeepDiveOcean();
+      stopStarshotLaunch();
       if (state.room.template === "codenames") {
         const clueInput = document.getElementById("cn-clue-word");
         const wasClueTyping = document.activeElement && clueInput && document.activeElement === clueInput;
@@ -3901,7 +4202,7 @@
 
     if (state.view === "custom" && state.customFrameGame) {
       stopBubbleGame();
-      stopDeepDiveOcean();
+      stopStarshotLaunch();
       const fg = state.customFrameGame;
       const isDraft = fg.mode === "draft" && state.user;
       if (isDraft && state.stagingErrorGameId !== fg.id) {
@@ -3933,7 +4234,7 @@
           }
           <div class="bubble-canvas-wrap" style="height:min(76dvh,680px); background:#eef2ff;">
             <iframe
-              src="/api/arcade/custom-html?id=${encodeURIComponent(fg.id)}&mode=${encodeURIComponent(fg.mode)}"
+              src="/api/arcade/custom-html?id=${encodeURIComponent(fg.id)}&mode=${encodeURIComponent(fg.mode)}${isDraft && fg.previewToken ? `&preview=${encodeURIComponent(fg.previewToken)}` : ""}"
               sandbox="allow-scripts"
               title="${esc(fg.title)}"
               style="width:100%; height:100%; border:0; display:block;"
@@ -3966,17 +4267,17 @@
     }
 
     if (state.view === "bubble") {
-      stopDeepDiveOcean();
+      stopStarshotLaunch();
       root.innerHTML = renderBubbleView();
       mountBubbleGame();
     } else if (state.view === "studio" && state.user) {
       stopBubbleGame();
-      stopDeepDiveOcean();
+      stopStarshotLaunch();
       root.innerHTML = renderStudio();
       bindStudioEvents();
     } else {
       stopBubbleGame();
-      stopDeepDiveOcean();
+      stopStarshotLaunch();
       root.innerHTML = renderArcadeHub();
       bindArcadeEvents();
     }
@@ -4005,19 +4306,71 @@
       document.getElementById("arcade-games-grid")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
 
+    const codeInput = document.getElementById("join-code");
+    if (codeInput && codeInput.type !== "hidden") {
+      const normalizeCodeField = () => {
+        const extracted = extractRoomCodeFromInput(codeInput.value);
+        if (extracted !== codeInput.value) codeInput.value = extracted;
+      };
+      codeInput.addEventListener("input", normalizeCodeField);
+      codeInput.addEventListener("paste", () => setTimeout(normalizeCodeField, 0));
+    }
+
+    document.getElementById("btn-edit-join-code")?.addEventListener("click", () => {
+      state.pendingJoinEditCode = true;
+      render();
+      const ci = document.getElementById("join-code");
+      if (ci) {
+        ci.focus();
+        ci.select();
+      }
+    });
+
+    document.getElementById("btn-browse-arcade")?.addEventListener("click", () => {
+      clearPendingJoin();
+      render();
+    });
+
+    if (state.pendingJoinCode && !state.pendingJoinEditCode) {
+      const nameInput = document.getElementById("join-name");
+      if (nameInput && !nameInput.value && document.activeElement !== nameInput) {
+        setTimeout(() => nameInput.focus(), 30);
+      }
+    }
+
     document.getElementById("join-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       window.soundFX.init();
       const name = (document.getElementById("join-name")?.value || "").trim();
-      const code = (document.getElementById("join-code")?.value || "").trim().toUpperCase();
-      if (!name || !code) return;
+      const rawCode = (document.getElementById("join-code")?.value || "").trim();
+      const code = extractRoomCodeFromInput(rawCode);
+      if (!name) {
+        showToast("Please enter your name first.", true);
+        document.getElementById("join-name")?.focus();
+        return;
+      }
+      if (!code || code.length < 4) {
+        showToast("Enter a valid 4-letter room code or join link.", true);
+        document.getElementById("join-code")?.focus();
+        return;
+      }
       saveSession({ lastName: name });
+      const submitBtn = document.getElementById("btn-join-submit");
+      const origLabel = submitBtn ? submitBtn.textContent : "";
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Joining…";
+      }
       const data = await sendAction({ type: "join_room", code, name });
       if (data && data.code) {
+        clearPendingJoin();
         state.roomCode = data.code;
         state.role = "player";
         saveSession({ roomCode: data.code, role: "player", clientId: state.clientId });
         connectSSE();
+      } else if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origLabel;
       }
     });
 
@@ -4092,7 +4445,7 @@
         const gid = btn.dataset.studioPreview;
         const g = state.studioGames.find((x) => x.id === gid);
         if (g && g.draft?.template === "custom-code" && g.draft?.content?.gameHtml) {
-          state.customFrameGame = { id: g.id, title: g.draft.title, mode: "draft" };
+          state.customFrameGame = { id: g.id, title: g.draft.title, mode: "draft", previewToken: g.draftPreviewToken || "" };
           state.view = "custom";
           render();
           return;
@@ -4965,7 +5318,7 @@
         });
       }
       if (g && g.draft?.template === "custom-code" && g.draft?.content?.gameHtml) {
-        state.customFrameGame = { id: g.id, title: g.draft.title, mode: "draft" };
+        state.customFrameGame = { id: g.id, title: g.draft.title, mode: "draft", previewToken: g.draftPreviewToken || "" };
         state.view = "custom";
         render();
         return;
@@ -5036,21 +5389,21 @@
     });
   }
 
-  function bindDeepDiveOverrideEvents() {
-    document.querySelectorAll("[data-dd-override]").forEach((sel) => {
+  function bindStarshotOverrideEvents() {
+    document.querySelectorAll("[data-ss-override]").forEach((sel) => {
       sel.addEventListener("change", () => {
         sendAction({
-          type: "dd_override_tier",
-          playerId: sel.dataset.ddOverride,
+          type: "starshot_override_tier",
+          playerId: sel.dataset.ssOverride,
           tier: sel.value,
         });
       });
     });
-    document.querySelectorAll("[data-dd-revalidate]").forEach((btn) => {
+    document.querySelectorAll("[data-ss-revalidate]").forEach((btn) => {
       btn.addEventListener("click", () => {
         sendAction({
-          type: "dd_revalidate",
-          playerId: btn.dataset.ddRevalidate,
+          type: "starshot_revalidate",
+          playerId: btn.dataset.ssRevalidate,
         });
       });
     });
@@ -5084,15 +5437,7 @@
       }
     }
     if (phase === "lobby") {
-      document.getElementById("btn-copy-link")?.addEventListener("click", async () => {
-        const url = `${state.serverInfo.baseUrl}/?room=${state.room.code}`;
-        try {
-          await navigator.clipboard.writeText(url);
-          showToast("Join link copied!");
-        } catch {
-          showToast(url);
-        }
-      });
+      bindShareLinkEvents(state.room);
       document.getElementById("btn-join-self")?.addEventListener("click", async () => {
         const name = prompt("Enter your player name:", loadSession().lastName || "");
         if (!name || !name.trim()) return;
@@ -5182,11 +5527,11 @@
           });
         });
       }
-      if (state.room.template === "deep-dive") {
-        document.getElementById("btn-dd-replay")?.addEventListener("click", () => {
-          if (activeDeepDiveOcean) activeDeepDiveOcean.replay();
+      if (state.room.template === "starshot") {
+        document.getElementById("btn-ss-replay")?.addEventListener("click", () => {
+          if (activeStarshotLaunch) activeStarshotLaunch.replay();
         });
-        bindDeepDiveOverrideEvents();
+        bindStarshotOverrideEvents();
       }
       document.getElementById("btn-lock-scores")?.addEventListener("click", () => sendAction({ type: "lock_scores" }));
     }
@@ -5258,11 +5603,13 @@
     document.getElementById("btn-home")?.addEventListener("click", () => {
       if (state.room) return;
       stopBubbleGame();
+      clearPendingJoin();
       state.view = "arcade";
       render();
     });
     document.getElementById("btn-nav-arcade")?.addEventListener("click", async () => {
       stopBubbleGame();
+      clearPendingJoin();
       state.view = "arcade";
       await loadArcadeGames();
       render();
@@ -5272,6 +5619,7 @@
     });
     document.getElementById("btn-nav-studio")?.addEventListener("click", async () => {
       if (!state.user) return openAuthModal();
+      clearPendingJoin();
       state.view = "studio";
       state.studioTab = "dashboard";
       state.studioSummary = "";
@@ -5384,10 +5732,7 @@
 
     const params = new URLSearchParams(window.location.search);
     const urlInvite = (params.get("invite") || "").trim().toUpperCase();
-    const pathRoom = window.location.pathname.startsWith("/room/")
-      ? decodeURIComponent(window.location.pathname.slice("/room/".length).split("/")[0] || "").toUpperCase().trim()
-      : "";
-    const urlRoom = (params.get("room") || pathRoom || "").toUpperCase().trim();
+    const urlRoom = extractRoomCodeFromLocation();
 
     window.addEventListener("popstate", async () => {
       applyingPopState = true;

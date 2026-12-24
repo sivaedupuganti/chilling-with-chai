@@ -1,17 +1,18 @@
-// Space Launch Multiplayer Reveal Canvas — Rarest answers fly farthest from Earth! (zero dependencies)
+// Starshot — Space Launch Multiplayer Reveal Canvas (zero dependencies)
+// Rarest valid answers blast rockets farthest from Earth (0 km Launchpad → 1,000 km Supernova)!
 
 (function () {
   const TIER_COLORS = {
-    krillion: { fill: "#F59E0B", glow: "#FDE047", text: "#FEF08A", badgeBg: "rgba(245, 158, 11, 0.28)", border: "#FBBF24" },
-    deep_cut: { fill: "#A855F7", glow: "#D8B4FE", text: "#E9D5FF", badgeBg: "rgba(168, 85, 247, 0.28)", border: "#C084FC" },
-    rare: { fill: "#06B6D4", glow: "#67E8F9", text: "#CFFAFE", badgeBg: "rgba(6, 182, 212, 0.28)", border: "#22D3EE" },
-    schooler: { fill: "#3B82F6", glow: "#93C5FD", text: "#DBEAFE", badgeBg: "rgba(59, 130, 246, 0.28)", border: "#60A5FA" },
-    too_clever: { fill: "#F97316", glow: "#FDBA74", text: "#FFEDD5", badgeBg: "rgba(249, 115, 22, 0.28)", border: "#FB923C" },
-    plankton: { fill: "#10B981", glow: "#6EE7B7", text: "#D1FAE5", badgeBg: "rgba(16, 185, 129, 0.26)", border: "#34D399" },
-    invalid: { fill: "#94A3B8", glow: "#CBD5E1", text: "#E2E8F0", badgeBg: "rgba(148, 163, 184, 0.24)", border: "#94A3B8" },
+    supernova: { fill: "#F59E0B", glow: "#FDE047", text: "#FEF08A", badgeBg: "rgba(245, 158, 11, 0.28)", border: "#FBBF24" },
+    interplanetary: { fill: "#A855F7", glow: "#D8B4FE", text: "#E9D5FF", badgeBg: "rgba(168, 85, 247, 0.28)", border: "#C084FC" },
+    lunar: { fill: "#06B6D4", glow: "#67E8F9", text: "#CFFAFE", badgeBg: "rgba(6, 182, 212, 0.28)", border: "#22D3EE" },
+    low_orbit: { fill: "#3B82F6", glow: "#93C5FD", text: "#DBEAFE", badgeBg: "rgba(59, 130, 246, 0.28)", border: "#60A5FA" },
+    stratosphere: { fill: "#F97316", glow: "#FDBA74", text: "#FFEDD5", badgeBg: "rgba(249, 115, 22, 0.28)", border: "#FB923C" },
+    liftoff: { fill: "#10B981", glow: "#6EE7B7", text: "#D1FAE5", badgeBg: "rgba(16, 185, 129, 0.26)", border: "#34D399" },
+    scrubbed: { fill: "#94A3B8", glow: "#CBD5E1", text: "#E2E8F0", badgeBg: "rgba(148, 163, 184, 0.24)", border: "#94A3B8" },
   };
 
-  // Altitude increases UPWARD away from Earth (0 km = Earth Launchpad, 1000 km = Deep Space)
+  // Altitude increases UPWARD away from Earth (0 km = Earth Launchpad, 1000 km = Deep Space Supernova)
   const ALTITUDE_ZONES = [
     { alt: 0, label: "LAUNCHPAD", tier: "Scrubbed · 0 pts", color: "rgba(241,245,249,0.75)" },
     { alt: 100, label: "TROPOSPHERE", tier: "Liftoff · 10 pts", color: "rgba(167,243,208,0.8)" },
@@ -19,7 +20,7 @@
     { alt: 300, label: "LOW ORBIT", tier: "Low Orbit · 30 pts", color: "rgba(147,197,253,0.78)" },
     { alt: 600, label: "LUNAR SPACE", tier: "Lunar Orbit · 60 pts", color: "rgba(103,232,249,0.82)" },
     { alt: 850, label: "OUTER PLANETS", tier: "Interplanetary · 85 pts", color: "rgba(216,180,254,0.85)" },
-    { alt: 1000, label: "DEEP SPACE", tier: "One in a Galaxy! · 100 pts", color: "rgba(253,224,71,0.96)" },
+    { alt: 1000, label: "DEEP SPACE", tier: "Supernova! · 100 pts", color: "rgba(253,224,71,0.96)" },
   ];
 
   function easeOutCubic(t) {
@@ -50,7 +51,7 @@
     return s.length > maxChars ? s.slice(0, maxChars - 1) + "…" : s;
   }
 
-  class DeepDiveOcean {
+  class StarshotLaunch {
     constructor(canvas, results, options = {}) {
       this.canvas = canvas;
       this.ctx = canvas.getContext("2d");
@@ -74,7 +75,7 @@
 
       // Drifting cumulus clouds near Earth's Troposphere
       this.clouds = Array.from({ length: 6 }, (_, i) => ({
-        x: (i / 6) + Math.random() * 0.12,
+        x: i / 6 + Math.random() * 0.12,
         y: 0.81 + (i % 2) * 0.045,
         w: 44 + Math.random() * 34,
         speed: 0.006 + Math.random() * 0.008,
@@ -93,7 +94,7 @@
       this._onResize = () => this.resize();
       window.addEventListener("resize", this._onResize);
       this.resize();
-      this.setResults(results || [], { fromSurface: true });
+      this.setResults(results || [], { fromPad: true });
       this._startLoop();
     }
 
@@ -116,31 +117,30 @@
       const bottomPad = 68;
       const usable = this.height - topPad - bottomPad;
       const frac = clamp(alt / 1000, 0, 1);
-      return (this.height - bottomPad) - frac * usable;
+      return this.height - bottomPad - frac * usable;
     }
 
-    setResults(results, { fromSurface = false } = {}) {
+    setResults(results, { fromPad = false } = {}) {
       const list = Array.isArray(results) ? results : [];
       const prevById = Object.fromEntries(this.rockets.map((r) => [r.playerId, r]));
-      const maxAlt = Math.max(0, ...list.map((r) => Number(r.depth || 0)));
+      const maxAlt = Math.max(0, ...list.map((r) => Number(r.altitude || 0)));
 
       const count = Math.max(1, list.length);
       this.rockets = list.map((r, idx) => {
         const prev = prevById[r.playerId];
         const isValidating = Boolean(r.validating);
-        const targetAlt = isValidating ? 0 : Number(r.depth || 0);
-        const startAlt = fromSurface ? 0 : prev ? prev.currentAlt : 0;
+        const targetAlt = isValidating ? 0 : Number(r.altitude || 0);
+        const startAlt = fromPad ? 0 : prev ? prev.currentAlt : 0;
         const delta = Math.abs(targetAlt - startAlt);
-        const justVerifiedLiftoff = !fromSurface && prev && prev.validating && !isValidating && targetAlt > 0;
-        // Suspenseful liftoff: higher altitude rockets roar upward longer past lower rockets!
+        const justVerifiedLiftoff = !fromPad && prev && prev.validating && !isValidating && targetAlt > 0;
         const duration =
-          fromSurface || justVerifiedLiftoff
+          fromPad || justVerifiedLiftoff
             ? 0.85 + (targetAlt / 1000) * 2.25 + (idx % 3) * 0.08
             : Math.max(0.45, Math.min(1.4, (delta / 1000) * 1.3 + 0.45));
 
         const laneFrac = count === 1 ? 0.5 : (idx + 0.5) / count;
-        if (justVerifiedLiftoff && window.soundFX && typeof window.soundFX.divePlunge === "function") {
-          window.soundFX.divePlunge(targetAlt);
+        if (justVerifiedLiftoff && window.soundFX && typeof window.soundFX.rocketLaunch === "function") {
+          window.soundFX.rocketLaunch(targetAlt);
         }
         return {
           ...r,
@@ -151,7 +151,7 @@
           currentAlt: startAlt,
           elapsed: 0,
           duration,
-          landed: isValidating ? true : delta === 0 && !fromSurface,
+          landed: isValidating ? true : delta === 0 && !fromPad,
           ripple: 0,
           bobPhase: idx * 1.6 + Math.random() * 2,
           isFarthest: !isValidating && maxAlt > 0 && targetAlt === maxAlt,
@@ -159,11 +159,11 @@
         };
       });
 
-      if (fromSurface) {
+      if (fromPad) {
         this.exhaustParticles = [];
         this.burstParticles = [];
-        if (window.soundFX && typeof window.soundFX.divePlunge === "function") {
-          window.soundFX.divePlunge(maxAlt);
+        if (window.soundFX && typeof window.soundFX.rocketLaunch === "function") {
+          window.soundFX.rocketLaunch(maxAlt);
         }
       }
     }
@@ -180,12 +180,13 @@
         tier: r.tier,
         tierLabel: r.tierLabel,
         points: r.points,
-        depth: r.targetAlt,
+        altitude: r.targetAlt,
         zone: r.zone,
         sharedCount: r.sharedCount,
         overridden: r.overridden,
+        validating: r.validating,
       }));
-      this.setResults(raw, { fromSurface: true });
+      this.setResults(raw, { fromPad: true });
     }
 
     destroy() {
@@ -195,17 +196,17 @@
     }
 
     _spawnSupernova(x, y, tier) {
-      const style = TIER_COLORS[tier] || TIER_COLORS.schooler;
-      const count = tier === "krillion" ? 42 : tier === "deep_cut" ? 26 : 14;
+      const style = TIER_COLORS[tier] || TIER_COLORS.low_orbit;
+      const count = tier === "supernova" ? 42 : tier === "interplanetary" ? 26 : 14;
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
-        const speed = 38 + Math.random() * (tier === "krillion" ? 125 : 75);
+        const speed = 38 + Math.random() * (tier === "supernova" ? 125 : 75);
         this.burstParticles.push({
           x,
           y,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
-          r: 1.8 + Math.random() * (tier === "krillion" ? 3.8 : 2.4),
+          r: 1.8 + Math.random() * (tier === "supernova" ? 3.8 : 2.4),
           alpha: 1,
           decay: 0.72 + Math.random() * 0.55,
           color: i % 3 === 0 ? "#FFFFFF" : style.glow,
@@ -232,17 +233,14 @@
       const rightMargin = compact ? 54 : 132;
       const laneSpan = Math.max(120, this.width - leftMargin - rightMargin);
 
-      // Drift clouds
       for (const c of this.clouds) {
         c.x += c.speed * dt;
         if (c.x > 1.15) c.x = -0.15;
       }
 
-      // Orbit satellite
       this.satellite.x += this.satellite.speed * dt;
       if (this.satellite.x > 1.12) this.satellite.x = -0.12;
 
-      // Occasional shooting star
       const ss = this.shootingStar;
       if (ss.active) {
         ss.x += ss.vx * dt;
@@ -264,7 +262,6 @@
         }
       }
 
-      // Update rockets
       for (const r of this.rockets) {
         const rx = leftMargin + r.laneFrac * laneSpan;
         if (!r.landed) {
@@ -273,7 +270,6 @@
           const eased = r.targetAlt >= r.startAlt ? easeOutCubic(t) : easeInOutQuad(t);
           r.currentAlt = r.startAlt + (r.targetAlt - r.startAlt) * eased;
 
-          // Exhaust plume particles while launching!
           const ry = this._altToY(r.currentAlt);
           if (r.targetAlt > 0 && Math.random() < 0.72) {
             const isHigh = r.currentAlt > 450;
@@ -285,7 +281,7 @@
               r: isHigh ? 2 + Math.random() * 2.5 : 3 + Math.random() * 4,
               alpha: 0.85,
               color: isHigh
-                ? (TIER_COLORS[r.tier]?.glow || "#67E8F9")
+                ? TIER_COLORS[r.tier]?.glow || "#67E8F9"
                 : Math.random() > 0.45
                 ? "#FDBA74"
                 : "#E2E8F0",
@@ -297,17 +293,16 @@
             r.landed = true;
             r.ripple = 1;
             const finalY = this._altToY(r.currentAlt);
-            if (r.tier === "krillion" || r.tier === "deep_cut" || r.tier === "rare") {
+            if (r.tier === "supernova" || r.tier === "interplanetary" || r.tier === "lunar") {
               this._spawnSupernova(rx, finalY, r.tier);
             }
-            if (r.tier === "krillion" && window.soundFX && typeof window.soundFX.krillionGem === "function") {
-              window.soundFX.krillionGem();
+            if (r.tier === "supernova" && window.soundFX && typeof window.soundFX.supernovaChime === "function") {
+              window.soundFX.supernovaChime();
             }
           }
         } else {
           if (r.ripple > 0) r.ripple = Math.max(0, r.ripple - dt * 1.15);
-          // Scrubbed rockets (not currently validating) emit occasional little smoke puffs on the pad
-          if (r.tier === "invalid" && !r.validating && Math.random() < 0.08) {
+          if (r.tier === "scrubbed" && !r.validating && Math.random() < 0.08) {
             const ry = this._altToY(0);
             this.exhaustParticles.push({
               x: rx + (Math.random() - 0.5) * 10,
@@ -322,7 +317,6 @@
         }
       }
 
-      // Update exhaust / smoke particles
       for (let i = this.exhaustParticles.length - 1; i >= 0; i--) {
         const p = this.exhaustParticles[i];
         p.x += p.vx * dt;
@@ -332,7 +326,6 @@
         if (p.alpha <= 0) this.exhaustParticles.splice(i, 1);
       }
 
-      // Update supernova burst particles
       for (let i = this.burstParticles.length - 1; i >= 0; i--) {
         const p = this.burstParticles[i];
         p.x += p.vx * dt;
@@ -345,7 +338,7 @@
     }
 
     _drawRocket(ctx, x, y, color, tier, isThrusting, timePhase, isScrubbed) {
-      const style = TIER_COLORS[tier] || TIER_COLORS.schooler;
+      const style = TIER_COLORS[tier] || TIER_COLORS.low_orbit;
       ctx.save();
       ctx.translate(x, y);
 
@@ -353,9 +346,8 @@
       const shake = isThrusting ? (Math.random() - 0.5) * 1.6 : 0;
       ctx.translate(shake, hover);
 
-      // Cosmic aura for Lunar / Interplanetary / Galaxy
-      if (tier === "krillion" || tier === "deep_cut" || tier === "rare") {
-        const auraR = tier === "krillion" ? 34 : tier === "deep_cut" ? 26 : 20;
+      if (tier === "supernova" || tier === "interplanetary" || tier === "lunar") {
+        const auraR = tier === "supernova" ? 34 : tier === "interplanetary" ? 26 : 20;
         const grad = ctx.createRadialGradient(0, 0, 3, 0, 0, auraR);
         grad.addColorStop(0, style.glow + "88");
         grad.addColorStop(1, "rgba(0,0,0,0)");
@@ -365,11 +357,10 @@
         ctx.fill();
       }
 
-      // Roaring exhaust flame while ascending (or gentle ion thruster glow while orbiting!)
       if (!isScrubbed) {
         const flameH = isThrusting ? 16 + Math.sin(timePhase * 9) * 5 : 7 + Math.sin(timePhase * 5) * 2;
         const flameW = isThrusting ? 6.5 : 3.8;
-        ctx.fillStyle = tier === "krillion" ? "#FDE047" : "#F97316";
+        ctx.fillStyle = tier === "supernova" ? "#FDE047" : "#F97316";
         ctx.beginPath();
         ctx.moveTo(-flameW, 13);
         ctx.quadraticCurveTo(0, 13 + flameH * 1.25, flameW, 13);
@@ -384,7 +375,7 @@
         ctx.fill();
       }
 
-      // Left & right stabilizing fins
+      // Stabilizing fins
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.moveTo(-7, 4);
@@ -410,7 +401,7 @@
       ctx.closePath();
       ctx.fill();
 
-      // Main rocket fuselage (crisp white with player color stripe & nosecone)
+      // Main fuselage
       ctx.fillStyle = "#F8FAFC";
       ctx.beginPath();
       ctx.moveTo(0, -19);
@@ -423,7 +414,7 @@
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
-      // Player-colored nosecone cap
+      // Nosecone & lower stripe
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(0, -19);
@@ -434,11 +425,10 @@
       ctx.clip();
       ctx.fillStyle = color;
       ctx.fillRect(-10, -20, 20, 11);
-      // Lower accent band
       ctx.fillRect(-10, 7, 20, 4.5);
       ctx.restore();
 
-      // Glowing porthole window
+      // Porthole window
       ctx.fillStyle = "#0F172A";
       ctx.beginPath();
       ctx.arc(0, -1, 4.2, 0, Math.PI * 2);
@@ -462,20 +452,20 @@
       const padY = this._altToY(0);
       const deepSpaceY = this._altToY(1000);
 
-      // 1. Vertical Space-to-Earth sky gradient (Deep Space at TOP -> Bright Earth Sky at BOTTOM)
+      // 1. Vertical Space-to-Earth sky gradient
       const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
-      skyGrad.addColorStop(0.0, "#050314");   // Deep Space / Nebula
-      skyGrad.addColorStop(0.18, "#0B0A24");  // Outer Planets
-      skyGrad.addColorStop(0.38, "#0F172A");  // Lunar Space
-      skyGrad.addColorStop(0.60, "#1E296B");  // Low Earth Orbit
-      skyGrad.addColorStop(0.76, "#1D4ED8");  // Stratosphere
-      skyGrad.addColorStop(0.88, "#0284C7");  // Troposphere
-      skyGrad.addColorStop(0.96, "#38BDF8");  // Horizon glow
+      skyGrad.addColorStop(0.0, "#050314");
+      skyGrad.addColorStop(0.18, "#0B0A24");
+      skyGrad.addColorStop(0.38, "#0F172A");
+      skyGrad.addColorStop(0.60, "#1E296B");
+      skyGrad.addColorStop(0.76, "#1D4ED8");
+      skyGrad.addColorStop(0.88, "#0284C7");
+      skyGrad.addColorStop(0.96, "#38BDF8");
       skyGrad.addColorStop(1.0, "#0EA5E9");
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // 2. Radiant Deep Space Nebula glow at the very top (1,000 km — farthest from Earth!)
+      // 2. Radiant Deep Space Nebula glow at top (1,000 km)
       const neb1 = ctx.createRadialGradient(w * 0.35, deepSpaceY - 8, 12, w * 0.35, deepSpaceY - 8, w * 0.45);
       neb1.addColorStop(0, "rgba(245, 158, 11, 0.28)");
       neb1.addColorStop(0.45, "rgba(168, 85, 247, 0.16)");
@@ -517,8 +507,7 @@
         ctx.restore();
       }
 
-      // 5. Celestial landmarks in background!
-      // Ringed Saturn near 850 km (Outer Planets)
+      // 5. Celestial landmarks
       const satX = w * 0.16;
       const satY = this._altToY(850);
       ctx.save();
@@ -534,8 +523,7 @@
       ctx.stroke();
       ctx.restore();
 
-      // Glowing cratered Moon near 600 km (Lunar Space)
-      const moonX = w * 0.80;
+      const moonX = w * 0.8;
       const moonY = this._altToY(600);
       ctx.save();
       const moonGlow = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, 34);
@@ -557,7 +545,6 @@
       ctx.fill();
       ctx.restore();
 
-      // Orbiting Satellite near 300 km (Low Earth Orbit)
       const leoY = this._altToY(300) - 8;
       const leoX = this.satellite.x * w;
       ctx.save();
@@ -569,7 +556,7 @@
       ctx.fillRect(-3, -4, 6, 8);
       ctx.restore();
 
-      // 6. Soft clouds in the Troposphere (near 100 km)
+      // 6. Clouds near Troposphere
       ctx.save();
       ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
       for (const c of this.clouds) {
@@ -583,9 +570,8 @@
       }
       ctx.restore();
 
-      // 7. Curved Earth horizon & launchpad deck at the bottom (0 km)
+      // 7. Curved Earth horizon & launchpad deck (0 km)
       ctx.save();
-      // Subtle atmospheric rim glow
       const rimGrad = ctx.createLinearGradient(0, padY - 18, 0, h);
       rimGrad.addColorStop(0, "rgba(125, 211, 252, 0)");
       rimGrad.addColorStop(0.5, "rgba(125, 211, 252, 0.28)");
@@ -593,7 +579,6 @@
       ctx.fillStyle = rimGrad;
       ctx.fillRect(0, padY - 18, w, h - padY + 18);
 
-      // Curved Earth surface
       ctx.beginPath();
       ctx.moveTo(0, h);
       ctx.lineTo(0, padY + 20);
@@ -610,7 +595,6 @@
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Launchpad runway bar
       ctx.fillStyle = "rgba(51, 65, 85, 0.9)";
       roundRectPath(ctx, w * 0.08, padY + 13, w * 0.84, 8, 4);
       ctx.fill();
@@ -630,14 +614,12 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Left altitude ruler
         ctx.font = "700 10.5px Inter, system-ui, sans-serif";
         ctx.fillStyle = z.color;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
         ctx.fillText(`${z.alt}km`, compact ? 40 : 60, zy);
 
-        // Right space layer label
         if (!compact && z.label) {
           ctx.textAlign = "right";
           ctx.font = "800 9.5px Inter, system-ui, sans-serif";
@@ -670,7 +652,7 @@
       }
       ctx.globalAlpha = 1;
 
-      // 11. Draw every player's Rocket + launch trajectory beam + mission card
+      // 11. Draw every player's Rocket + flight trail + mission card
       const leftMargin = compact ? 54 : 84;
       const rightMargin = compact ? 54 : 132;
       const laneSpan = Math.max(120, w - leftMargin - rightMargin);
@@ -678,9 +660,8 @@
       for (const r of this.rockets) {
         const rx = leftMargin + r.laneFrac * laneSpan;
         const ry = this._altToY(r.currentAlt);
-        const style = TIER_COLORS[r.tier] || TIER_COLORS.schooler;
+        const style = TIER_COLORS[r.tier] || TIER_COLORS.low_orbit;
 
-        // Vertical glowing flight trail from Earth launchpad UP to current altitude!
         if (r.currentAlt > 8) {
           const beamGrad = ctx.createLinearGradient(rx, padY, rx, ry);
           beamGrad.addColorStop(0, "rgba(255,255,255,0.06)");
@@ -695,11 +676,9 @@
           ctx.setLineDash([]);
         }
 
-        // Launchpad blast ring on Earth
         ctx.fillStyle = "rgba(148, 163, 184, 0.55)";
         ctx.fillRect(rx - 9, padY + 11, 18, 3);
 
-        // Orbit arrival shockwave ring
         if (r.ripple > 0) {
           const rad = 14 + (1 - r.ripple) * 36;
           ctx.strokeStyle = style.glow;
@@ -711,7 +690,6 @@
           ctx.globalAlpha = 1;
         }
 
-        // Pulsing cyan scanner ring while real-time accuracy verification is running!
         if (r.validating) {
           const pulse = (this.time * 1.4 + r.bobPhase) % 1;
           const scanR = 12 + pulse * 26;
@@ -724,19 +702,17 @@
           ctx.globalAlpha = 1;
         }
 
-        // Stylized Space Rocket!
         this._drawRocket(
           ctx,
           rx,
           ry,
           r.playerColor || "#F43F5E",
-          r.validating ? "rare" : r.tier,
+          r.validating ? "lunar" : r.tier,
           !r.landed && r.targetAlt > 0,
           this.time * 3.8 + r.bobPhase,
-          r.tier === "invalid" && !r.validating
+          r.tier === "scrubbed" && !r.validating
         );
 
-        // Crown above farthest-flying rocket(s) once reached
         if (r.landed && r.isFarthest) {
           ctx.font = "16px serif";
           ctx.textAlign = "center";
@@ -744,7 +720,6 @@
           ctx.fillText("👑", rx, ry - 27 + Math.sin(this.time * 3) * 2);
         }
 
-        // Mission telemetry card (Name, Answer, Live Altitude)
         const shownAnswer = r.matched
           ? r.canonical || r.rawAnswer
           : r.rawAnswer
@@ -768,7 +743,6 @@
         const boxW = clamp(Math.max(w1, w2, w3) + 18, 78, compact ? 118 : 150);
         const boxH = 44;
 
-        // Place card cleanly below the rocket (or above if parked on the bottom launchpad)
         const nearBottom = ry > h - 110;
         const staggerY = this.rockets.length >= 5 && r.labelRow === 1 ? (nearBottom ? -14 : 14) : 0;
         let bx = clamp(rx - boxW / 2, 8, w - boxW - 8);
@@ -801,6 +775,5 @@
     }
   }
 
-  window.DeepDiveOcean = DeepDiveOcean;
-  window.DeepOrbitLaunch = DeepDiveOcean;
+  window.StarshotLaunch = StarshotLaunch;
 })();

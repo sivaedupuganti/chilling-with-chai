@@ -1,5 +1,8 @@
 """Security controls for Chilling with Chai:
 - Sliding-window rate limiting (per-IP & per-user) to mitigate bot attacks & API abuse
+- Progressive IP abuse tracking (temporary cooldown bans for repeat offenders)
+- Scanner/bot User-Agent & probe path blocking
+- Same-origin CSRF protection helper for state-changing endpoints
 - Prompt-injection detection & input sanitization for AI Design/Coding Agents
 - Static output safety checks for AI-generated HTML game bundles
 """
@@ -68,6 +71,134 @@ class RateLimiter:
 
 
 rate_limiter = RateLimiter()
+
+
+class AbuseGuard:
+    """Tracks repeat rate-limit/probe strikes per IP and applies temporary cooldown bans."""
+
+    def __init__(self, max_strikes: int = 6, strike_window_sec: int = 60, ban_seconds: int = 300):
+        self._lock = threading.Lock()
+        self._strikes: Dict[str, deque] = {}
+        self._banned_until: Dict[str, float] = {}
+        self.max_strikes = max_strikes
+        self.strike_window_sec = strike_window_sec
+        self.ban_seconds = ban_seconds
+
+    def is_banned(self, ip: str) -> Tuple[bool, int]:
+        """Return (is_banned, retry_after_seconds)."""
+        if not ip or ip in ("127.0.0.1", "::1", "localhost", "unknown"):
+            return False, 0
+        now = time.monotonic()
+        with self._lock:
+            until = self._banned_until.get(ip, 0.0)
+            if until > now:
+                return True, max(1, int(until - now) + 1)
+            if until:
+                self._banned_until.pop(ip, None)
+            return False, 0
+
+    def record_strike(self, ip: str, weight: int = 1) -> Tuple[bool, int]:
+        """Record an abusive event (probe, rate-limit hit, scanner UA). Returns (now_banned, ban_seconds)."""
+        if not ip or ip in ("127.0.0.1", "::1", "localhost", "unknown"):
+            return False, 0
+        now = time.monotonic()
+        cutoff = now - self.strike_window_sec
+        with self._lock:
+            dq = self._strikes.get(ip)
+            if dq is None:
+                dq = deque()
+                self._strikes[ip] = dq
+            while dq and dq[0] <= cutoff:
+                dq.popleft()
+            for _ in range(max(1, min(weight, self.max_strikes))):
+                dq.append(now)
+            if len(dq) >= self.max_strikes:
+                self._banned_until[ip] = now + self.ban_seconds
+                dq.clear()
+                print(f"[security] temp-banned ip={ip} for {self.ban_seconds}s", flush=True)
+                return True, self.ban_seconds
+            # Bound memory usage
+            if len(self._strikes) > 4096:
+                stale = [k for k, v in self._strikes.items() if not v or v[-1] <= cutoff]
+                for k in stale[:512]:
+                    self._strikes.pop(k, None)
+            if len(self._banned_until) > 4096:
+                expired = [k for k, u in self._banned_until.items() if u <= now]
+                for k in expired[:512]:
+                    self._banned_until.pop(k, None)
+            return False, 0
+
+
+abuse_guard = AbuseGuard()
+
+# Known automated vulnerability scanners / exploit tools
+_BAD_USER_AGENT_RE = re.compile(
+    r"\b(sqlmap|nikto|nmap|masscan|dirbuster|gobuster|ffuf|wpscan|nuclei|zgrab|acunetix|havij|nessus|openvas|whatweb|scrapy)\b",
+    re.I,
+)
+
+# Common bot/scanner probe paths that do not exist in this app
+_PROBE_PATH_RE = re.compile(
+    r"(^|/)\.(env|git|aws|ssh|svn|hg|htaccess|htpasswd|ds_store)"
+    r"|^/(wp-admin|wp-login|wp-content|wp-includes|xmlrpc\.php|phpmyadmin|pma|adminer|cgi-bin|server-status|actuator|vendor/phpunit)",
+    re.I,
+)
+
+
+def is_suspicious_user_agent(user_agent: str) -> bool:
+    """Return True if the User-Agent matches a known automated scanner."""
+    ua = str(user_agent or "").strip()
+    if not ua:
+        return False
+    return bool(_BAD_USER_AGENT_RE.search(ua))
+
+
+def is_probe_path(pathname: str) -> bool:
+    """Return True if the requested path looks like an automated secret/CMS probe."""
+    p = str(pathname or "").strip()
+    if ".." in p or "\x00" in p or "\\" in p:
+        return True
+    return bool(_PROBE_PATH_RE.search(p))
+
+
+def is_allowed_origin(origin: str, host_header: str, extra_allowed: Tuple[str, ...] = ()) -> bool:
+    """Validate an Origin header against the current Host header to block cross-site POST forgery.
+
+    Requests without an Origin header (e.g., same-origin curl/tests/server-to-server) are allowed.
+    """
+    orig = str(origin or "").strip()
+    if not orig:
+        return True
+    if orig.lower() == "null":
+        return False
+    from urllib.parse import urlparse
+
+    parsed = urlparse(orig)
+    orig_host = (parsed.netloc or "").lower()
+    req_host = str(host_header or "").strip().lower()
+    if not orig_host:
+        return False
+    if orig_host == req_host:
+        return True
+    if orig_host.startswith(("localhost:", "127.0.0.1:")) and req_host.startswith(("localhost:", "127.0.0.1:")):
+        return True
+    if orig.lower().rstrip("/") in {e.lower().rstrip("/") for e in extra_allowed if e}:
+        return True
+    return False
+
+
+def resolve_client_ip(remote_addr: str, x_forwarded_for: str = "", trust_proxy: bool = True) -> str:
+    """Resolve client IP while resisting spoofed leftmost X-Forwarded-For values.
+
+    Behind Google Cloud Run / reverse proxies, the rightmost IP in X-Forwarded-For
+    is the peer address appended by the trusted proxy edge.
+    """
+    if trust_proxy and x_forwarded_for:
+        parts = [p.strip() for p in x_forwarded_for.split(",") if p.strip()]
+        if parts:
+            # Take the rightmost IP appended by the load balancer (unspoofable by client)
+            return parts[-1][:64]
+    return (remote_addr or "unknown").strip()[:64]
 
 
 def sanitize_creator_input(text: str, max_len: int = 1200) -> Tuple[str, bool]:

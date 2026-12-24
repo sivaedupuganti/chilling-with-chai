@@ -742,6 +742,74 @@ class TestArcadePlatform(unittest.TestCase):
         self.assertTrue(created["settings"].get("audioMode"))
         self.assertTrue(created["settings"].get("audioHostOnly"))
 
+    def test_room_preview_endpoint_for_join_links(self):
+        import io
+        import json
+
+        from server import app as server_app
+
+        def call_get(path):
+            handler = server_app.GreatMindsHandler.__new__(server_app.GreatMindsHandler)
+            handler.path = path
+            handler.headers = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)", "Host": "127.0.0.1:8080"}
+            handler.client_address = ("127.0.0.1", 12345)
+            handler.wfile = io.BytesIO()
+            captured = {"status": None, "body": None}
+
+            def fake_send_json(status, obj):
+                captured["status"] = status
+                captured["body"] = obj
+
+            handler._send_json = fake_send_json
+            handler.do_GET()
+            return captured["status"], captured["body"]
+
+        room = create_room(
+            "TEST",
+            "host-preview-1",
+            {
+                "id": "preview-game",
+                "title": "Preview Trivia",
+                "icon": "🎯",
+                "tagline": "Fast party trivia",
+                "template": "trivia",
+                "maxPlayers": 12,
+                "content": {"questions": [{"text": "Secret Q?", "options": ["A", "B"], "answerIndex": 0}]},
+            },
+        )
+        add_or_reconnect_player(room, "p-secret", "AliceSecret")
+
+        with server_app.state_lock:
+            server_app.rooms["TEST"] = room
+        try:
+            # Active room preview returns safe public metadata without leaking player names or questions
+            status, data = call_get("/api/room/preview?code=test")
+            self.assertEqual(status, 200)
+            self.assertTrue(data["exists"])
+            self.assertEqual(data["code"], "TEST")
+            self.assertEqual(data["gameTitle"], "Preview Trivia")
+            self.assertEqual(data["gameIcon"], "🎯")
+            self.assertEqual(data["playerCount"], 1)
+            self.assertEqual(data["maxPlayers"], 12)
+            self.assertEqual(data["phase"], "lobby")
+            self.assertNotIn("players", data)
+            self.assertNotIn("deck", data)
+            self.assertNotIn("AliceSecret", json.dumps(data))
+
+            # Missing room returns exists=False
+            status2, missing = call_get("/api/room/preview?code=ZZZZ")
+            self.assertEqual(status2, 200)
+            self.assertFalse(missing["exists"])
+            self.assertEqual(missing["code"], "ZZZZ")
+
+            # Empty code returns 400
+            status3, bad = call_get("/api/room/preview?code=")
+            self.assertEqual(status3, 400)
+            self.assertFalse(bad["exists"])
+        finally:
+            with server_app.state_lock:
+                server_app.rooms.pop("TEST", None)
+
 
 if __name__ == "__main__":
     unittest.main()
