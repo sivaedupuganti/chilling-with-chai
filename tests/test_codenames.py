@@ -1,0 +1,247 @@
+"""Unit tests for తెలుగు Codenames game logic and staging setup."""
+
+import unittest
+
+from server.game_logic import (
+    Phases,
+    add_or_reconnect_player,
+    codenames_assign_role,
+    codenames_end_turn,
+    codenames_give_clue,
+    codenames_guess_card,
+    codenames_request_hint,
+    create_room,
+    serialize_room_for_client,
+    start_round,
+)
+from server.store import ADMIN_EMAIL, store
+from server.telugu_words import TELUGU_CODENAMES_WORDS
+
+
+def _make_codenames_room():
+    cfg = {
+        "id": "telugu-codenames",
+        "title": "తెలుగు Codenames",
+        "template": "codenames",
+        "content": {"words": list(TELUGU_CODENAMES_WORDS)},
+    }
+    room = create_room("TGLU", "p1", game_config=cfg)
+    add_or_reconnect_player(room, "p1", "Siva")
+    add_or_reconnect_player(room, "p2", "Anu")
+    add_or_reconnect_player(room, "p3", "Ravi")
+    add_or_reconnect_player(room, "p4", "Lakshmi")
+    codenames_assign_role(room, "p1", "red", "spymaster")
+    codenames_assign_role(room, "p2", "red", "operative")
+    codenames_assign_role(room, "p3", "blue", "spymaster")
+    codenames_assign_role(room, "p4", "blue", "operative")
+    return room
+
+
+class TestTeluguCodenames(unittest.TestCase):
+    def test_word_bank_size_and_format(self):
+        self.assertGreaterEqual(len(TELUGU_CODENAMES_WORDS), 500)
+        seen = set()
+        for item in TELUGU_CODENAMES_WORDS:
+            en = item.get("en", "")
+            self.assertTrue(en)
+            self.assertTrue(item.get("te"))
+            self.assertNotIn("_", en)
+            self.assertNotIn(en.upper(), seen, f"Duplicate word: {en}")
+            seen.add(en.upper())
+
+    def test_no_repeated_words_across_consecutive_games(self):
+        room = _make_codenames_room()
+        seen = set()
+        for _ in range(10):
+            start_round(room)
+            board_words = {c["word"] for c in room["codenames"]["board"]}
+            self.assertEqual(len(board_words), 25)
+            overlap = seen.intersection(board_words)
+            self.assertEqual(overlap, set(), f"Repeated words across games: {overlap}")
+            seen.update(board_words)
+
+    def test_board_distribution_and_view_privacy(self):
+        room = _make_codenames_room()
+        start_round(room)
+        cn = room["codenames"]
+        self.assertEqual(len(cn["board"]), 25)
+        roles = [c["role"] for c in cn["board"]]
+        starting = cn["startingTeam"]
+        other = "blue" if starting == "red" else "red"
+        self.assertEqual(roles.count(starting), 9)
+        self.assertEqual(roles.count(other), 8)
+        self.assertEqual(roles.count("neutral"), 7)
+        self.assertEqual(roles.count("assassin"), 1)
+
+        # Spymaster sees full key
+        spy_view = serialize_room_for_client(room, "p1")["codenames"]
+        self.assertTrue(spy_view["viewerCanSeeKey"])
+        self.assertTrue(spy_view["viewerIsSpymaster"])
+        self.assertNotIn("hidden", [c["role"] for c in spy_view["board"]])
+
+        # Operative MUST NOT see any unrevealed card roles
+        op_view = serialize_room_for_client(room, "p2")["codenames"]
+        self.assertFalse(op_view["viewerCanSeeKey"])
+        self.assertFalse(op_view["viewerIsSpymaster"])
+        self.assertTrue(all(c["role"] == "hidden" for c in op_view["board"]))
+
+    def test_clue_guess_and_turn_switching(self):
+        room = _make_codenames_room()
+        start_round(room)
+        cn = room["codenames"]
+        turn = cn["turn"]
+        other = "blue" if turn == "red" else "red"
+        spy_id = "p1" if turn == "red" else "p3"
+        op_id = "p2" if turn == "red" else "p4"
+        wrong_spy = "p3" if turn == "red" else "p1"
+
+        # Wrong team's spymaster cannot give clue
+        self.assertFalse(codenames_give_clue(room, wrong_spy, "PANDAGA", 2))
+        # Right spymaster gives clue -> 3 guesses allowed (2 + 1)
+        self.assertTrue(codenames_give_clue(room, spy_id, "pandaga", 2))
+        self.assertEqual(cn["turnPhase"], "guess")
+        self.assertEqual(cn["clue"]["word"], "PANDAGA")
+        self.assertEqual(cn["guessesLeft"], 3)
+
+        # Spymaster cannot guess cards
+        own_idx = next(c["index"] for c in cn["board"] if c["role"] == turn)
+        self.assertIsNone(codenames_guess_card(room, spy_id, own_idx))
+
+        # Operative guesses own card -> stays on turn
+        self.assertEqual(codenames_guess_card(room, op_id, own_idx), turn)
+        self.assertEqual(cn["turn"], turn)
+        self.assertEqual(cn["guessesLeft"], 2)
+
+        # Operative now sees the revealed card's role, others remain hidden
+        op_view = serialize_room_for_client(room, op_id)["codenames"]
+        revealed_cards = [c for c in op_view["board"] if c["revealed"]]
+        hidden_cards = [c for c in op_view["board"] if not c["revealed"]]
+        self.assertEqual(len(revealed_cards), 1)
+        self.assertEqual(revealed_cards[0]["role"], turn)
+        self.assertTrue(all(c["role"] == "hidden" for c in hidden_cards))
+
+        # Guessing neutral ends turn immediately
+        neutral_idx = next(c["index"] for c in cn["board"] if c["role"] == "neutral")
+        self.assertEqual(codenames_guess_card(room, op_id, neutral_idx), "neutral")
+        self.assertEqual(cn["turn"], other)
+        self.assertEqual(cn["turnPhase"], "clue")
+
+    def test_assassin_ends_game_and_reveals_board(self):
+        room = _make_codenames_room()
+        start_round(room)
+        cn = room["codenames"]
+        turn = cn["turn"]
+        other = "blue" if turn == "red" else "red"
+        spy_id = "p1" if turn == "red" else "p3"
+        op_id = "p2" if turn == "red" else "p4"
+
+        self.assertTrue(codenames_give_clue(room, spy_id, "BAYAM", 1))
+        assassin_idx = next(c["index"] for c in cn["board"] if c["role"] == "assassin")
+        self.assertEqual(codenames_guess_card(room, op_id, assassin_idx), "assassin")
+        self.assertEqual(room["phase"], Phases.FINISHED)
+        self.assertEqual(cn["winner"], other)
+        self.assertEqual(cn["winReason"], "assassin")
+
+        # After game ends, operatives see the full board
+        op_view = serialize_room_for_client(room, op_id)["codenames"]
+        self.assertTrue(op_view["viewerCanSeeKey"])
+        self.assertTrue(all(c["revealed"] for c in op_view["board"]))
+
+    def test_end_turn_and_single_spymaster_per_team(self):
+        room = _make_codenames_room()
+        # Assigning p2 as red spymaster should demote p1 to operative
+        self.assertTrue(codenames_assign_role(room, "p2", "red", "spymaster"))
+        p1 = next(p for p in room["players"] if p["id"] == "p1")
+        p2 = next(p for p in room["players"] if p["id"] == "p2")
+        self.assertEqual(p1["cnRole"], "operative")
+        self.assertEqual(p2["cnRole"], "spymaster")
+
+        # End turn flow
+        start_round(room)
+        cn = room["codenames"]
+        turn = cn["turn"]
+        other = "blue" if turn == "red" else "red"
+        spy_id = "p2" if turn == "red" else "p3"
+        op_id = "p1" if turn == "red" else "p4"
+        self.assertTrue(codenames_give_clue(room, spy_id, "AATA", 2))
+        self.assertTrue(codenames_end_turn(room, op_id))
+        self.assertEqual(cn["turn"], other)
+
+    def test_spymaster_hints_and_privacy(self):
+        room = _make_codenames_room()
+        start_round(room)
+        cn = room["codenames"]
+        # Force red to go first with known words & POOVU as assassin
+        cn["turn"] = "red"
+        cn["board"][0]["word"] = "LADDU"
+        cn["board"][0]["role"] = "red"
+        cn["board"][1]["word"] = "PAYASAM"
+        cn["board"][1]["role"] = "red"
+        cn["board"][2]["word"] = "JILEBI"
+        cn["board"][2]["role"] = "red"
+        cn["board"][3]["word"] = "MALLI"
+        cn["board"][3]["role"] = "red"
+        cn["board"][4]["word"] = "GULABI"
+        cn["board"][4]["role"] = "red"
+        cn["board"][5]["word"] = "POOVU"
+        cn["board"][5]["role"] = "assassin"
+
+        # Hints are EMPTY by default (last resort!) with 2/2 remaining
+        spy_view = serialize_room_for_client(room, "p1")["codenames"]
+        self.assertEqual(spy_view["hints"], [])
+        self.assertEqual(spy_view["hintsLeft"], 2)
+        self.assertEqual(spy_view["hintsLimit"], 2)
+
+        # Operative MUST NOT be able to request hints or see them
+        self.assertIsNone(codenames_request_hint(room, "p2"))
+        op_view = serialize_room_for_client(room, "p2")["codenames"]
+        self.assertEqual(op_view["hints"], [])
+        self.assertEqual(op_view["hintsLeft"], 0)
+
+        # Hint #1 requested by red spymaster (p1)
+        hints_1 = codenames_request_hint(room, "p1")
+        self.assertIsNotNone(hints_1)
+        spy_view = serialize_room_for_client(room, "p1")["codenames"]
+        self.assertEqual(spy_view["hintsLeft"], 1)
+        clues = [h["clue"] for h in spy_view["hints"]]
+        self.assertIn("SWEET", clues)
+        self.assertNotIn("FLOWER", clues)  # POOVU is assassin!
+        sweet_hint = next(h for h in spy_view["hints"] if h["clue"] == "SWEET")
+        self.assertGreaterEqual(sweet_hint["count"], 3)
+        self.assertIn("LADDU", sweet_hint["words"])
+
+        # Double-clicking in same turn doesn't double-charge
+        self.assertIsNotNone(codenames_request_hint(room, "p1"))
+        self.assertEqual(serialize_room_for_client(room, "p1")["codenames"]["hintsLeft"], 1)
+
+        # Submitting clue clears active hints
+        self.assertTrue(codenames_give_clue(room, "p1", "SWEET", 2))
+        self.assertEqual(serialize_room_for_client(room, "p1")["codenames"]["hints"], [])
+
+        # Pass turn to blue and back to red for round 2 -> hint #2 works
+        self.assertTrue(codenames_end_turn(room, "p2"))
+        self.assertTrue(codenames_give_clue(room, "p3", "TEST", 1))
+        self.assertTrue(codenames_end_turn(room, "p4"))
+        self.assertIsNotNone(codenames_request_hint(room, "p1"))
+        self.assertEqual(serialize_room_for_client(room, "p1")["codenames"]["hintsLeft"], 0)
+
+        # Round 3 -> 3rd hint request is REJECTED (max 2 per game!)
+        self.assertTrue(codenames_give_clue(room, "p1", "GIFT", 1))
+        self.assertTrue(codenames_end_turn(room, "p2"))
+        self.assertTrue(codenames_give_clue(room, "p3", "NEXT", 1))
+        self.assertTrue(codenames_end_turn(room, "p4"))
+        self.assertIsNone(codenames_request_hint(room, "p1"))
+
+    def test_published_live_in_arcade(self):
+        public_ids = [g["id"] for g in store.list_public_games()]
+        self.assertIn("telugu-codenames", public_ids)
+        studio_games = store.list_studio_games({"email": ADMIN_EMAIL, "role": "admin"})
+        game = next((g for g in studio_games if g["id"] == "telugu-codenames"), None)
+        self.assertIsNotNone(game)
+        self.assertEqual(game["stage"], "live")
+        self.assertTrue(game["published"])
+        self.assertEqual(game["template"], "codenames")
+
+
+if __name__ == "__main__":
+    unittest.main()

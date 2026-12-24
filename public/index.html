@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#F7F7F5" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <title>Chilling with Chai — Party Games</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css?v=6" />
+  </head>
+  <body>
+    <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+    <div id="app" class="app-shell">
+      <!-- Top Bar -->
+      <header id="topbar" class="topbar">
+        <div class="topbar-left">
+          <button id="btn-home" class="brand-btn" title="Back to Chilling with Chai">
+            <span class="brand-mark" aria-hidden="true">☕</span>
+            <span class="brand-mini">Chilling with Chai</span>
+          </button>
+          <span id="room-pill" class="pill pill-code hidden">ROOM ----</span>
+          <span id="round-pill" class="pill pill-round hidden">Round 1</span>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-nav-arcade" class="nav-pill hidden">Arcade</button>
+          <button id="btn-global-feature-req" class="nav-pill" title="Request a feature or game idea">💡 Request Feature</button>
+          <button id="btn-nav-studio" class="nav-pill nav-pill-accent">Creator Studio</button>
+          <button id="btn-edit-name" class="name-pill hidden" title="Change your name" aria-label="Change your name">
+            <span id="my-name-dot" class="mini-dot"></span>
+            <span id="my-name-label"></span>
+            <span class="name-pill-icon" aria-hidden="true">✎</span>
+          </button>
+          <button id="btn-rules" class="icon-btn" title="How to play" aria-label="How to play">?</button>
+          <button id="btn-mute" class="icon-btn" title="Toggle sound" aria-label="Toggle sound">🔊</button>
+          <button id="btn-leave" class="icon-btn hidden" title="Leave room" aria-label="Leave room">✕</button>
+        </div>
+      </header>
+
+      <!-- Toast banner -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- Main dynamic view -->
+      <main id="view-root" class="view-root"></main>
+    </div>
+
+    <!-- Rules Modal -->
+    <div id="rules-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+      <div class="modal-backdrop" data-close-modal="true"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="rules-title">How to Play</h2>
+          <button class="icon-btn" data-close-modal="true" aria-label="Close rules">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="rule-row">
+            <span class="rule-badge badge-card">1</span>
+            <div>
+              <strong>Word Match (Great Minds / Word Blitz)</strong>
+              <p>Complete the blank with one word. Match <strong>exact 1 friend</strong> for <strong>+3</strong>, 3+ match for <strong>+1</strong>.</p>
+            </div>
+          </div>
+          <div class="rule-row">
+            <span class="rule-badge badge-teal">2</span>
+            <div>
+              <strong>Prompt &amp; Vote (Quick Bluff)</strong>
+              <p>Write the funniest answer secretly, then vote anonymously. Each vote you win earns <strong>+2</strong>.</p>
+            </div>
+          </div>
+          <div class="rule-row">
+            <span class="rule-badge badge-gold">3</span>
+            <div>
+              <strong>Trivia (Trivia Pulse)</strong>
+              <p>Tap A/B/C/D on your phone before time runs out. Right answers earn <strong>+2</strong> points.</p>
+            </div>
+          </div>
+          <p class="rule-tip"><strong>Creators:</strong> Invited members can open <strong>Creator Studio</strong> to build new games with voice or text, import existing JSON games, and publish straight to the arcade — no hosting setup needed.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit Name Modal -->
+    <div id="rename-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rename-title">
+      <div class="modal-backdrop" data-close-rename="true"></div>
+      <div class="modal-card modal-card-sm">
+        <div class="modal-header">
+          <h2 id="rename-title">Change Your Name</h2>
+          <button class="icon-btn" data-close-rename="true" aria-label="Close">✕</button>
+        </div>
+        <form id="rename-form" class="modal-body">
+          <div>
+            <label class="field-label" for="rename-input">Display Name</label>
+            <input id="rename-input" class="text-input" type="text" maxlength="18" placeholder="Enter new name" autocomplete="nickname" required />
+          </div>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:4px;">
+            <button type="button" class="btn btn-ghost btn-sm" data-close-rename="true">Cancel</button>
+            <button type="submit" class="btn btn-teal btn-sm">Save Name</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Creator Sign-In / Invite Claim Modal -->
+    <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <div class="modal-backdrop" data-close-auth="true"></div>
+      <div class="modal-card modal-card-sm">
+        <div class="modal-header">
+          <h2 id="auth-title">Invite-Only Creator Access</h2>
+          <button class="icon-btn" data-close-auth="true" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p style="margin:0; color:var(--text-muted); font-size:0.94rem;">
+            Players never need an account to join games. Invited creators &amp; editors sign in here to build, edit, and publish arcade games.
+          </p>
+          <div id="google-signin-slot" style="display:flex; justify-content:center; margin:4px 0;"></div>
+          <form id="claim-invite-form" style="display:flex; flex-direction:column; gap:10px;">
+            <div>
+              <label class="field-label" for="invite-code-input">Invite Code</label>
+              <input id="invite-code-input" class="text-input code-input" type="text" maxlength="12" placeholder="INVITE CODE" required />
+            </div>
+            <div>
+              <label class="field-label" for="invite-email-input">Your Email</label>
+              <input id="invite-email-input" class="text-input" type="email" placeholder="you@example.com" required />
+            </div>
+            <div>
+              <label class="field-label" for="invite-name-input">Your Name</label>
+              <input id="invite-name-input" class="text-input" type="text" maxlength="32" placeholder="e.g. Maya" />
+            </div>
+            <button type="submit" class="btn btn-gold">Claim Creator Access</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <script src="/audio.js?v=3"></script>
+    <script src="/qr.js?v=3"></script>
+    <script src="/bubble-hop.js?v=3"></script>
+    <script src="/app.js?v=6"></script>
+  </body>
+</html>

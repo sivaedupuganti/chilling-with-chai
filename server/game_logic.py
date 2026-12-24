@@ -1,0 +1,1529 @@
+"""Multi-template room state machine for the Community Game Arcade.
+
+Supports three real-time party-game templates on one shared room/QR/SSE engine:
+  - 'blank-slate': Fill-in-the-blank word matching (+3 pair, +1 crowd, 0 unique)
+  - 'prompt-vote': Write a funny answer, then vote anonymously (+2 per vote)
+  - 'trivia':      4-choice quick-fire trivia (+2 per correct answer)
+"""
+
+import random
+import re
+import time
+from typing import Dict, List, Optional, Set
+
+from server.prompts import create_shuffled_deck
+from server.telugu_clues import CLUE_THEMES
+from server.telugu_words import TELUGU_CODENAMES_WORDS
+
+ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+AVATAR_COLORS = [
+    "#E63946",
+    "#2A9D8F",
+    "#E9C46A",
+    "#F4A261",
+    "#457B9D",
+    "#7B2CBF",
+    "#D62828",
+    "#06A77D",
+    "#3A86FF",
+    "#FF006E",
+    "#8338EC",
+    "#FB8500",
+]
+
+
+class Phases:
+    LOBBY = "lobby"
+    WRITING = "writing"
+    VOTING = "voting"
+    REVEAL = "reveal"
+    SCORED = "scored"
+    FINISHED = "finished"
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def generate_room_code(existing_codes: Optional[Set[str]] = None) -> str:
+    existing = existing_codes or set()
+    for _ in range(50):
+        code = "".join(random.choice(ROOM_ALPHABET) for _ in range(4))
+        if code not in existing:
+            return code
+    return str(random.randint(1000, 9999))
+
+
+def normalize_answer(answer: str) -> str:
+    text = str(answer or "").strip().lower()
+    text = re.sub(r"[\'\"`’‘.,!?;:()\-_/\\]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def sanitize_display_answer(answer: str, max_len: int = 80) -> str:
+    text = re.sub(r"\s+", " ", str(answer or "").strip())
+    return text[:max_len]
+
+
+def sanitize_name(name: str) -> str:
+    text = re.sub(r"\s+", " ", str(name or "").strip())
+    return text[:18]
+
+
+def score_for_group_size(size: int) -> int:
+    if size == 2:
+        return 3
+    if size >= 3:
+        return 1
+    return 0
+
+
+def sort_groups(groups: List[Dict]) -> List[Dict]:
+    return sorted(
+        groups,
+        key=lambda g: (
+            -score_for_group_size(len(g["playerIds"])),
+            -len(g["playerIds"]),
+            g["label"],
+        ),
+    )
+
+
+def build_initial_groups(players: List[Dict]) -> List[Dict]:
+    grouped: Dict[str, Dict] = {}
+    counter = 1
+    for p in players:
+        answer = (p.get("answer") or "").strip()
+        if not answer:
+            continue
+        key = normalize_answer(answer)
+        if not key:
+            continue
+        if key not in grouped:
+            grouped[key] = {
+                "id": f"g-{counter}",
+                "label": answer.upper(),
+                "key": key,
+                "playerIds": [],
+            }
+            counter += 1
+        grouped[key]["playerIds"].append(p["id"])
+    return sort_groups(list(grouped.values()))
+
+
+def _build_deck_for_game(game_config: Optional[Dict], custom_prompts: Optional[List[str]] = None) -> List[Dict]:
+    if not game_config:
+        return create_shuffled_deck(custom_prompts)
+    template = game_config.get("template", "blank-slate")
+    content = game_config.get("content", {})
+    if template == "trivia":
+        items = list(content.get("questions") or [])
+        random.shuffle(items)
+        return items
+    if template == "prompt-vote":
+        items = list(content.get("prompts") or [])
+        random.shuffle(items)
+        return items
+    if template == "bubble-pop":
+        words = list(content.get("words") or [])
+        if not words:
+            words = ["JUMP", "STAR", "CLOUD", "WAVE", "SPARK", "ROCKET", "PLANET", "BUBBLE", "COMET", "DRAGON"]
+        items = [str(w).upper() for w in words]
+        random.shuffle(items)
+        return [{"word": w, "text": w} for w in items]
+    if template == "codenames":
+        raw_words = list(content.get("words") or [])
+        if not raw_words:
+            raw_words = list(TELUGU_CODENAMES_WORDS)
+        items = []
+        for entry in raw_words:
+            if isinstance(entry, dict):
+                en = str(entry.get("en") or entry.get("word") or "").strip().upper()
+                te = str(entry.get("te") or entry.get("telugu") or "").strip()
+                if en:
+                    items.append({"en": en, "te": te})
+            else:
+                en = str(entry or "").strip().upper()
+                if en:
+                    items.append({"en": en, "te": ""})
+        random.shuffle(items)
+        return items
+    # blank-slate
+    base_prompts = list(content.get("prompts") or [])
+    if custom_prompts:
+        custom_deck = create_shuffled_deck(custom_prompts)
+        custom_only = [p for p in custom_deck if p.get("custom")]
+        random.shuffle(base_prompts)
+        return custom_only + base_prompts
+    if base_prompts:
+        random.shuffle(base_prompts)
+        return base_prompts
+    return create_shuffled_deck(custom_prompts)
+
+
+TRIVIA_TEAM_ORDER = ("red", "blue", "green", "amber")
+
+
+def get_trivia_teams(room: Dict) -> List[str]:
+    """Return active team ids for a Trivia room (2..4 teams)."""
+    if room.get("template") != "trivia" or not room.get("settings", {}).get("teamMode"):
+        return []
+    raw_count = int(room.get("settings", {}).get("teamCount", 2) or 2)
+    count = max(2, min(4, raw_count))
+    return list(TRIVIA_TEAM_ORDER[:count])
+
+
+def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> Dict:
+    now = _now_ms()
+    cfg = game_config or {}
+    template = cfg.get("template", "blank-slate")
+    cfg_settings = cfg.get("settings") or {}
+    return {
+        "code": code,
+        "hostId": host_id,
+        "gameId": cfg.get("id", "great-minds"),
+        "gameTitle": cfg.get("title", "Great Minds"),
+        "gameIcon": cfg.get("icon", "🧠"),
+        "gameTagline": cfg.get("tagline", "Match one player's word to score +3!"),
+        "template": template,
+        "theme": cfg.get("theme", "midnight"),
+        "gameConfig": cfg if cfg else None,
+        "phase": Phases.LOBBY,
+        "round": 0,
+        "settings": {
+            "targetScore": int(cfg_settings.get("targetScore", 25)),
+            "timerSeconds": int(cfg_settings.get("timerSeconds", 45)),
+            "pointsCorrect": int(cfg_settings.get("pointsCorrect", 2)),
+            "bubbleColorMode": cfg_settings.get("bubbleColorMode", "classic"),
+            "teamMode": bool(cfg_settings.get("teamMode", False))
+            or bool(cfg_settings.get("scribeMode", False))
+            or bool(cfg_settings.get("alternatingTurns", False))
+            or bool(cfg_settings.get("lightningMode", False)),
+            "teamCount": max(2, min(4, int(cfg_settings.get("teamCount", 2) or 2))),
+            "lightningMode": bool(cfg_settings.get("lightningMode", False)),
+            "scribeMode": bool(cfg_settings.get("scribeMode", False)),
+            "alternatingTurns": bool(cfg_settings.get("alternatingTurns", False)),
+            "speedBonus": bool(cfg_settings.get("speedBonus", False)),
+            "streakBonus": bool(cfg_settings.get("streakBonus", False)),
+            "audioMode": bool(cfg_settings.get("audioMode", False)),
+            "audioHostOnly": bool(cfg_settings.get("audioHostOnly", True)),
+            "customPrompts": [],
+        },
+        "deck": _build_deck_for_game(cfg if cfg else None),
+        "deckIndex": 0,
+        "currentPrompt": None,
+        "roundEndsAt": None,
+        "activeTurnTeam": "",
+        "lightningTurnStats": None,
+        "lightningLog": [],
+        "players": [],
+        "groups": [],
+        "voteEntries": [],  # For prompt-vote: [{ id, playerId, text, votes: [voterIds] }]
+        "codenames": None,  # For codenames: { board, turn, turnPhase, clue, ... }
+        "history": [],
+        "winners": [],
+        "createdAt": now,
+        "updatedAt": now,
+    }
+
+
+def add_or_reconnect_player(room: Dict, player_id: str, name: str) -> Dict:
+    clean_name = sanitize_name(name) or f"Player {len(room['players']) + 1}"
+    for p in room["players"]:
+        if p["id"] == player_id:
+            p["name"] = clean_name
+            p["connected"] = True
+            room["updatedAt"] = _now_ms()
+            return p
+
+    used_colors = {p["color"] for p in room["players"]}
+    color = next(
+        (c for c in AVATAR_COLORS if c not in used_colors),
+        AVATAR_COLORS[len(room["players"]) % len(AVATAR_COLORS)],
+    )
+    player = {
+        "id": player_id,
+        "name": clean_name,
+        "color": color,
+        "score": 0,
+        "answer": "",
+        "vote": "",
+        "locked": False,
+        "connected": True,
+        "lastDelta": 0,
+        # Bubble Hop multiplayer fields
+        "lives": 3,
+        "eliminated": False,
+        "popped": 0,
+        "streak": 0,
+        "maxStreak": 0,
+        "wordIdx": 0,
+        # Codenames & Trivia team role fields
+        "team": "",
+        "teamRole": "member",
+        "cnRole": "operative",
+    }
+    if room.get("template") == "codenames":
+        red_count = sum(1 for p in room["players"] if p.get("team") == "red")
+        blue_count = sum(1 for p in room["players"] if p.get("team") == "blue")
+        player["team"] = "red" if red_count <= blue_count else "blue"
+    elif room.get("template") == "trivia" and room.get("settings", {}).get("teamMode"):
+        teams = get_trivia_teams(room)
+        counts = {t: sum(1 for p in room["players"] if p.get("team") == t) for t in teams}
+        player["team"] = min(teams, key=lambda t: counts[t])
+    room["players"].append(player)
+    if room.get("template") == "trivia" and room.get("settings", {}).get("scribeMode"):
+        _ensure_trivia_scribes(room)
+    room["updatedAt"] = _now_ms()
+    return player
+
+
+def _ensure_trivia_scribes(room: Dict) -> None:
+    """Guarantee each non-empty team has exactly one Scribe when scribeMode is enabled."""
+    if room.get("template") != "trivia" or not room.get("settings", {}).get("scribeMode"):
+        return
+    for team in get_trivia_teams(room):
+        members = [p for p in room["players"] if p.get("team") == team]
+        if not members:
+            continue
+        scribes = [p for p in members if p.get("teamRole") == "scribe"]
+        if not scribes:
+            members[0]["teamRole"] = "scribe"
+        elif len(scribes) > 1:
+            for extra in scribes[1:]:
+                extra["teamRole"] = "member"
+
+
+def trivia_can_answer(room: Dict, player: Dict) -> bool:
+    """Return True if this player is allowed to submit an answer in the current round."""
+    if room.get("template") != "trivia":
+        return True
+    s = room.get("settings", {})
+    if (s.get("alternatingTurns") or s.get("lightningMode")) and room.get("activeTurnTeam") and player.get("team") != room["activeTurnTeam"]:
+        return False
+    if s.get("scribeMode") and player.get("teamRole") != "scribe":
+        return False
+    return True
+
+
+def remove_player(room: Dict, player_id: str) -> None:
+    room["players"] = [p for p in room["players"] if p["id"] != player_id]
+    for g in room["groups"]:
+        g["playerIds"] = [pid for pid in g["playerIds"] if pid != player_id]
+    room["groups"] = [g for g in room["groups"] if g["playerIds"]]
+    room["voteEntries"] = [e for e in room.get("voteEntries", []) if e["playerId"] != player_id]
+    if room.get("template") == "trivia" and room.get("settings", {}).get("scribeMode"):
+        _ensure_trivia_scribes(room)
+    room["updatedAt"] = _now_ms()
+
+
+def rename_player(room: Dict, player_id: str, raw_name: str) -> Optional[Dict]:
+    clean_name = sanitize_name(raw_name)
+    if not clean_name:
+        return None
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player:
+        return None
+    player["name"] = clean_name
+    for w in room.get("winners", []):
+        if w["id"] == player_id:
+            w["name"] = clean_name
+    room["updatedAt"] = _now_ms()
+    return player
+
+
+def draw_next_prompt(room: Dict) -> Dict:
+    if not room["deck"] or room["deckIndex"] >= len(room["deck"]):
+        room["deck"] = _build_deck_for_game(room.get("gameConfig"), room["settings"]["customPrompts"])
+        room["deckIndex"] = 0
+    prompt = room["deck"][room["deckIndex"]]
+    room["deckIndex"] += 1
+    room["currentPrompt"] = prompt
+    return prompt
+
+
+BOT_NAMES = ["Bot Maya", "Bot Leo", "Bot Sam", "Bot Zoe"]
+BOT_BLANK_WORDS = ["PARTY", "STAR", "SUN", "FIRE", "ICE", "GOLD", "NIGHT", "LOVE"]
+BOT_BLUFF_LINES = [
+    "My Wi-Fi router at 3am",
+    "Leftover pizza for breakfast",
+    "A penguin wearing sunglasses",
+    "Forgetting why I opened the fridge",
+]
+
+
+def add_bot_players(room: Dict, count: int = 2) -> List[Dict]:
+    added = []
+    existing_names = {p["name"] for p in room["players"]}
+    for name in BOT_NAMES:
+        if len(added) >= count:
+            break
+        if name in existing_names:
+            continue
+        bot_id = f"bot-{name.lower().replace(' ', '-')}-{random.randint(100, 999)}"
+        bot = add_or_reconnect_player(room, bot_id, name)
+        bot["isBot"] = True
+        added.append(bot)
+    return added
+
+
+def auto_play_bots_for_phase(room: Dict) -> None:
+    """Have simulated bot players automatically submit answers or votes."""
+    bots = [p for p in room["players"] if p.get("isBot") and not p.get("eliminated")]
+    if not bots:
+        return
+    template = room.get("template", "blank-slate")
+    if room["phase"] == Phases.WRITING:
+        if template == "trivia":
+            opts = (room.get("currentPrompt") or {}).get("options") or ["A", "B", "C", "D"]
+            for bot in bots:
+                if not bot.get("locked") and trivia_can_answer(room, bot):
+                    submit_answer(room, bot["id"], str(random.randrange(len(opts))))
+        elif template == "prompt-vote":
+            for i, bot in enumerate(bots):
+                if not bot.get("locked"):
+                    submit_answer(room, bot["id"], BOT_BLUFF_LINES[i % len(BOT_BLUFF_LINES)])
+        elif template == "blank-slate":
+            for i, bot in enumerate(bots):
+                if not bot.get("locked"):
+                    word = BOT_BLANK_WORDS[0] if i == 0 else random.choice(BOT_BLANK_WORDS)
+                    submit_answer(room, bot["id"], word)
+    elif room["phase"] == Phases.VOTING and template == "prompt-vote":
+        entries = room.get("voteEntries") or []
+        for bot in bots:
+            if bot.get("vote"):
+                continue
+            choices = [e for e in entries if e["playerId"] != bot["id"]]
+            if choices:
+                submit_vote(room, bot["id"], random.choice(choices)["id"])
+
+
+def start_round(room: Dict) -> None:
+    room["round"] += 1
+    room["phase"] = Phases.WRITING
+    room["groups"] = []
+    room["voteEntries"] = []
+    template = room.get("template", "blank-slate")
+    if template == "bubble-pop":
+        room["deck"] = _build_deck_for_game(room.get("gameConfig"))
+        room["deckIndex"] = 0
+        for p in room["players"]:
+            p["score"] = 0
+            p["answer"] = ""
+            p["vote"] = ""
+            p["locked"] = False
+            p["lastDelta"] = 0
+            p["lives"] = 3
+            p["eliminated"] = False
+            p["popped"] = 0
+            p["streak"] = 0
+            p["maxStreak"] = 0
+            p["wordIdx"] = 0
+        room["currentPrompt"] = room["deck"][0] if room["deck"] else {"word": "JUMP", "text": "JUMP"}
+        room["roundEndsAt"] = None
+        room["updatedAt"] = _now_ms()
+        return
+
+    if template == "codenames":
+        init_codenames_board(room)
+        room["roundEndsAt"] = None
+        room["winners"] = []
+        room["updatedAt"] = _now_ms()
+        return
+
+    for p in room["players"]:
+        p["answer"] = ""
+        p["vote"] = ""
+        p["locked"] = False
+        p["lastDelta"] = 0
+        p["lastSpeedBonus"] = False
+        p["lastStreakBonus"] = False
+        p["answeredAtMs"] = 0
+    draw_next_prompt(room)
+    if template == "trivia" and (
+        room.get("settings", {}).get("alternatingTurns") or room.get("settings", {}).get("lightningMode")
+    ):
+        teams = get_trivia_teams(room)
+        # Prefer teams that have players; fall back to configured team list
+        active_teams = [t for t in teams if any(p.get("team") == t for p in room["players"])] or teams
+        room["activeTurnTeam"] = active_teams[(room["round"] - 1) % len(active_teams)]
+        if room.get("settings", {}).get("lightningMode"):
+            room["lightningTurnStats"] = {
+                "team": room["activeTurnTeam"],
+                "answered": 0,
+                "correct": 0,
+                "points": 0,
+                "streak": 0,
+            }
+            room["lightningLog"] = []
+        else:
+            room["lightningTurnStats"] = None
+            room["lightningLog"] = []
+    else:
+        room["activeTurnTeam"] = ""
+        room["lightningTurnStats"] = None
+        room["lightningLog"] = []
+    if template == "trivia" and room.get("settings", {}).get("scribeMode"):
+        _ensure_trivia_scribes(room)
+    timer = room["settings"]["timerSeconds"]
+    room["roundEndsAt"] = (_now_ms() + timer * 1000) if timer > 0 else None
+    room["lastRoundEndsAt"] = None
+    room["updatedAt"] = _now_ms()
+
+
+def _bubble_word_for_idx(room: Dict, idx: int) -> str:
+    deck = room.get("deck") or []
+    if not deck:
+        return "BUBBLE"
+    item = deck[idx % len(deck)]
+    return str(item.get("word") or item.get("text") or "BUBBLE").upper()
+
+
+def bubble_duration_for_popped(room: Dict, popped: int, word: str) -> float:
+    base = float(room["settings"].get("timerSeconds") or 8)
+    speedup = min(4.2, (popped // 3) * 0.55)
+    return max(3.4, base - speedup) + len(word) * 0.22
+
+
+def _check_bubble_game_over(room: Dict) -> bool:
+    alive = [p for p in room["players"] if not p.get("eliminated")]
+    total = len(room["players"])
+    if (total >= 2 and len(alive) <= 1) or (total == 1 and len(alive) == 0):
+        # Winner is the last stick standing (or highest score if tied/all eliminated)
+        if len(alive) == 1:
+            w = alive[0]
+            room["winners"] = [{"id": w["id"], "name": w["name"], "color": w["color"], "score": w["score"]}]
+        else:
+            top = max((p["score"] for p in room["players"]), default=0)
+            room["winners"] = [
+                {"id": p["id"], "name": p["name"], "color": p["color"], "score": p["score"]}
+                for p in room["players"]
+                if p["score"] == top
+            ]
+        room["phase"] = Phases.FINISHED
+        room["updatedAt"] = _now_ms()
+        return True
+    return False
+
+
+def bubble_pop(room: Dict, player_id: str, bonus: int = 0) -> bool:
+    if room.get("template") != "bubble-pop" or room["phase"] != Phases.WRITING:
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player or player.get("eliminated"):
+        return False
+    player["popped"] = player.get("popped", 0) + 1
+    player["streak"] = player.get("streak", 0) + 1
+    player["maxStreak"] = max(player.get("maxStreak", 0), player["streak"])
+    mult = 2 if player["streak"] >= 5 else 1
+    pts = (10 + max(0, min(5, int(bonus)))) * mult
+    player["score"] += pts
+    player["lastDelta"] = pts
+    player["wordIdx"] = player.get("wordIdx", 0) + 1
+    word_limit = int(room["settings"].get("targetScore") or 25)
+    if player["popped"] >= word_limit:
+        room["winners"] = [
+            {"id": player["id"], "name": player["name"], "color": player["color"], "score": player["score"]}
+        ]
+        room["phase"] = Phases.FINISHED
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def bubble_burst(room: Dict, player_id: str) -> bool:
+    if room.get("template") != "bubble-pop" or room["phase"] != Phases.WRITING:
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player or player.get("eliminated"):
+        return False
+    player["lives"] = max(0, player.get("lives", 3) - 1)
+    player["streak"] = 0
+    player["lastDelta"] = 0
+    player["wordIdx"] = player.get("wordIdx", 0) + 1
+    if player["lives"] <= 0:
+        player["eliminated"] = True
+    room["updatedAt"] = _now_ms()
+    _check_bubble_game_over(room)
+    return True
+
+
+def skip_prompt(room: Dict) -> bool:
+    if room["phase"] != Phases.WRITING:
+        return False
+    draw_next_prompt(room)
+    for p in room["players"]:
+        p["answer"] = ""
+        p["vote"] = ""
+        p["locked"] = False
+    timer = room["settings"]["timerSeconds"]
+    room["roundEndsAt"] = (_now_ms() + timer * 1000) if timer > 0 else None
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def submit_answer(room: Dict, player_id: str, raw_answer: str) -> bool:
+    if room["phase"] != Phases.WRITING:
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player:
+        return False
+    if not trivia_can_answer(room, player):
+        return False
+    max_len = 90 if room.get("template") == "prompt-vote" else 32
+    cleaned = sanitize_display_answer(raw_answer, max_len=max_len)
+    if not cleaned:
+        return False
+
+    # Lightning rapid-fire mode: immediately score, keep timer running, advance to next question!
+    if room.get("template") == "trivia" and room.get("settings", {}).get("lightningMode"):
+        ends_at = room.get("roundEndsAt")
+        if ends_at and _now_ms() > ends_at:
+            return False
+        prompt = room.get("currentPrompt") or {}
+        correct_idx = int(prompt.get("answerIndex", 0))
+        is_correct = str(cleaned) == str(correct_idx)
+        settings = room.get("settings", {})
+        pts_correct = int(settings.get("pointsCorrect", 2))
+        use_streak = bool(settings.get("streakBonus"))
+        stats = room.get("lightningTurnStats") or {
+            "team": room.get("activeTurnTeam") or player.get("team", "red"),
+            "answered": 0,
+            "correct": 0,
+            "points": 0,
+            "streak": 0,
+        }
+        stats["answered"] += 1
+        earned = 0
+        got_streak = False
+        if is_correct:
+            stats["correct"] += 1
+            stats["streak"] += 1
+            player["streak"] = int(player.get("streak", 0)) + 1
+            player["maxStreak"] = max(int(player.get("maxStreak", 0)), player["streak"])
+            earned = pts_correct
+            if use_streak and player["streak"] >= 3:
+                earned += 1
+                got_streak = True
+            player["score"] += earned
+            player["lastDelta"] = earned
+            player["lastStreakBonus"] = got_streak
+            stats["points"] += earned
+        else:
+            stats["streak"] = 0
+            player["streak"] = 0
+            player["lastDelta"] = 0
+            player["lastStreakBonus"] = False
+        room["lightningTurnStats"] = stats
+        options = prompt.get("options") or []
+        right_label = options[correct_idx] if 0 <= correct_idx < len(options) else ""
+        log = list(room.get("lightningLog") or [])
+        log.insert(0, {
+            "text": str(prompt.get("text") or ""),
+            "correct": is_correct,
+            "rightAnswer": right_label,
+            "points": earned,
+            "by": player["name"],
+            "streakBonus": got_streak,
+        })
+        room["lightningLog"] = log[:6]
+        player["answer"] = ""
+        player["locked"] = False
+        player["answeredAtMs"] = _now_ms()
+        draw_next_prompt(room)
+        room["updatedAt"] = _now_ms()
+        return True
+    player["answer"] = cleaned
+    player["locked"] = True
+    player["answeredAtMs"] = _now_ms()
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def unlock_answer(room: Dict, player_id: str) -> bool:
+    if room["phase"] != Phases.WRITING:
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player:
+        return False
+    player["locked"] = False
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def all_active_players_locked(room: Dict) -> bool:
+    if room.get("template") == "trivia" and room.get("settings", {}).get("lightningMode"):
+        # Lightning turns end when the countdown timer expires (or host clicks End Turn).
+        return False
+    connected = [p for p in room["players"] if p.get("connected", True)]
+    if room.get("template") == "trivia" and (
+        room.get("settings", {}).get("scribeMode") or room.get("settings", {}).get("alternatingTurns")
+    ):
+        eligible = [p for p in connected if trivia_can_answer(room, p)]
+        return bool(eligible) and all(p["locked"] for p in eligible)
+    if len(connected) < 2:
+        return False
+    return all(p["locked"] for p in connected)
+
+
+def enter_voting(room: Dict) -> None:
+    entries = []
+    for idx, p in enumerate(room["players"]):
+        ans = (p.get("answer") or "").strip()
+        if not ans:
+            continue
+        entries.append({"id": f"v-{idx + 1}", "playerId": p["id"], "text": ans, "votes": []})
+    random.shuffle(entries)
+    room["voteEntries"] = entries
+    for p in room["players"]:
+        p["vote"] = ""
+    room["phase"] = Phases.VOTING if len(entries) >= 2 else Phases.REVEAL
+    timer = min(30, room["settings"]["timerSeconds"]) if room["settings"]["timerSeconds"] > 0 else 0
+    room["roundEndsAt"] = (_now_ms() + timer * 1000) if timer > 0 else None
+    room["updatedAt"] = _now_ms()
+
+
+def submit_vote(room: Dict, voter_id: str, entry_id: str) -> bool:
+    if room["phase"] != Phases.VOTING:
+        return False
+    voter = next((p for p in room["players"] if p["id"] == voter_id), None)
+    entry = next((e for e in room.get("voteEntries", []) if e["id"] == entry_id), None)
+    if not voter or not entry or entry["playerId"] == voter_id:
+        return False
+    for e in room["voteEntries"]:
+        e["votes"] = [v for v in e["votes"] if v != voter_id]
+    entry["votes"].append(voter_id)
+    voter["vote"] = entry_id
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def all_voters_done(room: Dict) -> bool:
+    connected = [p for p in room["players"] if p.get("connected", True)]
+    if len(connected) < 2:
+        return False
+    return all(bool(p.get("vote")) for p in connected)
+
+
+def enter_reveal(room: Dict) -> None:
+    template = room.get("template", "blank-slate")
+    room["lastRoundEndsAt"] = room.get("roundEndsAt")
+    room["roundEndsAt"] = None
+    if template == "trivia" and room.get("settings", {}).get("lightningMode"):
+        # Lightning turns are already scored question-by-question; jump straight to Turn Scoreboard!
+        teams = get_trivia_teams(room)
+        team_totals = {t: sum(p["score"] for p in room["players"] if p.get("team") == t) for t in teams}
+        highest = max(team_totals.values(), default=0)
+        target = int(room.get("settings", {}).get("targetScore", 25))
+        if highest >= target and highest > 0:
+            winning_teams = [t for t, sc in team_totals.items() if sc == highest]
+            room["winners"] = [
+                {"id": p["id"], "name": p["name"], "color": p["color"], "score": team_totals[p["team"]]}
+                for p in room["players"]
+                if p.get("team") in winning_teams
+            ]
+            room["phase"] = Phases.FINISHED
+        else:
+            room["phase"] = Phases.SCORED
+        room["updatedAt"] = _now_ms()
+        return
+    if template == "prompt-vote" and room["phase"] == Phases.WRITING:
+        enter_voting(room)
+        return
+
+    room["phase"] = Phases.REVEAL
+    if template == "blank-slate":
+        room["groups"] = build_initial_groups(room["players"])
+    elif template == "trivia":
+        prompt = room.get("currentPrompt") or {}
+        correct_idx = int(prompt.get("answerIndex", 0))
+        pts_correct = int(room.get("settings", {}).get("pointsCorrect", 2))
+        options = prompt.get("options") or []
+        grouped: List[Dict] = []
+        for idx, opt in enumerate(options):
+            pids = [p["id"] for p in room["players"] if str(p.get("answer")) == str(idx)]
+            grouped.append(
+                {
+                    "id": f"opt-{idx}",
+                    "label": opt,
+                    "isCorrect": idx == correct_idx,
+                    "points": pts_correct if idx == correct_idx else 0,
+                    "playerIds": pids,
+                }
+            )
+        room["groups"] = grouped
+    room["updatedAt"] = _now_ms()
+
+
+def merge_groups(room: Dict, source_id: str, target_id: str) -> bool:
+    if room["phase"] != Phases.REVEAL or room.get("template") != "blank-slate" or source_id == target_id:
+        return False
+    source = next((g for g in room["groups"] if g["id"] == source_id), None)
+    target = next((g for g in room["groups"] if g["id"] == target_id), None)
+    if not source or not target:
+        return False
+    for pid in source["playerIds"]:
+        if pid not in target["playerIds"]:
+            target["playerIds"].append(pid)
+    room["groups"] = sort_groups([g for g in room["groups"] if g["id"] != source_id])
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def split_player_from_group(room: Dict, group_id: str, player_id: str) -> bool:
+    if room["phase"] != Phases.REVEAL or room.get("template") != "blank-slate":
+        return False
+    group = next((g for g in room["groups"] if g["id"] == group_id), None)
+    if not group or len(group["playerIds"]) <= 1 or player_id not in group["playerIds"]:
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    group["playerIds"] = [pid for pid in group["playerIds"] if pid != player_id]
+    new_id = f"g-{_now_ms()}-{random.randint(100, 999)}"
+    label = (player.get("answer") if player else "ANSWER") or "ANSWER"
+    room["groups"].append(
+        {
+            "id": new_id,
+            "label": label.strip().upper(),
+            "key": normalize_answer(label),
+            "playerIds": [player_id],
+        }
+    )
+    room["groups"] = sort_groups(room["groups"])
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def finalize_round_scores(room: Dict) -> bool:
+    if room["phase"] not in (Phases.REVEAL, Phases.VOTING):
+        return False
+    template = room.get("template", "blank-slate")
+    for p in room["players"]:
+        p["lastDelta"] = 0
+        p["lastSpeedBonus"] = False
+        p["lastStreakBonus"] = False
+
+    if template == "blank-slate":
+        for g in room["groups"]:
+            pts = score_for_group_size(len(g["playerIds"]))
+            for pid in g["playerIds"]:
+                player = next((p for p in room["players"] if p["id"] == pid), None)
+                if player:
+                    player["score"] += pts
+                    player["lastDelta"] = pts
+    elif template == "trivia":
+        settings = room.get("settings", {})
+        pts_correct = int(settings.get("pointsCorrect", 2))
+        use_speed = bool(settings.get("speedBonus"))
+        use_streak = bool(settings.get("streakBonus"))
+        alt_turns = bool(settings.get("alternatingTurns"))
+        active_team = room.get("activeTurnTeam", "")
+        round_ends_at = room.get("roundEndsAt") or room.get("lastRoundEndsAt")
+        timer_ms = int(settings.get("timerSeconds", 0)) * 1000
+        correct_ids = set()
+        for g in room["groups"]:
+            if g.get("isCorrect"):
+                correct_ids.update(g["playerIds"])
+        for player in room["players"]:
+            if alt_turns and active_team and player.get("team") != active_team:
+                continue
+            if settings.get("scribeMode") and player.get("teamRole") != "scribe":
+                continue
+            if player["id"] in correct_ids:
+                player["streak"] = int(player.get("streak", 0)) + 1
+                player["maxStreak"] = max(int(player.get("maxStreak", 0)), player["streak"])
+                bonus = 0
+                got_speed = False
+                got_streak = False
+                if use_speed and round_ends_at and timer_ms > 0:
+                    ans_ms = int(player.get("answeredAtMs") or round_ends_at)
+                    if (round_ends_at - ans_ms) >= (timer_ms * 0.5):
+                        bonus += 1
+                        got_speed = True
+                if use_streak and player["streak"] >= 3:
+                    bonus += 1
+                    got_streak = True
+                total = pts_correct + bonus
+                player["score"] += total
+                player["lastDelta"] = total
+                player["lastSpeedBonus"] = got_speed
+                player["lastStreakBonus"] = got_streak
+            else:
+                player["streak"] = 0
+    elif template == "prompt-vote":
+        for e in room.get("voteEntries", []):
+            pts = len(e.get("votes", [])) * 2
+            player = next((p for p in room["players"] if p["id"] == e["playerId"]), None)
+            if player:
+                player["score"] += pts
+                player["lastDelta"] = pts
+
+    highest = max((p["score"] for p in room["players"]), default=0)
+    if highest >= room["settings"]["targetScore"]:
+        room["winners"] = [
+            {"id": p["id"], "name": p["name"], "color": p["color"], "score": p["score"]}
+            for p in room["players"]
+            if p["score"] == highest
+        ]
+        room["phase"] = Phases.FINISHED
+    else:
+        room["phase"] = Phases.SCORED
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def reset_game(room: Dict) -> None:
+    room["phase"] = Phases.LOBBY
+    room["round"] = 0
+    room["currentPrompt"] = None
+    room["roundEndsAt"] = None
+    room["lastRoundEndsAt"] = None
+    room["activeTurnTeam"] = ""
+    room["lightningTurnStats"] = None
+    room["lightningLog"] = []
+    room["groups"] = []
+    room["voteEntries"] = []
+    room["codenames"] = None
+    room["winners"] = []
+    room["history"] = []
+    # Only reshuffle when near the end of the deck so Play Again won't repeat questions!
+    min_remaining = 25 if room.get("template") == "codenames" else 10
+    if not room.get("deck") or room.get("deckIndex", 0) >= max(1, len(room["deck"]) - min_remaining):
+        room["deck"] = _build_deck_for_game(room.get("gameConfig"), room["settings"]["customPrompts"])
+        room["deckIndex"] = 0
+    for p in room["players"]:
+        p["score"] = 0
+        p["answer"] = ""
+        p["vote"] = ""
+        p["locked"] = False
+        p["lastDelta"] = 0
+        p["streak"] = 0
+        p["answeredAtMs"] = 0
+    room["updatedAt"] = _now_ms()
+
+
+def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
+    is_writing = room["phase"] == Phases.WRITING
+    is_voting = room["phase"] == Phases.VOTING
+    template = room.get("template", "blank-slate")
+
+    prompt_out = room["currentPrompt"]
+    is_host_viewer = viewer_id == room["hostId"]
+    if template == "trivia" and prompt_out and is_writing:
+        # Never leak the correct answer index or song title while players are answering!
+        # Audio clip URL is sent ONLY to the Host screen (audioHostOnly).
+        has_audio = bool(prompt_out.get("audioUrl"))
+        prompt_out = {
+            "id": prompt_out.get("id"),
+            "text": prompt_out.get("text"),
+            "flagCode": prompt_out.get("flagCode", ""),
+            "flagEmoji": prompt_out.get("flagEmoji", ""),
+            "options": prompt_out.get("options", []),
+            "hasAudio": has_audio,
+            "audioUrl": prompt_out.get("audioUrl", "") if (has_audio and is_host_viewer) else "",
+            "clipSeconds": int(prompt_out.get("clipSeconds", 15) or 15) if has_audio else 0,
+        }
+    elif template == "trivia" and prompt_out and not is_writing:
+        has_audio = bool(prompt_out.get("audioUrl"))
+        prompt_out = {
+            **prompt_out,
+            "hasAudio": has_audio,
+            "audioUrl": prompt_out.get("audioUrl", "") if (has_audio and is_host_viewer) else "",
+            "clipSeconds": int(prompt_out.get("clipSeconds", 15) or 15) if has_audio else 0,
+        }
+
+    players_out = [
+        {
+            "id": p["id"],
+            "name": p["name"],
+            "color": p["color"],
+            "score": p["score"],
+            "locked": p["locked"],
+            "voted": bool(p.get("vote")),
+            "connected": p["connected"],
+            "lastDelta": p["lastDelta"],
+            "lastSpeedBonus": bool(p.get("lastSpeedBonus", False)),
+            "lastStreakBonus": bool(p.get("lastStreakBonus", False)),
+            # Bubble Hop fields
+            "lives": p.get("lives", 3),
+            "eliminated": bool(p.get("eliminated")),
+            "popped": p.get("popped", 0),
+            "streak": p.get("streak", 0),
+            "maxStreak": p.get("maxStreak", 0),
+            # Codenames & Trivia team role fields
+            "team": p.get("team", ""),
+            "teamRole": p.get("teamRole", "member"),
+            "cnRole": p.get("cnRole", "operative"),
+            "currentWord": _bubble_word_for_idx(room, p.get("wordIdx", 0)) if template == "bubble-pop" else "",
+            "bubbleDuration": bubble_duration_for_popped(
+                room, p.get("popped", 0), _bubble_word_for_idx(room, p.get("wordIdx", 0))
+            )
+            if template == "bubble-pop"
+            else 0,
+            # Never leak other players' answers while writing!
+            "answer": p["answer"] if (not is_writing or p["id"] == viewer_id) else "",
+        }
+        for p in room["players"]
+    ]
+    if template == "bubble-pop":
+        players_out.sort(key=lambda p: (bool(p["eliminated"]), -p["lives"], -p["score"], p["name"].lower()))
+    else:
+        players_out.sort(key=lambda p: (-p["score"], p["name"].lower()))
+
+    vote_entries_out = []
+    if template == "prompt-vote" and not is_writing:
+        for e in room.get("voteEntries", []):
+            vote_entries_out.append(
+                {
+                    "id": e["id"],
+                    "text": e["text"],
+                    "isMine": e["playerId"] == viewer_id,
+                    # Reveal author only after voting finishes
+                    "playerId": "" if is_voting else e["playerId"],
+                    "votes": len(e["votes"]) if not is_voting else 0,
+                }
+            )
+
+    groups_out = []
+    if not is_writing and not is_voting:
+        for g in room["groups"]:
+            if template == "trivia":
+                groups_out.append(
+                    {
+                        "id": g["id"],
+                        "label": g["label"],
+                        "isCorrect": bool(g.get("isCorrect")),
+                        "points": int(g.get("points", 0)),
+                        "playerIds": list(g["playerIds"]),
+                    }
+                )
+            else:
+                groups_out.append(
+                    {
+                        "id": g["id"],
+                        "label": g["label"],
+                        "points": score_for_group_size(len(g["playerIds"])),
+                        "playerIds": list(g["playerIds"]),
+                    }
+                )
+
+    codenames_out = None
+    if template == "codenames" and room.get("codenames"):
+        cn = room["codenames"]
+        viewer_player = next((p for p in room["players"] if p["id"] == viewer_id), None)
+        is_finished = room["phase"] == Phases.FINISHED
+        viewer_is_spymaster = bool(viewer_player and viewer_player.get("cnRole") == "spymaster")
+        can_see_key = is_finished or viewer_is_spymaster
+        board_out = []
+        for card in cn.get("board", []):
+            board_out.append(
+                {
+                    "index": card["index"],
+                    "word": card["word"],
+                    "telugu": card.get("telugu", ""),
+                    "revealed": bool(card.get("revealed")),
+                    "revealedBy": card.get("revealedBy", ""),
+                    # Strictly hide unrevealed card roles from operatives!
+                    "role": card["role"] if (card.get("revealed") or can_see_key) else "hidden",
+                }
+            )
+        viewer_team = (viewer_player or {}).get("team", "")
+        hints = []
+        hints_limit = int(cn.get("hintsLimit", 2))
+        hints_used = int((cn.get("hintsUsed") or {}).get(viewer_team, 0)) if viewer_team in ("red", "blue") else 0
+        hints_left = max(0, hints_limit - hints_used)
+        if viewer_is_spymaster and not is_finished and viewer_team in ("red", "blue"):
+            hints = list((cn.get("activeHints") or {}).get(viewer_team, []))
+        codenames_out = {
+            "board": board_out,
+            "startingTeam": cn["startingTeam"],
+            "turn": cn["turn"],
+            "turnPhase": cn["turnPhase"],
+            "clue": cn.get("clue"),
+            "guessesLeft": cn.get("guessesLeft", 0),
+            "redRemaining": cn.get("redRemaining", 0),
+            "blueRemaining": cn.get("blueRemaining", 0),
+            "winner": cn.get("winner"),
+            "winReason": cn.get("winReason", ""),
+            "log": list(cn.get("log", []))[-12:],
+            "viewerCanSeeKey": can_see_key,
+            "viewerIsSpymaster": viewer_is_spymaster,
+            "viewerTeam": viewer_team,
+            "hints": hints,
+            "hintsLeft": hints_left if (viewer_is_spymaster and not is_finished) else 0,
+            "hintsLimit": hints_limit if (viewer_is_spymaster and not is_finished) else 0,
+        }
+
+    return {
+        "code": room["code"],
+        "gameId": room.get("gameId", "great-minds"),
+        "gameTitle": room.get("gameTitle", "Great Minds"),
+        "gameIcon": room.get("gameIcon", "🧠"),
+        "gameTagline": room.get("gameTagline", ""),
+        "template": template,
+        "theme": room.get("theme", "midnight"),
+        "phase": room["phase"],
+        "round": room["round"],
+        "settings": room["settings"],
+        "currentPrompt": prompt_out,
+        "roundEndsAt": room["roundEndsAt"],
+        "winners": room["winners"],
+        "history": room["history"],
+        "isHost": viewer_id == room["hostId"],
+        "isPreview": bool(room.get("isPreview", False)),
+        "serverTime": _now_ms(),
+        "players": players_out,
+        "activeTurnTeam": room.get("activeTurnTeam", ""),
+        "lightningTurnStats": room.get("lightningTurnStats"),
+        "lightningLog": list(room.get("lightningLog") or []),
+        "teamScores": (
+            {
+                t: sum(p["score"] for p in room["players"] if p.get("team") == t)
+                for t in get_trivia_teams(room)
+            }
+            if template == "trivia" and room.get("settings", {}).get("teamMode")
+            else None
+        ),
+        "groups": groups_out,
+        "voteEntries": vote_entries_out,
+        "codenames": codenames_out,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Codenames (తెలుగు Codenames) state helpers
+# ---------------------------------------------------------------------------
+
+def codenames_spymaster_hints(room: Dict, team: str, limit: int = 6) -> List[Dict]:
+    """Return safe one-word clue suggestions connecting unrevealed `team` words.
+
+    Strictly skips any theme that matches the unrevealed assassin card, and
+    ranks zero-conflict clues ahead of clues that overlap neutral/opponent words.
+    """
+    cn = room.get("codenames")
+    if not cn or team not in ("red", "blue"):
+        return []
+    other = "blue" if team == "red" else "red"
+    unrevealed = [c for c in cn.get("board", []) if not c.get("revealed")]
+    own_words = [c["word"].upper() for c in unrevealed if c["role"] == team]
+    opp_words = {c["word"].upper() for c in unrevealed if c["role"] == other}
+    neutral_words = {c["word"].upper() for c in unrevealed if c["role"] == "neutral"}
+    assassin_words = {c["word"].upper() for c in unrevealed if c["role"] == "assassin"}
+    used_clues = {
+        str(e.get("text") or "").split("·", 1)[0].strip().upper()
+        for e in cn.get("log", [])
+        if e.get("type") == "clue"
+    }
+
+    own_set = set(own_words)
+    suggestions: List[tuple] = []
+    for clue, theme_words in CLUE_THEMES.items():
+        if clue in used_clues:
+            continue
+        # Never suggest a clue word that matches an unrevealed assassin card!
+        if theme_words & assassin_words:
+            continue
+        matched_own = [w for w in own_words if w in theme_words]
+        if len(matched_own) < 2:
+            continue
+        matched_opp = sorted(theme_words & opp_words)
+        matched_neutral = sorted(theme_words & neutral_words)
+        # Skip overly noisy clues that hit more opponent words than our own
+        if len(matched_opp) >= len(matched_own):
+            continue
+        avoids = matched_opp + matched_neutral
+        risk = "safe" if not avoids else "careful"
+        # Rank: fewest opponent hits, fewest neutral hits, most own words
+        score = (
+            -len(matched_opp),
+            -len(matched_neutral),
+            len(matched_own),
+            -len(clue),
+        )
+        suggestions.append(
+            (
+                score,
+                {
+                    "clue": clue,
+                    "count": len(matched_own),
+                    "words": matched_own,
+                    "avoids": avoids,
+                    "risk": risk,
+                },
+            )
+        )
+
+    suggestions.sort(key=lambda x: x[0], reverse=True)
+    return [item for _, item in suggestions[:limit]]
+
+
+    suggestions.sort(key=lambda x: x[0], reverse=True)
+    return [item for _, item in suggestions[:limit]]
+
+
+def codenames_request_hint(room: Dict, player_id: str) -> Optional[List[Dict]]:
+    """Spend one of the team's 2 per-game Spymaster hints on their clue turn."""
+    if room.get("template") != "codenames" or room["phase"] != Phases.WRITING:
+        return None
+    cn = room.get("codenames")
+    if not cn or cn["turnPhase"] != "clue":
+        return None
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player:
+        return None
+    team = cn["turn"]
+    is_allowed = (
+        (player.get("team") == team and player.get("cnRole") == "spymaster")
+        or (room.get("isPreview") and player_id == room["hostId"] and player.get("cnRole") == "spymaster")
+    )
+    if not is_allowed:
+        return None
+    cn.setdefault("hintsUsed", {"red": 0, "blue": 0})
+    cn.setdefault("activeHints", {"red": [], "blue": []})
+    limit = int(cn.get("hintsLimit", 2))
+    # Don't double-charge if hints are already open for this turn
+    if cn["activeHints"].get(team):
+        return cn["activeHints"][team]
+    if cn["hintsUsed"].get(team, 0) >= limit:
+        return None
+    hints = codenames_spymaster_hints(room, team)
+    cn["hintsUsed"][team] = cn["hintsUsed"].get(team, 0) + 1
+    cn["activeHints"][team] = hints
+    room["updatedAt"] = _now_ms()
+    return hints
+
+
+def _ensure_codenames_teams(room: Dict) -> None:
+    """Make sure every player has a team ('red' or 'blue') and balanced assignment."""
+    players = room["players"]
+    for p in players:
+        if p.get("team") not in ("red", "blue"):
+            red_c = sum(1 for x in players if x.get("team") == "red")
+            blue_c = sum(1 for x in players if x.get("team") == "blue")
+            p["team"] = "red" if red_c <= blue_c else "blue"
+        if p.get("cnRole") not in ("operative", "spymaster"):
+            p["cnRole"] = "operative"
+
+
+def init_codenames_board(room: Dict) -> Dict:
+    _ensure_codenames_teams(room)
+    prev_words = {
+        c["word"]
+        for c in (room.get("codenames") or {}).get("board", [])
+        if c.get("word")
+    }
+    if not room.get("deck") or room.get("deckIndex", 0) + 25 > len(room["deck"]):
+        new_deck = _build_deck_for_game(room.get("gameConfig"))
+        # Move any words from the immediately preceding board to the back so consecutive games never repeat
+        if prev_words and len(new_deck) >= 50:
+            fresh = [w for w in new_deck if w["en"] not in prev_words]
+            recent = [w for w in new_deck if w["en"] in prev_words]
+            new_deck = fresh + recent
+        room["deck"] = new_deck
+        room["deckIndex"] = 0
+    selected = room["deck"][room["deckIndex"] : room["deckIndex"] + 25]
+    room["deckIndex"] += 25
+    # Fallback if custom word bank has fewer than 25 words
+    if len(selected) < 25:
+        fallback = list(TELUGU_CODENAMES_WORDS)
+        random.shuffle(fallback)
+        used = {w["en"] for w in selected}
+        for fb in fallback:
+            if len(selected) >= 25:
+                break
+            if fb["en"] not in used:
+                selected.append(dict(fb))
+                used.add(fb["en"])
+
+    starting_team = random.choice(["red", "blue"])
+    other_team = "blue" if starting_team == "red" else "red"
+    roles = [starting_team] * 9 + [other_team] * 8 + ["neutral"] * 7 + ["assassin"]
+    random.shuffle(roles)
+
+    board = [
+        {
+            "index": idx,
+            "word": selected[idx]["en"],
+            "telugu": selected[idx].get("te", ""),
+            "role": roles[idx],
+            "revealed": False,
+            "revealedBy": "",
+        }
+        for idx in range(25)
+    ]
+    cn = {
+        "board": board,
+        "startingTeam": starting_team,
+        "turn": starting_team,
+        "turnPhase": "clue",
+        "clue": None,
+        "guessesLeft": 0,
+        "redRemaining": 9 if starting_team == "red" else 8,
+        "blueRemaining": 9 if starting_team == "blue" else 8,
+        "winner": None,
+        "winReason": "",
+        "log": [],
+        "hintsLimit": 2,
+        "hintsUsed": {"red": 0, "blue": 0},
+        "activeHints": {"red": [], "blue": []},
+    }
+    room["codenames"] = cn
+    return cn
+
+
+def trivia_set_team(room: Dict, player_id: str, team: str) -> bool:
+    if room.get("template") != "trivia" or not room.get("settings", {}).get("teamMode"):
+        return False
+    clean_team = str(team or "").strip().lower()
+    if clean_team not in get_trivia_teams(room):
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player:
+        return False
+    player["team"] = clean_team
+    if room.get("settings", {}).get("scribeMode"):
+        player["teamRole"] = "member"
+        _ensure_trivia_scribes(room)
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def trivia_set_scribe(room: Dict, player_id: str) -> bool:
+    if room.get("template") != "trivia" or not room.get("settings", {}).get("scribeMode"):
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player or player.get("team") not in get_trivia_teams(room):
+        return False
+    team = player["team"]
+    for other in room["players"]:
+        if other.get("team") == team:
+            other["teamRole"] = "scribe" if other["id"] == player_id else "member"
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def trivia_randomize_teams(room: Dict) -> bool:
+    if room.get("template") != "trivia" or not room.get("settings", {}).get("teamMode") or not room["players"]:
+        return False
+    teams = get_trivia_teams(room)
+    shuffled = list(room["players"])
+    random.shuffle(shuffled)
+    for i, p in enumerate(shuffled):
+        p["team"] = teams[i % len(teams)]
+        p["teamRole"] = "member"
+    if room.get("settings", {}).get("scribeMode"):
+        _ensure_trivia_scribes(room)
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def codenames_assign_role(room: Dict, player_id: str, team: str, cn_role: str) -> bool:
+    if room.get("template") != "codenames":
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player:
+        return False
+    clean_team = str(team or "").strip().lower()
+    clean_role = str(cn_role or "operative").strip().lower()
+    if clean_team not in ("red", "blue"):
+        return False
+    if clean_role not in ("operative", "spymaster"):
+        clean_role = "operative"
+    # Keep at most one active spymaster per team (in non-preview mode)
+    if clean_role == "spymaster" and not room.get("isPreview"):
+        for other in room["players"]:
+            if other["id"] != player_id and other.get("team") == clean_team and other.get("cnRole") == "spymaster":
+                other["cnRole"] = "operative"
+    player["team"] = clean_team
+    player["cnRole"] = clean_role
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def codenames_randomize_teams(room: Dict) -> bool:
+    if room.get("template") != "codenames" or not room["players"]:
+        return False
+    shuffled = list(room["players"])
+    random.shuffle(shuffled)
+    for i, p in enumerate(shuffled):
+        p["team"] = "red" if i % 2 == 0 else "blue"
+        p["cnRole"] = "operative"
+    # Assign 1 spymaster per team
+    for team in ("red", "blue"):
+        members = [p for p in shuffled if p["team"] == team]
+        if members:
+            members[0]["cnRole"] = "spymaster"
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def codenames_give_clue(room: Dict, player_id: str, raw_word: str, raw_count) -> bool:
+    if room.get("template") != "codenames" or room["phase"] != Phases.WRITING:
+        return False
+    cn = room.get("codenames")
+    if not cn or cn["turnPhase"] != "clue":
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player:
+        return False
+    # Must be spymaster of the current turn team (or host in preview mode)
+    is_allowed = (
+        (player.get("team") == cn["turn"] and player.get("cnRole") == "spymaster")
+        or (room.get("isPreview") and player_id == room["hostId"])
+    )
+    if not is_allowed:
+        return False
+    clean_word = re.sub(r"\s+", " ", str(raw_word or "").strip()).upper()[:24]
+    if not clean_word:
+        return False
+    try:
+        count = max(0, min(9, int(raw_count)))
+    except (TypeError, ValueError):
+        count = 1
+    cn["clue"] = {"word": clean_word, "count": count, "team": cn["turn"]}
+    # Classic rule: team gets count + 1 guesses; 0 means unlimited (represented by 99)
+    cn["guessesLeft"] = 99 if count == 0 else count + 1
+    cn["turnPhase"] = "guess"
+    if "activeHints" in cn:
+        cn["activeHints"][cn["turn"]] = []
+    cn["log"].append(
+        {
+            "team": cn["turn"],
+            "type": "clue",
+            "text": f'{clean_word} · {"∞" if count == 0 else count}',
+            "by": player["name"],
+        }
+    )
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def _codenames_finish(room: Dict, winning_team: str, reason: str) -> None:
+    cn = room["codenames"]
+    cn["winner"] = winning_team
+    cn["winReason"] = reason
+    room["phase"] = Phases.FINISHED
+    for card in cn["board"]:
+        card["revealed"] = True
+    room["winners"] = [
+        {
+            "id": p["id"],
+            "name": p["name"],
+            "color": "#e11d48" if winning_team == "red" else "#2563eb",
+            "score": 1 if p.get("team") == winning_team else 0,
+        }
+        for p in room["players"]
+        if p.get("team") == winning_team
+    ]
+    if not room["winners"]:
+        room["winners"] = [
+            {
+                "id": winning_team,
+                "name": "Red Team" if winning_team == "red" else "Blue Team",
+                "color": "#e11d48" if winning_team == "red" else "#2563eb",
+                "score": 1,
+            }
+        ]
+    room["updatedAt"] = _now_ms()
+
+
+def _codenames_switch_turn(cn: Dict) -> None:
+    if "activeHints" in cn:
+        cn["activeHints"][cn["turn"]] = []
+    cn["turn"] = "blue" if cn["turn"] == "red" else "red"
+    cn["turnPhase"] = "clue"
+    cn["clue"] = None
+    cn["guessesLeft"] = 0
+
+
+def codenames_guess_card(room: Dict, player_id: str, card_index: int) -> Optional[str]:
+    """Guess a card on the 5x5 grid. Returns outcome role or None if invalid."""
+    if room.get("template") != "codenames" or room["phase"] != Phases.WRITING:
+        return None
+    cn = room.get("codenames")
+    if not cn or cn["turnPhase"] != "guess":
+        return None
+    if not isinstance(card_index, int) or card_index < 0 or card_index >= len(cn["board"]):
+        return None
+    card = cn["board"][card_index]
+    if card.get("revealed"):
+        return None
+
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    is_host = player_id == room["hostId"]
+    # Operatives on the active team can guess; host can also tap on behalf of a living-room team
+    is_allowed = (
+        (player and player.get("team") == cn["turn"] and player.get("cnRole") == "operative")
+        or (is_host and (not player or player.get("cnRole") != "spymaster" or room.get("isPreview")))
+    )
+    if not is_allowed:
+        return None
+
+    team = cn["turn"]
+    other = "blue" if team == "red" else "red"
+    role = card["role"]
+    card["revealed"] = True
+    card["revealedBy"] = team
+
+    if role == "red":
+        cn["redRemaining"] = max(0, cn["redRemaining"] - 1)
+    elif role == "blue":
+        cn["blueRemaining"] = max(0, cn["blueRemaining"] - 1)
+
+    cn["log"].append(
+        {
+            "team": team,
+            "type": "guess",
+            "text": card["word"],
+            "role": role,
+            "by": player["name"] if player else "Host",
+        }
+    )
+
+    if role == "assassin":
+        _codenames_finish(room, other, "assassin")
+        return "assassin"
+
+    if cn["redRemaining"] == 0:
+        _codenames_finish(room, "red", "all_found")
+        return role
+    if cn["blueRemaining"] == 0:
+        _codenames_finish(room, "blue", "all_found")
+        return role
+
+    if role == team:
+        if cn["guessesLeft"] != 99:
+            cn["guessesLeft"] = max(0, cn["guessesLeft"] - 1)
+            if cn["guessesLeft"] == 0:
+                _codenames_switch_turn(cn)
+    else:
+        _codenames_switch_turn(cn)
+
+    room["updatedAt"] = _now_ms()
+    return role
+
+
+def codenames_end_turn(room: Dict, player_id: str) -> bool:
+    if room.get("template") != "codenames" or room["phase"] != Phases.WRITING:
+        return False
+    cn = room.get("codenames")
+    if not cn or cn["turnPhase"] != "guess":
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    is_host = player_id == room["hostId"]
+    is_allowed = (
+        (player and player.get("team") == cn["turn"] and player.get("cnRole") == "operative")
+        or is_host
+    )
+    if not is_allowed:
+        return False
+    cn["log"].append(
+        {
+            "team": cn["turn"],
+            "type": "pass",
+            "text": "Ended turn",
+            "by": player["name"] if player else "Host",
+        }
+    )
+    _codenames_switch_turn(cn)
+    room["updatedAt"] = _now_ms()
+    return True

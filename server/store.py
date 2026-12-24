@@ -1,0 +1,1017 @@
+"""Persistent JSON store for the Community Game Arcade.
+
+Stores games (with draft/live/history versions), creator accounts, and invites.
+Uses atomic temp-file writes so zero external database packages are needed.
+"""
+
+import copy
+import json
+import os
+import secrets
+import threading
+import time
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from server.prompts import RAW_PROMPTS
+from server.telugu_words import TELUGU_CODENAMES_WORDS
+from server.trivia_bank import TRIVIA_QUESTIONS
+
+DATA_DIR = Path(os.environ.get("ARCADE_DATA_DIR") or (Path(__file__).resolve().parent.parent / "data"))
+STORE_PATH = DATA_DIR / "arcade.json"
+
+THEMES: Dict[str, Dict[str, str]] = {
+    "midnight": {"name": "Chai Indigo", "accent": "#4f46e5", "secondary": "#0d9488", "cardBg": "#ffffff"},
+    "coral": {"name": "Modern Rose", "accent": "#e11d48", "secondary": "#d97706", "cardBg": "#fff1f2"},
+    "purple": {"name": "Studio Violet", "accent": "#7c3aed", "secondary": "#0284c7", "cardBg": "#f5f3ff"},
+    "forest": {"name": "Emerald Mint", "accent": "#059669", "secondary": "#d97706", "cardBg": "#ecfdf5"},
+    "ocean": {"name": "Sky Teal", "accent": "#0284c7", "secondary": "#4f46e5", "cardBg": "#f0f9ff"},
+}
+
+TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "custom-code")
+
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _format_default_prompts() -> List[Dict]:
+    return [
+        {
+            "id": f"p-{i + 1}",
+            "blank": blank,
+            "word": word,
+            "text": f"____ {word}" if blank == "before" else f"{word} ____",
+        }
+        for i, (blank, word) in enumerate(RAW_PROMPTS)
+    ]
+
+
+def _default_games() -> List[Dict]:
+    now = _now_ms()
+    great_minds_live = {
+        "id": "great-minds",
+        "slug": "great-minds",
+        "title": "Great Minds",
+        "tagline": "Match exactly one player's word to score +3. Think alike — not too obvious!",
+        "icon": "🧠",
+        "template": "blank-slate",
+        "theme": "midnight",
+        "minPlayers": 2,
+        "maxPlayers": 16,
+        "settings": {
+            "targetScore": 25,
+            "timerSeconds": 45,
+        },
+        "content": {
+            "prompts": _format_default_prompts(),
+        },
+    }
+
+    word_blitz_live = {
+        "id": "word-blitz",
+        "slug": "word-blitz",
+        "title": "Word Blitz",
+        "tagline": "Fast 20-second fill-in-the-blank rounds with snappy everyday phrases.",
+        "icon": "⚡",
+        "template": "blank-slate",
+        "theme": "coral",
+        "minPlayers": 2,
+        "maxPlayers": 16,
+        "settings": {
+            "targetScore": 15,
+            "timerSeconds": 20,
+        },
+        "content": {
+            "prompts": [
+                {"id": "wb-1", "blank": "before", "word": "PIZZA", "text": "____ PIZZA"},
+                {"id": "wb-2", "blank": "after", "word": "SUPER", "text": "SUPER ____"},
+                {"id": "wb-3", "blank": "before", "word": "COFFEE", "text": "____ COFFEE"},
+                {"id": "wb-4", "blank": "after", "word": "SUMMER", "text": "SUMMER ____"},
+                {"id": "wb-5", "blank": "before", "word": "MOVIE", "text": "____ MOVIE"},
+                {"id": "wb-6", "blank": "after", "word": "ROAD", "text": "ROAD ____"},
+                {"id": "wb-7", "blank": "before", "word": "GAME", "text": "____ GAME"},
+                {"id": "wb-8", "blank": "after", "word": "LATE", "text": "LATE ____"},
+                {"id": "wb-9", "blank": "before", "word": "DAY", "text": "____ DAY"},
+                {"id": "wb-10", "blank": "after", "word": "FAST", "text": "FAST ____"},
+                {"id": "wb-11", "blank": "before", "word": "NIGHT", "text": "____ NIGHT"},
+                {"id": "wb-12", "blank": "after", "word": "HAPPY", "text": "HAPPY ____"},
+                {"id": "wb-13", "blank": "before", "word": "CAKE", "text": "____ CAKE"},
+                {"id": "wb-14", "blank": "after", "word": "SECRET", "text": "SECRET ____"},
+                {"id": "wb-15", "blank": "before", "word": "SONG", "text": "____ SONG"},
+                {"id": "wb-16", "blank": "after", "word": "HOT", "text": "HOT ____"},
+            ]
+        },
+    }
+
+    quick_bluff_live = {
+        "id": "quick-bluff",
+        "slug": "quick-bluff",
+        "title": "Quick Bluff",
+        "tagline": "Write the funniest answer to a party prompt, then vote anonymously for the winner!",
+        "icon": "🎭",
+        "template": "prompt-vote",
+        "theme": "purple",
+        "minPlayers": 3,
+        "maxPlayers": 14,
+        "settings": {
+            "targetScore": 10,
+            "timerSeconds": 50,
+        },
+        "content": {
+            "prompts": [
+                {"id": "qb-1", "text": "The worst possible name for a pet goldfish."},
+                {"id": "qb-2", "text": "A rejected flavor of ice cream that should never exist."},
+                {"id": "qb-3", "text": "What your Wi-Fi router is secretly thinking about you."},
+                {"id": "qb-4", "text": "The title of a very boring superhero movie."},
+                {"id": "qb-5", "text": "A terrible thing to hear a pilot say over the intercom."},
+                {"id": "qb-6", "text": "The real reason dinosaurs went extinct."},
+                {"id": "qb-7", "text": "An honest slogan for Monday mornings."},
+                {"id": "qb-8", "text": "The most useless superpower at a grocery store."},
+                {"id": "qb-9", "text": "What aliens would definitely put in a Yelp review of Earth."},
+                {"id": "qb-10", "text": "A suspiciously specific fortune cookie message."},
+                {"id": "qb-11", "text": "The worst gift to bring to a housewarming party."},
+                {"id": "qb-12", "text": "A new Olympic sport everyone in this room could medal in."},
+            ]
+        },
+    }
+
+    trivia_pulse_live = {
+        "id": "trivia-pulse",
+        "slug": "trivia-pulse",
+        "title": "Trivia Pulse",
+        "tagline": "Quick-fire 4-choice trivia showdown for living-room TVs and phones.",
+        "icon": "🎯",
+        "template": "trivia",
+        "theme": "forest",
+        "minPlayers": 2,
+        "maxPlayers": 20,
+        "settings": {
+            "targetScore": 12,
+            "timerSeconds": 25,
+        },
+        "content": {
+            "questions": copy.deepcopy(TRIVIA_QUESTIONS),
+        },
+    }
+
+    bubble_hop_live = {
+        "id": "bubble-hop",
+        "slug": "bubble-hop",
+        "title": "Bubble Hop",
+        "tagline": "Keep your stick figure standing! Type the word inside each bubble before it pops.",
+        "icon": "🫧",
+        "template": "bubble-pop",
+        "theme": "ocean",
+        "minPlayers": 1,
+        "maxPlayers": 12,
+        "settings": {
+            "targetScore": 25,
+            "timerSeconds": 8,
+        },
+        "content": {
+            "words": [
+                # Easy
+                "JUMP", "STAR", "CLOUD", "WAVE", "MINT", "GLOW", "DASH", "WIND",
+                "FROG", "CAKE", "LEAF", "SPARK", "ZOOM", "PLAY", "BLUE", "RING",
+                "MOON", "FAST", "SNOW", "BIRD", "GOLD", "PEAR", "KITE", "SHIP",
+                # Medium
+                "BANANA", "ROCKET", "COMET", "PILLOW", "JUNGLE", "PLANET", "BUBBLE",
+                "WIZARD", "LANTERN", "SILVER", "COFFEE", "DRAGON", "PICKLE", "PUZZLE",
+                "TURTLE", "PIRATE", "GUITAR", "CASTLE", "SPRING", "MAGNET", "BOTTLE",
+                # Hard
+                "LIGHTNING", "TELESCOPE", "AVALANCHE", "BUTTERFLY", "ADVENTURE",
+                "CHOCOLATE", "TRAMPOLINE", "CHAMELEON", "FIREWORKS", "SUNFLOWER",
+                "WATERFALL", "PINEAPPLE", "ASTRONAUT", "LABYRINTH", "CAROUSEL",
+            ]
+        },
+    }
+
+    def wrap(cfg: Dict, featured: bool = False) -> Dict:
+        return {
+            "id": cfg["id"],
+            "slug": cfg["slug"],
+            "ownerEmail": ADMIN_EMAIL,
+            "editors": [ADMIN_EMAIL],
+            "published": True,
+            "featured": featured,
+            "version": 1,
+            "plays": 0,
+            "createdAt": now,
+            "updatedAt": now,
+            "live": copy.deepcopy(cfg),
+            "draft": copy.deepcopy(cfg),
+            "history": [],
+            "changelog": [
+                {"at": now, "by": ADMIN_EMAIL, "note": "Initial launch version", "version": 1}
+            ],
+        }
+
+    flag_quest_live = {
+        "id": "flag-quest",
+        "slug": "flag-quest",
+        "title": "Flag Quest",
+        "tagline": "Guess each world flag! Right answer scores +3 points. Wrong answer earns 0 — lose nothing!",
+        "icon": "🏁",
+        "template": "trivia",
+        "theme": "ocean",
+        "minPlayers": 1,
+        "maxPlayers": 20,
+        "settings": {
+            "targetScore": 15,
+            "timerSeconds": 20,
+            "pointsCorrect": 3,
+        },
+        "content": {
+            "questions": [
+                {"id": "fl-1", "text": "Which country does this flag belong to?", "flagCode": "jp", "flagEmoji": "🇯🇵", "options": ["China", "Japan", "South Korea", "Taiwan"], "answerIndex": 1},
+                {"id": "fl-2", "text": "Which country does this flag belong to?", "flagCode": "br", "flagEmoji": "🇧🇷", "options": ["Brazil", "Argentina", "Portugal", "Colombia"], "answerIndex": 0},
+                {"id": "fl-3", "text": "Which country does this flag belong to?", "flagCode": "ca", "flagEmoji": "🇨🇦", "options": ["Peru", "Canada", "Switzerland", "Austria"], "answerIndex": 1},
+                {"id": "fl-4", "text": "Which country does this flag belong to?", "flagCode": "fr", "flagEmoji": "🇫🇷", "options": ["Netherlands", "Russia", "France", "Luxembourg"], "answerIndex": 2},
+                {"id": "fl-5", "text": "Which country does this flag belong to?", "flagCode": "it", "flagEmoji": "🇮🇹", "options": ["Italy", "Ireland", "Mexico", "Hungary"], "answerIndex": 0},
+                {"id": "fl-6", "text": "Which country does this flag belong to?", "flagCode": "de", "flagEmoji": "🇩🇪", "options": ["Belgium", "Germany", "Spain", "Sweden"], "answerIndex": 1},
+                {"id": "fl-7", "text": "Which country does this flag belong to?", "flagCode": "gb", "flagEmoji": "🇬🇧", "options": ["Australia", "New Zealand", "United Kingdom", "Iceland"], "answerIndex": 2},
+                {"id": "fl-8", "text": "Which country does this flag belong to?", "flagCode": "in", "flagEmoji": "🇮🇳", "options": ["Ireland", "India", "Niger", "Ivory Coast"], "answerIndex": 1},
+                {"id": "fl-9", "text": "Which country does this flag belong to?", "flagCode": "au", "flagEmoji": "🇦🇺", "options": ["Australia", "New Zealand", "Fiji", "United Kingdom"], "answerIndex": 0},
+                {"id": "fl-10", "text": "Which country does this flag belong to?", "flagCode": "mx", "flagEmoji": "🇲🇽", "options": ["Italy", "Mexico", "Spain", "Chile"], "answerIndex": 1},
+                {"id": "fl-11", "text": "Which country does this flag belong to?", "flagCode": "es", "flagEmoji": "🇪🇸", "options": ["Portugal", "Colombia", "Spain", "Romania"], "answerIndex": 2},
+                {"id": "fl-12", "text": "Which country does this flag belong to?", "flagCode": "kr", "flagEmoji": "🇰🇷", "options": ["Japan", "South Korea", "Mongolia", "Vietnam"], "answerIndex": 1},
+                {"id": "fl-13", "text": "Which country does this flag belong to?", "flagCode": "ar", "flagEmoji": "🇦🇷", "options": ["Uruguay", "Greece", "Argentina", "Guatemala"], "answerIndex": 2},
+                {"id": "fl-14", "text": "Which country does this flag belong to?", "flagCode": "se", "flagEmoji": "🇸🇪", "options": ["Sweden", "Norway", "Finland", "Denmark"], "answerIndex": 0},
+                {"id": "fl-15", "text": "Which country does this flag belong to?", "flagCode": "no", "flagEmoji": "🇳🇴", "options": ["Iceland", "Denmark", "Norway", "Finland"], "answerIndex": 2},
+                {"id": "fl-16", "text": "Which country does this flag belong to?", "flagCode": "ch", "flagEmoji": "🇨🇭", "options": ["Switzerland", "Austria", "Denmark", "Poland"], "answerIndex": 0},
+                {"id": "fl-17", "text": "Which country does this flag belong to?", "flagCode": "gr", "flagEmoji": "🇬🇷", "options": ["Cyprus", "Greece", "Uruguay", "Israel"], "answerIndex": 1},
+                {"id": "fl-18", "text": "Which country does this flag belong to?", "flagCode": "tr", "flagEmoji": "🇹🇷", "options": ["Tunisia", "Morocco", "Turkey", "Pakistan"], "answerIndex": 2},
+                {"id": "fl-19", "text": "Which country does this flag belong to?", "flagCode": "eg", "flagEmoji": "🇪🇬", "options": ["Iraq", "Syria", "Egypt", "Jordan"], "answerIndex": 2},
+                {"id": "fl-20", "text": "Which country does this flag belong to?", "flagCode": "za", "flagEmoji": "🇿🇦", "options": ["South Africa", "Kenya", "Jamaica", "Ghana"], "answerIndex": 0},
+                {"id": "fl-21", "text": "Which country does this flag belong to?", "flagCode": "ke", "flagEmoji": "🇰🇪", "options": ["Tanzania", "Kenya", "Uganda", "Ethiopia"], "answerIndex": 1},
+                {"id": "fl-22", "text": "Which country does this flag belong to?", "flagCode": "ng", "flagEmoji": "🇳🇬", "options": ["Pakistan", "Nigeria", "Saudi Arabia", "Ghana"], "answerIndex": 1},
+                {"id": "fl-23", "text": "Which country does this flag belong to?", "flagCode": "nz", "flagEmoji": "🇳🇿", "options": ["Australia", "New Zealand", "Fiji", "Iceland"], "answerIndex": 1},
+                {"id": "fl-24", "text": "Which country does this flag belong to?", "flagCode": "ie", "flagEmoji": "🇮🇪", "options": ["Italy", "Ivory Coast", "Ireland", "India"], "answerIndex": 2},
+                {"id": "fl-25", "text": "Which country does this flag belong to?", "flagCode": "pt", "flagEmoji": "🇵🇹", "options": ["Portugal", "Spain", "Brazil", "Morocco"], "answerIndex": 0},
+                {"id": "fl-26", "text": "Which country does this flag belong to?", "flagCode": "pl", "flagEmoji": "🇵🇱", "options": ["Indonesia", "Monaco", "Poland", "Austria"], "answerIndex": 2},
+                {"id": "fl-27", "text": "Which country does this flag belong to?", "flagCode": "nl", "flagEmoji": "🇳🇱", "options": ["France", "Netherlands", "Croatia", "Luxembourg"], "answerIndex": 1},
+                {"id": "fl-28", "text": "Which country does this flag belong to?", "flagCode": "ua", "flagEmoji": "🇺🇦", "options": ["Ukraine", "Sweden", "Kazakhstan", "Poland"], "answerIndex": 0},
+                {"id": "fl-29", "text": "Which country does this flag belong to?", "flagCode": "th", "flagEmoji": "🇹🇭", "options": ["Costa Rica", "Thailand", "Cambodia", "Malaysia"], "answerIndex": 1},
+                {"id": "fl-30", "text": "Which country does this flag belong to?", "flagCode": "vn", "flagEmoji": "🇻🇳", "options": ["China", "Vietnam", "Morocco", "Turkey"], "answerIndex": 1},
+                {"id": "fl-31", "text": "Which country does this flag belong to?", "flagCode": "ph", "flagEmoji": "🇵🇭", "options": ["Czechia", "Philippines", "Cuba", "Chile"], "answerIndex": 1},
+                {"id": "fl-32", "text": "Which country does this flag belong to?", "flagCode": "cl", "flagEmoji": "🇨🇱", "options": ["Chile", "Texas", "Czechia", "Cuba"], "answerIndex": 0},
+                {"id": "fl-33", "text": "Which country does this flag belong to?", "flagCode": "co", "flagEmoji": "🇨🇴", "options": ["Venezuela", "Ecuador", "Colombia", "Romania"], "answerIndex": 2},
+                {"id": "fl-34", "text": "Which country does this flag belong to?", "flagCode": "pe", "flagEmoji": "🇵🇪", "options": ["Canada", "Austria", "Peru", "Switzerland"], "answerIndex": 2},
+                {"id": "fl-35", "text": "Which country does this flag belong to?", "flagCode": "us", "flagEmoji": "🇺🇸", "options": ["Liberia", "Malaysia", "United States", "Chile"], "answerIndex": 2},
+                {"id": "fl-36", "text": "Which country does this flag belong to?", "flagCode": "id", "flagEmoji": "🇮🇩", "options": ["Poland", "Indonesia", "Singapore", "Austria"], "answerIndex": 1},
+            ]
+        },
+    }
+
+    telugu_codenames_live = {
+        "id": "telugu-codenames",
+        "slug": "telugu-codenames",
+        "title": "తెలుగు Codenames",
+        "tagline": "Two teams guess Telugu words written in English! Separate views for Spymaster (full color key) and Team Members.",
+        "icon": "🕵️",
+        "template": "codenames",
+        "theme": "coral",
+        "minPlayers": 2,
+        "maxPlayers": 16,
+        "settings": {
+            "targetScore": 25,
+            "timerSeconds": 0,
+        },
+        "content": {
+            "words": copy.deepcopy(TELUGU_CODENAMES_WORDS),
+        },
+    }
+
+    return [
+        wrap(telugu_codenames_live, featured=True),
+        wrap(flag_quest_live, featured=True),
+        wrap(bubble_hop_live, featured=True),
+        wrap(great_minds_live, featured=True),
+        wrap(quick_bluff_live, featured=True),
+        wrap(trivia_pulse_live, featured=True),
+    ]
+
+
+class ArcadeStore:
+    def __init__(self, path: Path = STORE_PATH):
+        self.path = path
+        self.lock = threading.RLock()
+        self.data: Dict = {}
+        self._load()
+
+    def _default_data(self) -> Dict:
+        now = _now_ms()
+        return {
+            "version": 1,
+            "users": [
+                {
+                    "email": ADMIN_EMAIL,
+                    "name": "Arcade Admin",
+                    "role": "admin",
+                    "picture": "",
+                    "createdAt": now,
+                }
+            ],
+            "invites": [],  # { code, email, role, createdBy, createdAt, usedBy, usedAt }
+            "games": _default_games(),
+        }
+
+    def _load(self) -> None:
+        with self.lock:
+            if self.path.is_file():
+                try:
+                    self.data = json.loads(self.path.read_text(encoding="utf-8"))
+                    if "games" in self.data and "users" in self.data and "invites" in self.data:
+                        existing_ids = {g["id"] for g in self.data["games"]}
+                        added = False
+                        for default_game in _default_games():
+                            if default_game["id"] not in existing_ids:
+                                self.data["games"].insert(0, default_game)
+                                added = True
+                        # Keep built-in bubble-hop player count upgraded to multiplayer
+                        for g in self.data["games"]:
+                            if g["id"] == "bubble-hop" and g.get("live", {}).get("maxPlayers", 1) < 12:
+                                g["live"]["maxPlayers"] = 12
+                                g["draft"]["maxPlayers"] = 12
+                                added = True
+                            if g["id"] == "trivia-pulse" and len(g.get("live", {}).get("content", {}).get("questions", [])) < len(TRIVIA_QUESTIONS):
+                                g["live"].setdefault("content", {})["questions"] = copy.deepcopy(TRIVIA_QUESTIONS)
+                                g["draft"].setdefault("content", {})["questions"] = copy.deepcopy(TRIVIA_QUESTIONS)
+                                added = True
+                        # Remove deprecated duplicate built-in games
+                        before_len = len(self.data["games"])
+                        self.data["games"] = [g for g in self.data["games"] if g["id"] != "word-blitz"]
+                        if len(self.data["games"]) != before_len:
+                            added = True
+                        if added:
+                            self._save_locked()
+                        return
+                except (OSError, ValueError):
+                    pass
+            self.data = self._default_data()
+            self._save_locked()
+
+    def _save_locked(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
+        os.replace(str(tmp), str(self.path))
+
+    # --- Users & Invites ---
+    def get_user(self, email: str) -> Optional[Dict]:
+        target = (email or "").strip().lower()
+        with self.lock:
+            return copy.deepcopy(
+                next((u for u in self.data["users"] if u["email"] == target), None)
+            )
+
+    def upsert_user(self, email: str, name: str, role: str = "editor", picture: str = "") -> Dict:
+        target = (email or "").strip().lower()
+        with self.lock:
+            user = next((u for u in self.data["users"] if u["email"] == target), None)
+            if user:
+                if name:
+                    user["name"] = name[:40]
+                if picture:
+                    user["picture"] = picture
+                # Never downgrade an admin automatically
+                if user["role"] != "admin" and role == "admin":
+                    user["role"] = "admin"
+            else:
+                user = {
+                    "email": target,
+                    "name": (name or target.split("@")[0])[:40],
+                    "role": role,
+                    "picture": picture,
+                    "createdAt": _now_ms(),
+                }
+                self.data["users"].append(user)
+            self._save_locked()
+            return copy.deepcopy(user)
+
+    def list_users(self) -> List[Dict]:
+        with self.lock:
+            return copy.deepcopy(self.data["users"])
+
+    def list_invites(self) -> List[Dict]:
+        with self.lock:
+            return copy.deepcopy(sorted(self.data["invites"], key=lambda i: -i["createdAt"]))
+
+    def create_invite(self, email: str, created_by: str, role: str = "author") -> Dict:
+        clean_email = (email or "").strip().lower()
+        clean_role = role if role in ("admin", "editor", "author") else "author"
+        code = secrets.token_urlsafe(6).upper().replace("-", "A").replace("_", "B")[:8]
+        invite = {
+            "code": code,
+            "email": clean_email,
+            "role": clean_role,
+            "createdBy": created_by,
+            "createdAt": _now_ms(),
+            "usedBy": None,
+            "usedAt": None,
+            "revoked": False,
+        }
+        with self.lock:
+            self.data["invites"].append(invite)
+            self._save_locked()
+            return copy.deepcopy(invite)
+
+    def revoke_invite(self, code: str) -> bool:
+        target = (code or "").strip().upper()
+        with self.lock:
+            inv = next((i for i in self.data["invites"] if i["code"] == target), None)
+            if not inv:
+                return False
+            inv["revoked"] = True
+            self._save_locked()
+            return True
+
+    def find_active_invite(self, code: str = "", email: str = "") -> Optional[Dict]:
+        clean_code = (code or "").strip().upper()
+        clean_email = (email or "").strip().lower()
+        with self.lock:
+            for inv in self.data["invites"]:
+                if inv.get("revoked") or inv.get("usedBy"):
+                    continue
+                if clean_code and inv["code"] == clean_code:
+                    return copy.deepcopy(inv)
+                if clean_email and inv.get("email") == clean_email:
+                    return copy.deepcopy(inv)
+        return None
+
+    def mark_invite_used(self, code: str, used_by_email: str) -> Optional[Dict]:
+        clean_code = (code or "").strip().upper()
+        with self.lock:
+            inv = next((i for i in self.data["invites"] if i["code"] == clean_code), None)
+            if not inv or inv.get("revoked") or inv.get("usedBy"):
+                return None
+            inv["usedBy"] = used_by_email.lower()
+            inv["usedAt"] = _now_ms()
+            self._save_locked()
+            return copy.deepcopy(inv)
+
+    # --- Games ---
+    def list_public_games(self) -> List[Dict]:
+        with self.lock:
+            out = []
+            for g in self.data["games"]:
+                if not g.get("published"):
+                    continue
+                live = g["live"]
+                out.append(
+                    {
+                        "id": g["id"],
+                        "slug": g["slug"],
+                        "title": live["title"],
+                        "tagline": live["tagline"],
+                        "icon": live.get("icon", "🎮"),
+                        "template": live["template"],
+                        "theme": live.get("theme", "midnight"),
+                        "themeColors": THEMES.get(live.get("theme", "midnight"), THEMES["midnight"]),
+                        "minPlayers": live.get("minPlayers", 2),
+                        "maxPlayers": live.get("maxPlayers", 16),
+                        "settings": live.get("settings", {}),
+                        "version": g.get("version", 1),
+                        "plays": g.get("plays", 0),
+                        "featured": g.get("featured", False),
+                        "ownerEmail": g.get("ownerEmail", ""),
+                        "editors": g.get("editors", []),
+                        "itemCount": len(
+                            live.get("content", {}).get("questions")
+                            or live.get("content", {}).get("prompts")
+                            or live.get("content", {}).get("words")
+                            or []
+                        ),
+                    }
+                )
+            out.sort(key=lambda x: (not x["featured"], -x["plays"], x["title"].lower()))
+            return out
+
+    def list_studio_games(self, user: Dict) -> List[Dict]:
+        email = user["email"].lower()
+        is_admin = user.get("role") == "admin"
+        with self.lock:
+            out = []
+            for g in self.data["games"]:
+                if not is_admin and email not in [e.lower() for e in g.get("editors", [])]:
+                    continue
+                out.append(self._summarize_studio_game(g))
+            out.sort(key=lambda x: -x["updatedAt"])
+            return out
+
+    def _summarize_studio_game(self, g: Dict) -> Dict:
+        draft = g["draft"]
+        live = g["live"]
+        has_unpublished = draft != live
+        desc_ver = int(g.get("descVersion", 1))
+        built_ver = int(g.get("builtDescVersion", desc_ver if g.get("published") else 0))
+        needs_build = desc_ver > built_ver
+        staging_tested = bool(g.get("stagingTested", False))
+        build_status = str(g.get("buildStatus") or "idle")
+        build_started_at = int(g.get("buildStartedAt") or 0)
+        build_finished_at = int(g.get("buildFinishedAt") or 0)
+        build_message = str(g.get("buildMessage") or "")
+        # Auto-recover stuck builds left behind by a container restart/deploy (>4 min old)
+        if build_status == "building" and build_started_at and (_now_ms() - build_started_at > 240_000):
+            build_status = "failed"
+            build_message = "Build appears stalled or interrupted (e.g. by a deploy). Click Build Game to retry."
+        review_status = str(g.get("reviewStatus") or "none")
+        submitted_by = str(g.get("submittedBy") or "")
+        submitted_at = int(g.get("submittedAt") or 0)
+        review_note = str(g.get("reviewNote") or "")
+        last_verif = copy.deepcopy(g.get("lastVerification"))
+        if build_status == "building":
+            stage = "building"
+        elif needs_build:
+            stage = "needs_build"
+        elif (not g.get("published") or has_unpublished) and review_status == "pending_review":
+            stage = "pending_review"
+        elif not g.get("published") or has_unpublished:
+            stage = "in_staging"
+        else:
+            stage = "live"
+        builtin_defaults = {d["id"]: d for d in _default_games()}
+        builtin_entry = builtin_defaults.get(g["id"])
+        return {
+            "id": g["id"],
+            "slug": g["slug"],
+            "ownerEmail": g["ownerEmail"],
+            "editors": list(g.get("editors", [])),
+            "published": bool(g.get("published")),
+            "featured": bool(g.get("featured")),
+            "version": g.get("version", 1),
+            "plays": g.get("plays", 0),
+            "updatedAt": g.get("updatedAt", 0),
+            "hasUnpublishedChanges": has_unpublished,
+            "isBuiltin": builtin_entry is not None,
+            "builtinTemplate": builtin_entry["live"]["template"] if builtin_entry else None,
+            "descVersion": desc_ver,
+            "builtDescVersion": built_ver,
+            "needsBuild": needs_build,
+            "stagingTested": staging_tested,
+            "buildStatus": build_status,
+            "buildStartedAt": build_started_at,
+            "buildFinishedAt": build_finished_at,
+            "buildMessage": build_message,
+            "reviewStatus": review_status,
+            "submittedBy": submitted_by,
+            "submittedAt": submitted_at,
+            "reviewNote": review_note,
+            "stage": stage,
+            "lastVerification": last_verif,
+            "title": draft["title"],
+            "tagline": draft["tagline"],
+            "icon": draft.get("icon", "🎮"),
+            "template": draft["template"],
+            "theme": draft.get("theme", "midnight"),
+            "themeColors": THEMES.get(draft.get("theme", "midnight"), THEMES["midnight"]),
+            "draft": copy.deepcopy(draft),
+            "liveVersion": g.get("version", 1),
+            "historyCount": len(g.get("history", [])),
+            "changelog": copy.deepcopy(g.get("changelog", [])[:10]),
+        }
+
+    def get_game(self, game_id: str) -> Optional[Dict]:
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            return copy.deepcopy(g) if g else None
+
+    def can_edit_game(self, user: Optional[Dict], game: Dict) -> bool:
+        if not user:
+            return False
+        if user.get("role") == "admin":
+            return True
+        email = user["email"].lower()
+        return email in [e.lower() for e in game.get("editors", [])]
+
+    def can_publish_game(self, user: Optional[Dict]) -> bool:
+        if not user:
+            return False
+        return user.get("role") in ("editor", "admin")
+
+    def increment_plays(self, game_id: str) -> None:
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if g:
+                g["plays"] = g.get("plays", 0) + 1
+                self._save_locked()
+
+    def create_game(self, owner_email: str, config: Dict, publish_now: bool = False) -> Dict:
+        now = _now_ms()
+        base_slug = "".join(ch if ch.isalnum() else "-" for ch in config.get("title", "game").lower())
+        base_slug = "-".join(part for part in base_slug.split("-") if part)[:28] or "custom-game"
+        with self.lock:
+            existing_ids = {g["id"] for g in self.data["games"]}
+            slug = base_slug
+            suffix = 2
+            while slug in existing_ids:
+                slug = f"{base_slug}-{suffix}"
+                suffix += 1
+            cfg = copy.deepcopy(config)
+            cfg["id"] = slug
+            cfg["slug"] = slug
+            game = {
+                "id": slug,
+                "slug": slug,
+                "ownerEmail": owner_email.lower(),
+                "editors": [owner_email.lower()],
+                "published": bool(publish_now),
+                "featured": False,
+                "version": 1,
+                "descVersion": 1,
+                "builtDescVersion": 1 if publish_now else 0,
+                "stagingTested": False,
+                "lastVerification": None,
+                "plays": 0,
+                "createdAt": now,
+                "updatedAt": now,
+                "live": copy.deepcopy(cfg),
+                "draft": copy.deepcopy(cfg),
+                "history": [],
+                "changelog": [
+                    {"at": now, "by": owner_email.lower(), "note": "Created game draft", "version": 1}
+                ],
+            }
+            self.data["games"].append(game)
+            self._save_locked()
+            return self._summarize_studio_game(game)
+
+    def update_game_draft(self, game_id: str, new_draft: Dict, editor_email: str, note: str, bump_desc: bool = True) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            new_draft = copy.deepcopy(new_draft)
+            new_draft["id"] = g["id"]
+            new_draft["slug"] = g["slug"]
+            g["draft"] = new_draft
+            if bump_desc:
+                if "builtDescVersion" not in g:
+                    g["builtDescVersion"] = int(g.get("descVersion", 1)) if g.get("published") else 0
+                g["descVersion"] = int(g.get("descVersion", 1)) + 1
+                g["stagingTested"] = False
+                g["reviewStatus"] = "none"
+                g["reviewNote"] = ""
+                g["lastVerification"] = None
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0, {"at": now, "by": editor_email.lower(), "note": note[:140], "version": g["version"]}
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def cancel_build(self, game_id: str, editor_email: str) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            g["buildStatus"] = "idle"
+            g["buildStartedAt"] = 0
+            g["buildFinishedAt"] = now
+            g["buildMessage"] = ""
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0, {"at": now, "by": editor_email.lower(), "note": "Canceled / reset stuck build", "version": g["version"]}
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def start_build(self, game_id: str, editor_email: str) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            g["buildStatus"] = "building"
+            g["buildStartedAt"] = now
+            g["buildFinishedAt"] = 0
+            g["buildMessage"] = "Coding Agent is building your game into Staging…"
+            g["updatedAt"] = now
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def finish_build_failed(
+        self, game_id: str, message: str, editor_email: str, verification: Optional[Dict] = None
+    ) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            g["buildStatus"] = "failed"
+            g["buildFinishedAt"] = now
+            g["buildMessage"] = str(message or "Build failed.")[:300]
+            if isinstance(verification, dict):
+                g["lastVerification"] = copy.deepcopy(verification)
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0, {"at": now, "by": editor_email.lower(), "note": f"Build failed: {g['buildMessage'][:100]}", "version": g["version"]}
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def mark_build_complete(
+        self, game_id: str, built_draft: Dict, editor_email: str, note: str, verification: Optional[Dict] = None
+    ) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            built_draft = copy.deepcopy(built_draft)
+            built_draft["id"] = g["id"]
+            built_draft["slug"] = g["slug"]
+            g["draft"] = built_draft
+            g["builtDescVersion"] = int(g.get("descVersion", 1))
+            g["lastVerification"] = copy.deepcopy(verification) if isinstance(verification, dict) else None
+            g["stagingTested"] = False
+            g["reviewStatus"] = "none"
+            g["reviewNote"] = ""
+            g["buildStatus"] = "ready"
+            g["buildFinishedAt"] = now
+            g["buildMessage"] = note[:300]
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0, {"at": now, "by": editor_email.lower(), "note": note[:140], "version": g["version"]}
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def submit_for_review(self, game_id: str, author_email: str) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            g["reviewStatus"] = "pending_review"
+            g["submittedBy"] = author_email.lower()
+            g["submittedAt"] = now
+            g["reviewNote"] = ""
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0, {"at": now, "by": author_email.lower(), "note": "Submitted Staging build for Editor review", "version": g["version"]}
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def request_changes(self, game_id: str, editor_email: str, note: str) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            clean_note = str(note or "Please revise and test in Staging before resubmitting.").strip()[:300]
+            g["reviewStatus"] = "changes_requested"
+            g["reviewNote"] = clean_note
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0, {"at": now, "by": editor_email.lower(), "note": f"Requested changes: {clean_note[:100]}", "version": g["version"]}
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def mark_staging_tested(self, game_id: str, editor_email: str) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            g["stagingTested"] = True
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0, {"at": now, "by": editor_email.lower(), "note": "Validated staging build", "version": g["version"]}
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def publish_game(self, game_id: str, editor_email: str) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            if g.get("published"):
+                g.setdefault("history", []).insert(
+                    0,
+                    {
+                        "version": g["version"],
+                        "publishedAt": g["updatedAt"],
+                        "config": copy.deepcopy(g["live"]),
+                    },
+                )
+                g["history"] = g["history"][:10]
+            g["version"] = g.get("version", 1) + 1
+            g["live"] = copy.deepcopy(g["draft"])
+            g["builtDescVersion"] = int(g.get("descVersion", 1))
+            g["stagingTested"] = False
+            g["reviewStatus"] = "none"
+            g["reviewNote"] = ""
+            g["submittedBy"] = ""
+            g["submittedAt"] = 0
+            g["buildStatus"] = "idle"
+            g["buildMessage"] = ""
+            g["published"] = True
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0, {"at": now, "by": editor_email.lower(), "note": f"Published v{g['version']}", "version": g["version"]}
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def rollback_game(self, game_id: str, editor_email: str) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g or not g.get("history"):
+                return None
+            prev = g["history"].pop(0)
+            g["live"] = copy.deepcopy(prev["config"])
+            g["draft"] = copy.deepcopy(prev["config"])
+            g["version"] = g.get("version", 1) + 1
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0,
+                {
+                    "at": now,
+                    "by": editor_email.lower(),
+                    "note": f"Rolled back to snapshot from v{prev['version']}",
+                    "version": g["version"],
+                },
+            )
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def add_editor(self, game_id: str, editor_email: str) -> Optional[Dict]:
+        clean = (editor_email or "").strip().lower()
+        if not clean or "@" not in clean:
+            return None
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            if clean not in [e.lower() for e in g.get("editors", [])]:
+                g.setdefault("editors", []).append(clean)
+                g["updatedAt"] = _now_ms()
+                self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def set_published(self, game_id: str, published: bool) -> Optional[Dict]:
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            g["published"] = bool(published)
+            g["updatedAt"] = _now_ms()
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def discard_draft(self, game_id: str, editor_email: str) -> Optional[Dict]:
+        now = _now_ms()
+        with self.lock:
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            g["draft"] = copy.deepcopy(g["live"])
+            g["builtDescVersion"] = int(g.get("descVersion", 1))
+            g["stagingTested"] = False
+            g["reviewStatus"] = "none"
+            g["reviewNote"] = ""
+            g["submittedBy"] = ""
+            g["submittedAt"] = 0
+            g["buildStatus"] = "idle"
+            g["buildMessage"] = ""
+            g["lastVerification"] = None
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0,
+                {
+                    "at": now,
+                    "by": editor_email.lower(),
+                    "note": f"Discarded draft changes (reverted to v{g['version']})",
+                    "version": g["version"],
+                },
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def reset_game_to_builtin(self, game_id: str, editor_email: str) -> Optional[Dict]:
+        """Restore a default built-in game back to its native multiplayer template."""
+        with self.lock:
+            builtin = next((d for d in _default_games() if d["id"] == game_id), None)
+            if not builtin:
+                return None
+            g = next((item for item in self.data["games"] if item["id"] == game_id), None)
+            if not g:
+                return None
+            now = _now_ms()
+            if g.get("live"):
+                g.setdefault("history", []).insert(
+                    0,
+                    {
+                        "version": g.get("version", 1),
+                        "at": now,
+                        "by": editor_email.lower(),
+                        "config": copy.deepcopy(g["live"]),
+                    },
+                )
+                g["history"] = g["history"][:10]
+            g["live"] = copy.deepcopy(builtin["live"])
+            g["draft"] = copy.deepcopy(builtin["draft"])
+            g["published"] = True
+            g["version"] = int(g.get("version", 1)) + 1
+            g["descVersion"] = int(g.get("descVersion", 1)) + 1
+            g["builtDescVersion"] = g["descVersion"]
+            g["stagingTested"] = True
+            g["buildStatus"] = "ready"
+            g["buildMessage"] = f'Restored built-in "{builtin["live"]["title"]}" template.'
+            g["updatedAt"] = now
+            g.setdefault("changelog", []).insert(
+                0,
+                {
+                    "at": now,
+                    "by": editor_email.lower(),
+                    "note": f'Reset to built-in "{builtin["live"]["template"]}" multiplayer template',
+                    "version": g["version"],
+                },
+            )
+            g["changelog"] = g["changelog"][:20]
+            self._save_locked()
+            return self._summarize_studio_game(g)
+
+    def delete_game(self, game_id: str) -> bool:
+        with self.lock:
+            before = len(self.data["games"])
+            self.data["games"] = [item for item in self.data["games"] if item["id"] != game_id]
+            if len(self.data["games"]) == before:
+                return False
+            self._save_locked()
+            return True
+
+    def add_feature_request(
+        self,
+        email: str,
+        title: str,
+        details: str,
+        category: str = "game-logic",
+        game_id: str = "",
+        game_title: str = "",
+    ) -> Dict:
+        with self.lock:
+            now = _now_ms()
+            reqs = self.data.setdefault("featureRequests", [])
+            clean_cat = category if category in ("game-logic", "template", "ui", "other") else "game-logic"
+            item = {
+                "id": f"fr-{secrets.token_hex(4)}",
+                "title": str(title or "").strip()[:120],
+                "details": str(details or "").strip()[:1200],
+                "category": clean_cat,
+                "gameId": str(game_id or "").strip()[:80],
+                "gameTitle": str(game_title or "").strip()[:80],
+                "requestedBy": str(email or "").strip().lower(),
+                "status": "open",
+                "createdAt": now,
+                "updatedAt": now,
+            }
+            reqs.insert(0, item)
+            self.data["featureRequests"] = reqs[:200]
+            self._save_locked()
+            return copy.deepcopy(item)
+
+    def list_feature_requests(self, email: str = "", include_all: bool = False) -> List[Dict]:
+        with self.lock:
+            reqs = self.data.get("featureRequests") or []
+            if include_all:
+                return [copy.deepcopy(r) for r in reqs]
+            low = str(email or "").strip().lower()
+            return [copy.deepcopy(r) for r in reqs if r.get("requestedBy") == low]
+
+    def update_feature_request_status(self, request_id: str, status: str, updated_by: str) -> Optional[Dict]:
+        if status not in ("open", "planned", "done", "dismissed"):
+            return None
+        with self.lock:
+            reqs = self.data.get("featureRequests") or []
+            item = next((r for r in reqs if r.get("id") == request_id), None)
+            if not item:
+                return None
+            item["status"] = status
+            item["updatedBy"] = str(updated_by or "").strip().lower()
+            item["updatedAt"] = _now_ms()
+            self._save_locked()
+            return copy.deepcopy(item)
+
+
+store = ArcadeStore()
