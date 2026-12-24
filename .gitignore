@@ -9,6 +9,7 @@ venv/
 
 # Local runtime state & secrets
 data/arcade.json
+data/deep_orbit_verified.json
 data/*.tmp
 .env
 .env.local

@@ -901,6 +901,16 @@ def verify_game_end_to_end(game_config: Dict) -> Dict:
                 bubble_burst(room, "p2")
                 bubble_burst(room, "p2")
                 record("Pop, hearts & win state verified", p1["popped"] == 1 and room["phase"] == Phases.FINISHED, f"Popped={p1['popped']}, phase after 3 bursts={room['phase']}.")
+            elif template == "deep-dive":
+                tiers = (room.get("currentPrompt") or {}).get("tiers") or {}
+                common_ans = (tiers.get("plankton") or [{"name": "Duck"}])[0]
+                rare_ans = (tiers.get("krillion") or tiers.get("deep_cut") or [{"name": "Shoebill"}])[0]
+                submit_answer(room, "p1", rare_ans["name"] if isinstance(rare_ans, dict) else str(rare_ans))
+                submit_answer(room, "p2", common_ans["name"] if isinstance(common_ans, dict) else str(common_ans))
+                enter_reveal(room)
+                finalize_round_scores(room)
+                scores = {p["id"]: p["score"] for p in room["players"]}
+                record("Niche rarity scoring verified", scores["p1"] > scores["p2"] > 0, f"Niche answer scored +{scores['p1']}, common scored +{scores['p2']}.")
             else:
                 submit_answer(room, "p1", "PARTY")
                 submit_answer(room, "p2", "PARTY")
@@ -928,6 +938,21 @@ def verify_game_end_to_end(game_config: Dict) -> Dict:
         "total": len(checks),
         "checks": checks,
     }
+
+
+def _item_dedup_key(tmpl: str, it) -> str:
+    if tmpl == "bubble-pop" or isinstance(it, str):
+        return str(it).strip().upper()
+    if not isinstance(it, dict):
+        return ""
+    txt = str(it.get("text") or "").strip().lower()
+    if tmpl == "trivia" and (it.get("audioUrl") or it.get("songTitle")):
+        opts = it.get("options") or []
+        ans_idx = int(it.get("answerIndex", 0) or 0)
+        ans_label = str(opts[ans_idx]).strip().lower() if 0 <= ans_idx < len(opts) else ""
+        song_part = str(it.get("songTitle") or it.get("audioUrl") or "").strip().lower()
+        return f"{txt}||{song_part}||{ans_label}"
+    return txt
 
 
 def agent_build_and_verify_game(game_draft: Dict, mode: str = "auto") -> Dict:
@@ -969,7 +994,7 @@ def agent_build_and_verify_game(game_draft: Dict, mode: str = "auto") -> Dict:
         key = "questions" if tmpl == "trivia" else ("words" if tmpl == "bubble-pop" else "prompts")
         existing_list = list(content.get(key) or [])
         seen = {
-            (it.upper() if isinstance(it, str) else str((it or {}).get("text") or "").strip().lower())
+            _item_dedup_key(tmpl, it)
             for it in existing_list
         }
         added_total = 0
@@ -978,7 +1003,7 @@ def agent_build_and_verify_game(game_draft: Dict, mode: str = "auto") -> Dict:
         for it in (repo_plan.get("approvedSamples") or []):
             if not check_kids_friendly(json.dumps(it))[0]:
                 continue
-            dedup = str(it).strip().upper() if tmpl == "bubble-pop" else str((it or {}).get("text") or "").strip().lower()
+            dedup = _item_dedup_key(tmpl, it)
             if dedup and dedup not in seen:
                 existing_list.append(str(it).strip().upper() if tmpl == "bubble-pop" else it)
                 seen.add(dedup)
@@ -1008,11 +1033,12 @@ def agent_build_and_verify_game(game_draft: Dict, mode: str = "auto") -> Dict:
                     count=batch_n,
                     feedback=fb,
                     existing_texts=existing_texts,
+                    audio_mode=bool(normalized.get("settings", {}).get("audioMode")),
                 )
                 if gen.get("ok"):
                     repo_used_ai = repo_used_ai or bool(gen.get("usedAi"))
                     for it in (gen.get("items") or []):
-                        dedup = str(it).strip().upper() if tmpl == "bubble-pop" else str((it or {}).get("text") or "").strip().lower()
+                        dedup = _item_dedup_key(tmpl, it)
                         if dedup and dedup not in seen:
                             existing_list.append(it)
                             existing_texts.append(it if isinstance(it, str) else str((it or {}).get("text") or ""))
@@ -1028,6 +1054,34 @@ def agent_build_and_verify_game(game_draft: Dict, mode: str = "auto") -> Dict:
         normalized = normalize_game_config(normalized, fallback=normalized)
         desc = build_finalized_description(normalized)
         repo_note = f' Built +{added_total} kid-safe item(s) across {", ".join(themes)} ({GEMINI_DESIGN_MODEL if repo_used_ai else "starter bank"} — cost-saving JSON mode).'
+
+    # Backfill verified iTunes song preview clips for any audioMode trivia questions missing audioUrl
+    if normalized.get("template") == "trivia" and normalized.get("settings", {}).get("audioMode"):
+        qs = (normalized.get("content") or {}).get("questions") or []
+        attached_now = 0
+        for q in qs:
+            if not isinstance(q, dict) or q.get("audioUrl"):
+                continue
+            opts = q.get("options") or []
+            ans_idx = max(0, min(len(opts) - 1, int(q.get("answerIndex", 0) or 0))) if opts else 0
+            ans_label = str(opts[ans_idx]).strip() if opts else ""
+            q_hint = str(q.get("songTitle") or "").strip()
+            search_term = f"{q_hint} {ans_label}".strip() if q_hint else (f"{ans_label} movie song" if ans_label else str(q.get("text") or ""))
+            if not search_term:
+                continue
+            matches = search_itunes_song_previews(search_term, limit=1)
+            if not matches and ans_label:
+                matches = search_itunes_song_previews(ans_label, limit=1)
+            if matches:
+                q["audioUrl"] = matches[0]["previewUrl"]
+                q["songTitle"] = matches[0]["trackName"]
+                q["artistName"] = matches[0]["artistName"]
+                q["clipSeconds"] = int(q.get("clipSeconds") or 15)
+                attached_now += 1
+        if attached_now:
+            normalized = normalize_game_config(normalized, fallback=normalized)
+            desc = build_finalized_description(normalized)
+            repo_note += f" Attached {attached_now} verified iTunes song preview clip(s)."
 
     # Respect Design Agent's recommended/selected buildMode when mode == "auto"
     chosen_mode = str(normalized.get("buildMode") or recommend_build_mode(normalized)).strip().lower()
@@ -1407,6 +1461,24 @@ def build_finalized_description(cfg: Dict) -> Dict:
         ]
         if len(items) < 1 and not has_pending_repo:
             open_questions.append("Add at least 1 prompt.")
+    elif template == "deep-dive":
+        style_label = "Deep Orbit (Space Niche Trivia)"
+        rules = "Every question has many valid answers! Type the most obscure correct answer you can think of — auto spell-check fixes minor typos, and rarer answers launch your rocket higher into deep space for up to +100 pts (1,000 km)."
+        win_rule = f"First to {target} points ({target * 10:,} km altitude) wins."
+        content_label = f"{len(items)} launch prompts"
+        controls = "Type any valid answer on your device before time runs out; host can adjust tier rulings on reveal."
+        core_loop = [
+            "Everyone sees the same multi-answer prompt and secretly types their most niche valid answer.",
+            "Spelling is automatically corrected to the most relevant valid answer for that prompt.",
+            "Once locked in, every player's rocket launches simultaneously from Earth into space based on answer rarity (10–100 pts).",
+            f"Explore the Mission Log to see the rarest answers, award points, and race to {target} pts!",
+        ]
+        acceptance_criteria = [
+            "Contains multi-answer prompts stratified into rarity tiers (Liftoff to One in a Galaxy).",
+            "Auto-corrects misspellings to the closest relevant valid answer.",
+            "Niche answers score strictly higher points and reach higher altitudes than common answers.",
+            "Animated space-launch reveal shows all players blasting off simultaneously.",
+        ]
     elif template == "bubble-pop":
         style_label = "Bubble Typing"
         rules = "Each player's stick figure balances on a floating bubble. Type the word inside before it pops! 3 hearts each."
@@ -1873,6 +1945,7 @@ def generate_question_repository(
     count: int = 5,
     feedback: str = "",
     existing_texts: Optional[List[str]] = None,
+    audio_mode: bool = False,
 ) -> Dict:
     """Design Agent helper: generate a strictly kid-safe batch of sample questions/items from public knowledge.
 
@@ -1904,9 +1977,12 @@ def generate_question_repository(
             "summary": f"Generated {len(fb_items)} kid-safe starter sample(s) for \"{clean_theme}\" (AI key not configured — using built-in bank).",
         }
 
-    is_song_repo = tmpl == "trivia" and any(
-        k in f"{clean_theme} {clean_qtype} {clean_fb}".lower()
-        for k in ("song", "melody", "tune", "music", "soundtrack")
+    is_song_repo = tmpl == "trivia" and (
+        audio_mode
+        or any(
+            k in f"{clean_theme} {clean_qtype} {clean_fb}".lower()
+            for k in ("song", "melody", "tune", "music", "soundtrack")
+        )
     )
     if tmpl == "trivia" and is_song_repo:
         schema_desc = '{"items": [{"text": "Which movie is this song from?", "options": ["Movie A", "Movie B", "Movie C", "Movie D"], "answerIndex": 0, "songQuery": "Let It Go Frozen Idina Menzel", "songTitle": "Let It Go"}]}'
@@ -1962,14 +2038,16 @@ Return ONLY valid JSON matching:
             opts = [str(o or "").strip() for o in (raw_item.get("options") or [])][:4]
             if not text or len(opts) < 4:
                 continue
-            norm_key = re.sub(r"\s+", " ", text.lower())
-            if norm_key in existing_norm:
-                continue
-            existing_norm.add(norm_key)
             try:
                 ans = max(0, min(3, int(raw_item.get("answerIndex", 0))))
             except (TypeError, ValueError):
                 ans = 0
+            base_key = re.sub(r"\s+", " ", text.lower())
+            song_key = str(raw_item.get("songTitle") or raw_item.get("songQuery") or opts[ans]).strip().lower() if is_song_repo else ""
+            norm_key = f"{base_key}||{song_key}" if is_song_repo else base_key
+            if norm_key in existing_norm:
+                continue
+            existing_norm.add(norm_key)
             item_out = {
                 "id": f"qb-{abs(hash(text)) % 100000}-{i + 1}",
                 "text": text[:240],

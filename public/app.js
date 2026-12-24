@@ -129,6 +129,7 @@
     if (t === "prompt-vote") return "Prompt & Vote";
     if (t === "bubble-pop") return "Typing Arcade";
     if (t === "codenames") return "Team Word Grid";
+    if (t === "deep-dive") return "Space Niche";
     if (t === "custom-code") return "AI Built Game";
     return "Word Match";
   }
@@ -592,6 +593,16 @@
   // --- Views: Arcade Hub ---
   let activeBubbleGame = null;
   let bubbleKeyHandler = null;
+  let activeDeepDiveOcean = null;
+  let activeDeepDiveKey = "";
+
+  function stopDeepDiveOcean() {
+    if (activeDeepDiveOcean) {
+      activeDeepDiveOcean.destroy();
+      activeDeepDiveOcean = null;
+    }
+    activeDeepDiveKey = "";
+  }
 
   function stopBubbleGame() {
     if (activeBubbleGame) {
@@ -1551,6 +1562,14 @@
         <textarea id="ed-bubble-words" class="custom-prompts-area" style="min-height:160px; font-family:ui-monospace,monospace;">${esc(words.join("\n"))}</textarea>
       `;
     }
+    if (tmpl === "deep-dive") {
+      const questions = ed.content?.questions || [];
+      return `
+        <div class="rule-tip" style="margin:0;">
+          <strong>Deep Orbit Niche Bank:</strong> ${questions.length} multi-answer prompts with 6 space altitude tiers (Liftoff → One in a Galaxy!) and automatic spelling correction.
+        </div>
+      `;
+    }
     const hasCode = Boolean(ed.content && ed.content.gameHtml);
     return `
       <div class="rule-tip" style="margin:0;">
@@ -2402,9 +2421,18 @@
             const bonusTags = [];
             if (p.lastSpeedBonus) bonusTags.push("⚡ Speed");
             if (p.lastStreakBonus) bonusTags.push("🔥 Streak");
+            const isDeepDive = room.template === "deep-dive";
             const deltaHtml =
               p.lastDelta > 0
-                ? `<span class="delta-pill ${p.lastDelta >= 3 ? "plus3" : "plus1"}">+${p.lastDelta}${room.template === "blank-slate" && p.lastDelta === 3 ? " GREAT MINDS!" : bonusTags.length ? " " + bonusTags.join(" ") : ""}</span>`
+                ? `<span class="delta-pill ${p.lastDelta >= 60 || (!isDeepDive && p.lastDelta >= 3) ? "plus3" : "plus1"}">+${p.lastDelta}${
+                    isDeepDive
+                      ? ` (${(p.lastDelta * 10).toLocaleString()} km${p.lastTier === "krillion" ? " 🌟 GALAXY!" : ""})`
+                      : room.template === "blank-slate" && p.lastDelta === 3
+                      ? " GREAT MINDS!"
+                      : bonusTags.length
+                      ? " " + bonusTags.join(" ")
+                      : ""
+                  }</span>`
                 : "";
             const streakPill = room.template === "trivia" && p.streak >= 2 && room.settings?.streakBonus
               ? `<span style="font-size:0.72rem;font-weight:700;color:#d97706;margin-left:6px;">🔥${p.streak}</span>`
@@ -2418,7 +2446,7 @@
                   <div class="lb-name"><span>${esc(p.name)}${teamPill}${streakPill}</span>${deltaHtml}</div>
                   <div class="lb-bar"><div class="lb-bar-fill" style="width:${pct}%; background:${esc(p.color)}"></div></div>
                 </div>
-                <div class="lb-score">${p.score}</div>
+                <div class="lb-score">${p.score}${isDeepDive ? `<span class="dd-lb-depth">${(p.score * 10).toLocaleString()} km</span>` : ""}</div>
               </div>
             `;
           })
@@ -2559,9 +2587,15 @@
             ${renderTriviaModifierPills(room)}
             <div class="settings-row">
               <div class="seg-group">
-                <span class="field-label">${room.template === "bubble-pop" ? "Words to Win" : "Points to Win"}</span>
+                <span class="field-label">${
+                  room.template === "bubble-pop"
+                    ? "Words to Win"
+                    : room.template === "deep-dive"
+                    ? "Points to Win (×10 km)"
+                    : "Points to Win"
+                }</span>
                 <div class="seg-buttons">
-                  ${[10, 15, 25, 35]
+                  ${(room.template === "deep-dive" ? [250, 350, 500, 700] : [10, 15, 25, 35])
                     .map(
                       (val) => `<button class="seg-btn ${room.settings.targetScore === val ? "active" : ""}" data-target-score="${val}">${val}</button>`
                     )
@@ -2578,6 +2612,17 @@
                     .join("")}
                 </div>
               </div>
+              ${
+                room.template === "deep-dive"
+                  ? `<div class="seg-group">
+                       <span class="field-label">Live Fact-Check (New Answers)</span>
+                       <div class="seg-buttons">
+                         <button class="seg-btn ${room.settings.liveValidation !== false ? "active" : ""}" data-live-val="true">🛰️ On</button>
+                         <button class="seg-btn ${room.settings.liveValidation === false ? "active" : ""}" data-live-val="false">Off</button>
+                       </div>
+                     </div>`
+                  : ""
+              }
             </div>
             <button id="btn-start-game" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"}>
               ${canStart ? "Start Game →" : "Need at least 2 players"}
@@ -2780,6 +2825,32 @@
           ? `<div class="locked-card"><div class="pill pill-round">Submitted ✓</div><div style="font-size:1.25rem; font-weight:800;">"${esc(me.answer)}"</div><button id="btn-unlock-answer" class="btn btn-ghost btn-sm">Edit</button></div>`
           : `<form id="answer-form" class="answer-box"><input id="answer-input" class="dry-erase-input" style="text-transform:none; font-size:1.3rem;" type="text" maxlength="90" placeholder="Write your funniest answer..." value="${esc(state.draftAnswer)}" autocomplete="off" /><button type="submit" class="btn btn-teal btn-lg">Submit Answer</button></form>`;
       }
+    } else if (template === "deep-dive") {
+      const pr = room.currentPrompt || {};
+      promptHtml = `
+        <div class="dd-prompt-card">
+          <div class="dd-prompt-meta">
+            <span class="dd-cat-pill">🚀 ${esc(pr.category || "Deep Orbit")}</span>
+            <span class="dd-spell-note">✨ Auto Spell-Check On</span>
+            ${room.settings?.liveValidation !== false ? `<span class="dd-live-note">🛰️ Live Fact-Check On</span>` : ""}
+          </div>
+          <h2 class="dd-prompt-title">${esc(pr.text || "")}</h2>
+          ${pr.hint ? `<p class="dd-prompt-hint">${esc(pr.hint)}</p>` : ""}
+          <div class="dd-tier-strip" aria-label="Space launch altitude tiers">
+            <span class="dd-tier-chip tier-plankton">Liftoff <strong>+10</strong></span>
+            <span class="dd-tier-chip tier-too_clever">Stratosphere <strong>+15</strong></span>
+            <span class="dd-tier-chip tier-schooler">Low Orbit <strong>+30</strong></span>
+            <span class="dd-tier-chip tier-rare">Lunar <strong>+60</strong></span>
+            <span class="dd-tier-chip tier-deep_cut">Interplanetary <strong>+85</strong></span>
+            <span class="dd-tier-chip tier-krillion">Galaxy! <strong>+100</strong></span>
+          </div>
+        </div>
+      `;
+      if (me) {
+        inputHtml = me.locked
+          ? `<div class="locked-card dd-locked-card"><div class="pill pill-round">Rocket Fueled ✓</div><div class="locked-word">${esc(me.answer)}</div><p style="margin:0; font-size:0.84rem; color:var(--text-muted);">Waiting for every astronaut to lock in for liftoff…</p><button id="btn-unlock-answer" class="btn btn-ghost btn-sm">Change Answer</button></div>`
+          : `<form id="answer-form" class="answer-box"><input id="answer-input" class="dry-erase-input" style="text-transform:none; font-size:1.35rem;" type="text" maxlength="48" placeholder="Type your most obscure valid answer..." value="${esc(state.draftAnswer)}" autocomplete="off" /><button type="submit" class="btn btn-teal btn-lg">🚀 Lock In Launch</button></form>`;
+      }
     } else if (template === "trivia") {
       const flagHtml = renderFlagHtml(room.currentPrompt, false);
       const activeTeam = room.activeTurnTeam || "";
@@ -2922,7 +2993,179 @@
     `;
   }
 
+  const DD_TIER_META = {
+    krillion: { icon: "🌟", label: "One in a Galaxy!", pts: 100 },
+    deep_cut: { icon: "🪐", label: "Interplanetary", pts: 85 },
+    rare: { icon: "🌙", label: "Lunar Orbit", pts: 60 },
+    schooler: { icon: "🛰️", label: "Low Orbit", pts: 30 },
+    too_clever: { icon: "✈️", label: "Stratosphere Trap", pts: 15 },
+    plankton: { icon: "☁️", label: "Liftoff", pts: 10 },
+    invalid: { icon: "💨", label: "Launch Scrubbed", pts: 0 },
+  };
+
+  function renderDeepDiveResultCards(room) {
+    const results = room.deepDiveResults || [];
+    const maxDepth = Math.max(0, ...results.map((r) => Number(r.depth || 0)));
+    const tierOrder = ["krillion", "deep_cut", "rare", "schooler", "too_clever", "plankton", "invalid"];
+
+    return results
+      .map((r) => {
+        const meta = DD_TIER_META[r.tier] || DD_TIER_META.invalid;
+        const isValidating = Boolean(r.validating);
+        const isDeepest = !isValidating && maxDepth > 0 && Number(r.depth || 0) === maxDepth;
+        const displayAns = r.matched
+          ? r.canonical || r.rawAnswer
+          : r.rawAnswer || "(No answer)";
+        const spellHtml = r.spellCorrected
+          ? `<div class="dd-spell-pill">✨ Spell-corrected from "${esc(r.rawAnswer)}"</div>`
+          : "";
+        const liveBadgeHtml = isValidating
+          ? `<span class="dd-validating-pill">🛰️ Verifying accuracy…</span>`
+          : r.liveVerified
+          ? `<span class="dd-live-verified-pill">🛰️ Live Verified</span>`
+          : "";
+        const reasonHtml =
+          !isValidating && r.validationReason
+            ? `<div class="dd-reason-line">${esc(r.validationReason)}</div>`
+            : "";
+        const sharedHtml =
+          r.matched && Number(r.sharedCount || 1) > 1
+            ? `<span class="dd-shared-pill">👯 Same Orbit (${r.sharedCount})</span>`
+            : "";
+        const overrideHtml = room.isHost
+          ? `<div class="dd-override-wrap">
+               <span>Judge:</span>
+               <select class="dd-override-select" data-dd-override="${esc(r.playerId)}">
+                 ${tierOrder
+                   .map((tid) => {
+                     const m = DD_TIER_META[tid];
+                     return `<option value="${tid}" ${r.tier === tid ? "selected" : ""}>${m.icon} ${m.label} (+${m.pts})</option>`;
+                   })
+                   .join("")}
+               </select>
+               ${
+                 !r.matched && !isValidating && r.rawAnswer
+                   ? `<button type="button" class="btn btn-ghost btn-sm dd-reval-btn" data-dd-revalidate="${esc(r.playerId)}" title="Run live fact-check">🛰️ Verify</button>`
+                   : ""
+               }
+             </div>`
+          : "";
+        return `
+          <div class="dd-result-card tier-${esc(isValidating ? "rare" : r.tier)} ${isDeepest ? "is-deepest" : ""} ${isValidating ? "is-validating" : ""}">
+            <div class="dd-res-head">
+              <div class="dd-res-player">
+                <div class="avatar-dot" style="background:${esc(r.playerColor)}">${esc(initials(r.playerName))}</div>
+                <div>
+                  <div class="dd-res-name">${isDeepest ? "👑 " : ""}${esc(r.playerName)}</div>
+                  <div class="dd-res-zone">${isValidating ? "Scanning live…" : `${esc(r.zone || "Launchpad")} · ${Number(r.depth || 0).toLocaleString()} km`}</div>
+                </div>
+              </div>
+              <div class="dd-res-score">
+                ${
+                  isValidating
+                    ? `<span class="dd-validating-pill">📡 Checking…</span>`
+                    : `<span class="dd-tier-pill tier-${esc(r.tier)}">${meta.icon} ${esc(r.tierLabel || meta.label)}</span>`
+                }
+                <strong>${isValidating ? "…" : `+${Number(r.points || 0)} pts`}</strong>
+              </div>
+            </div>
+            <div class="dd-res-answer">
+              <span class="dd-ans-main">${esc(displayAns)}</span>
+              ${liveBadgeHtml}
+              ${sharedHtml}
+              ${r.overridden ? `<span class="dd-shared-pill">⚖️ Host Ruling</span>` : ""}
+            </div>
+            ${spellHtml}
+            ${reasonHtml}
+            ${overrideHtml}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function renderDeepDiveReveal(room) {
+    const pr = room.currentPrompt || {};
+    const catchRows = room.deepDiveCatch || [];
+    return `
+      <section class="stage-stack dd-reveal-stage">
+        <div class="dd-reveal-header">
+          <div>
+            <div class="dd-prompt-meta" style="margin-bottom:4px;">
+              <span class="dd-cat-pill">🚀 ${esc(pr.category || "Deep Orbit")}</span>
+              <span class="pill pill-code">Launch #${room.round} Reveal</span>
+            </div>
+            <h2 class="dd-reveal-question">${esc(pr.text || "")}</h2>
+          </div>
+          <div class="dd-reveal-actions">
+            <button id="btn-dd-replay" class="btn btn-ghost btn-sm" type="button">↻ Replay Launch</button>
+          </div>
+        </div>
+
+        <div class="dd-ocean-stage">
+          <canvas id="deep-dive-canvas" class="dd-ocean-canvas"></canvas>
+        </div>
+
+        <div id="dd-results-list" class="dd-results-grid">
+          ${renderDeepDiveResultCards(room)}
+        </div>
+
+        ${
+          catchRows.length
+            ? `<details class="dd-catch-panel" open>
+                 <summary class="dd-catch-summary">
+                   <span>🔭 Mission Log — See How Far Answers Fly</span>
+                   <span class="dd-catch-sub">Highlighted = launched by this room</span>
+                 </summary>
+                 <div class="dd-catch-grid">
+                   ${catchRows
+                     .map((row) => {
+                       const meta = DD_TIER_META[row.tier] || DD_TIER_META.schooler;
+                       return `
+                         <div class="dd-catch-row tier-${esc(row.tier)}">
+                           <div class="dd-catch-row-head">
+                             <span class="dd-tier-pill tier-${esc(row.tier)}">${meta.icon} ${esc(row.label)}</span>
+                             <span class="dd-catch-depth">${Number(row.depth).toLocaleString()} km · +${row.points} pts (${row.totalCount} total)</span>
+                           </div>
+                           <div class="dd-catch-chips">
+                             ${(row.samples || [])
+                               .map(
+                                 (s) =>
+                                   `<span class="dd-catch-chip ${s.guessed ? "guessed" : ""}">${esc(s.name)}</span>`
+                               )
+                               .join("")}
+                           </div>
+                         </div>
+                       `;
+                     })
+                     .join("")}
+                 </div>
+               </details>`
+            : ""
+        }
+
+        <div class="host-controls">
+          ${
+            room.isHost
+              ? (() => {
+                  const pendingCnt = (room.deepDiveResults || []).filter((r) => r.validating).length;
+                  return `<button id="btn-lock-scores" class="btn btn-gold btn-lg">${
+                    pendingCnt > 0
+                      ? `🛰️ Verifying ${pendingCnt}… (Award Now →)`
+                      : "Award Orbit Points →"
+                  }</button>`;
+                })()
+              : `<span class="pill pill-round">Waiting for host to award points…</span>`
+          }
+        </div>
+      </section>
+    `;
+  }
+
   function renderReveal(room) {
+    if (room.template === "deep-dive") {
+      return renderDeepDiveReveal(room);
+    }
     const playerMap = Object.fromEntries(room.players.map((p) => [p.id, p]));
     const template = room.template || "blank-slate";
     const canEditGroups = room.isHost && template === "blank-slate";
@@ -3011,7 +3254,9 @@
         <div class="victory-card">
           <div class="crown">👑</div>
           <h1 class="winner-title">${esc(names)} ${room.winners.length > 1 ? "Win!" : "Wins!"}</h1>
-          <p style="color:var(--text-muted); margin:0;">Reached ${room.winners[0]?.score || room.settings.targetScore} points in ${room.round} rounds!</p>
+          <p style="color:var(--text-muted); margin:0;">Reached ${room.winners[0]?.score || room.settings.targetScore} points${
+            room.template === "deep-dive" ? ` (${((room.winners[0]?.score || room.settings.targetScore) * 10).toLocaleString()} km altitude)` : ""
+          } in ${room.round} rounds!</p>
         </div>
         ${renderLeaderboard(room)}
         <div class="host-controls">
@@ -3621,6 +3866,35 @@
       }
       stopBubbleGame();
       mpBubbleWord = "";
+      if (state.room.template === "deep-dive" && phase === "reveal") {
+        const ddKey = `${state.room.code}:${state.room.round}`;
+        const existingDdCanvas = document.getElementById("deep-dive-canvas");
+        if (existingDdCanvas && activeDeepDiveOcean && activeDeepDiveKey === ddKey && activeDeepDiveOcean.canvas === existingDdCanvas) {
+          // Smoothly update krill positions & cards in-place (e.g., when Host overrides a tier) without resetting the canvas!
+          activeDeepDiveOcean.setResults(state.room.deepDiveResults || [], { fromSurface: false });
+          const listEl = document.getElementById("dd-results-list");
+          if (listEl) {
+            listEl.innerHTML = renderDeepDiveResultCards(state.room);
+            bindDeepDiveOverrideEvents();
+          }
+          const lockBtn = document.getElementById("btn-lock-scores");
+          if (lockBtn) {
+            const pendingCnt = (state.room.deepDiveResults || []).filter((r) => r.validating).length;
+            lockBtn.textContent = pendingCnt > 0 ? `🛰️ Verifying ${pendingCnt}… (Award Now →)` : "Award Orbit Points →";
+          }
+          return;
+        }
+        stopDeepDiveOcean();
+        root.innerHTML = renderDeepDiveReveal(state.room);
+        const canvas = document.getElementById("deep-dive-canvas");
+        if (canvas && window.DeepDiveOcean) {
+          activeDeepDiveOcean = new window.DeepDiveOcean(canvas, state.room.deepDiveResults || []);
+          activeDeepDiveKey = ddKey;
+        }
+        bindRoomEvents("reveal");
+        return;
+      }
+      stopDeepDiveOcean();
       if (state.room.template === "codenames") {
         const clueInput = document.getElementById("cn-clue-word");
         const wasClueTyping = document.activeElement && clueInput && document.activeElement === clueInput;
@@ -3662,6 +3936,7 @@
 
     if (state.view === "custom" && state.customFrameGame) {
       stopBubbleGame();
+      stopDeepDiveOcean();
       const fg = state.customFrameGame;
       const isDraft = fg.mode === "draft" && state.user;
       if (isDraft && state.stagingErrorGameId !== fg.id) {
@@ -3726,14 +4001,17 @@
     }
 
     if (state.view === "bubble") {
+      stopDeepDiveOcean();
       root.innerHTML = renderBubbleView();
       mountBubbleGame();
     } else if (state.view === "studio" && state.user) {
       stopBubbleGame();
+      stopDeepDiveOcean();
       root.innerHTML = renderStudio();
       bindStudioEvents();
     } else {
       stopBubbleGame();
+      stopDeepDiveOcean();
       root.innerHTML = renderArcadeHub();
       bindArcadeEvents();
     }
@@ -4793,6 +5071,26 @@
     });
   }
 
+  function bindDeepDiveOverrideEvents() {
+    document.querySelectorAll("[data-dd-override]").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        sendAction({
+          type: "dd_override_tier",
+          playerId: sel.dataset.ddOverride,
+          tier: sel.value,
+        });
+      });
+    });
+    document.querySelectorAll("[data-dd-revalidate]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sendAction({
+          type: "dd_revalidate",
+          playerId: btn.dataset.ddRevalidate,
+        });
+      });
+    });
+  }
+
   function bindRoomEvents(phase) {
     if (phase !== "writing" && phase !== "reveal") {
       stopHostAudio();
@@ -4844,6 +5142,11 @@
       });
       document.querySelectorAll("[data-timer-sec]").forEach((btn) => {
         btn.addEventListener("click", () => sendAction({ type: "update_settings", timerSeconds: Number(btn.dataset.timerSec) }));
+      });
+      document.querySelectorAll("[data-live-val]").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          sendAction({ type: "update_settings", liveValidation: btn.dataset.liveVal === "true" })
+        );
       });
       document.getElementById("btn-add-bots")?.addEventListener("click", async () => {
         await sendAction({ type: "add_bots", count: 2 });
@@ -4913,6 +5216,12 @@
             }
           });
         });
+      }
+      if (state.room.template === "deep-dive") {
+        document.getElementById("btn-dd-replay")?.addEventListener("click", () => {
+          if (activeDeepDiveOcean) activeDeepDiveOcean.replay();
+        });
+        bindDeepDiveOverrideEvents();
       }
       document.getElementById("btn-lock-scores")?.addEventListener("click", () => sendAction({ type: "lock_scores" }));
     }

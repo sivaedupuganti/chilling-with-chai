@@ -42,6 +42,7 @@ from server.game_logic import (
     add_or_reconnect_player,
     all_active_players_locked,
     all_voters_done,
+    apply_deep_dive_live_verdict,
     auto_play_bots_for_phase,
     bubble_burst,
     bubble_pop,
@@ -52,6 +53,8 @@ from server.game_logic import (
     codenames_randomize_teams,
     codenames_request_hint,
     create_room,
+    deep_dive_needs_live_validation,
+    deep_dive_override_tier,
     enter_reveal,
     finalize_round_scores,
     generate_room_code,
@@ -70,6 +73,7 @@ from server.game_logic import (
     trivia_set_team,
     unlock_answer,
 )
+from server.live_validator import validate_new_answer_realtime
 from server.prompts import create_shuffled_deck
 from server.security import check_kids_friendly, rate_limiter, sanitize_creator_input
 from server.store import TEMPLATES, THEMES, store
@@ -142,6 +146,60 @@ def ensure_room_host(room: Dict) -> None:
         room["hostId"] = next(iter(connected_ids))
 
 
+def trigger_deep_dive_live_validation(room: Dict, player_id: str, force: bool = False) -> bool:
+    """Spawn a non-blocking background thread to validate an unlisted Deep Orbit answer in real time."""
+    if not force and not room.get("settings", {}).get("liveValidation", True):
+        return False
+    if force and room.get("template") == "deep-dive":
+        # Clear any cached verdict for this player's current answer so Host can force re-check
+        player = next((p for p in room["players"] if p["id"] == player_id), None)
+        if player and player.get("answer"):
+            from server.krillion_bank import normalize_dd_text
+            norm_a = normalize_dd_text(player["answer"])
+            room.setdefault("deepDiveLiveCache", {}).pop((player_id, norm_a), None)
+            # Mark entry validating in Reveal if currently revealed
+            if room.get("phase") == Phases.REVEAL:
+                entry = next((r for r in room.get("deepDiveResults", []) if r["playerId"] == player_id), None)
+                if entry:
+                    entry["validating"] = True
+                    entry["overridden"] = False
+                    entry["validationReason"] = "Verifying accuracy in real time…"
+    job = deep_dive_needs_live_validation(room, player_id, force=force)
+    if not job:
+        return False
+    code = room["code"]
+    round_num = job["round"]
+    prompt_copy = dict(job["prompt"])
+    prompt_id = str(prompt_copy.get("id") or "")
+    raw_ans = job["rawAnswer"]
+
+    def _worker() -> None:
+        verdict = validate_new_answer_realtime(prompt_copy, raw_ans)
+        should_broadcast = False
+        target_room = None
+        with state_lock:
+            target_room = rooms.get(code)
+            if target_room:
+                should_broadcast = apply_deep_dive_live_verdict(
+                    target_room, round_num, prompt_id, player_id, raw_ans, verdict
+                )
+        if should_broadcast and target_room:
+            broadcast_room(target_room, event="dd_validated")
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return True
+
+
+def trigger_pending_deep_dive_validations(room: Dict) -> None:
+    """Ensure every player with a pending unlisted answer in Reveal has a live validator running."""
+    if room.get("template") != "deep-dive":
+        return
+    for r in room.get("deepDiveResults") or []:
+        if r.get("validating"):
+            trigger_deep_dive_live_validation(room, r["playerId"])
+
+
 def background_ticker() -> None:
     last_cleanup = time.time()
     while True:
@@ -153,6 +211,7 @@ def background_ticker() -> None:
                 if room.get("roundEndsAt") and now_ms >= room["roundEndsAt"]:
                     if room["phase"] == Phases.WRITING:
                         enter_reveal(room)
+                        trigger_pending_deep_dive_validations(room)
                         to_broadcast.append((room, "reveal" if room["phase"] == Phases.REVEAL else "voting_started"))
                     elif room["phase"] == Phases.VOTING:
                         finalize_round_scores(room)
@@ -260,11 +319,13 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if client_id != room["hostId"] and room["phase"] != Phases.LOBBY:
                 return 403, {"type": "error", "message": "Only the host can change settings."}
             target = data.get("targetScore")
-            if isinstance(target, int) and 3 <= target <= 100:
+            if isinstance(target, int) and 3 <= target <= 1000:
                 room["settings"]["targetScore"] = target
             timer = data.get("timerSeconds")
             if isinstance(timer, int) and timer in (0, 15, 20, 25, 30, 45, 60, 90):
                 room["settings"]["timerSeconds"] = timer
+            if isinstance(data.get("liveValidation"), bool):
+                room["settings"]["liveValidation"] = data["liveValidation"]
             custom = data.get("customPrompts")
             if isinstance(custom, list):
                 room["settings"]["customPrompts"] = [
@@ -325,12 +386,16 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if submit_answer(room, client_id, data.get("answer", "")):
                 if all_active_players_locked(room):
                     enter_reveal(room)
+                    trigger_pending_deep_dive_validations(room)
                     auto_play_bots_for_phase(room)
                     broadcast_room(
                         room,
                         event="voting_started" if room["phase"] == Phases.VOTING else "reveal",
                     )
                 else:
+                    # Speculatively validate any unlisted Deep Orbit answer while other players are still thinking!
+                    if room.get("template") == "deep-dive":
+                        trigger_deep_dive_live_validation(room, client_id)
                     broadcast_room(room, event="answer_locked")
             return 200, {"ok": True}
 
@@ -437,6 +502,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
         if action_type == "reveal_now":
             if room["phase"] == Phases.WRITING:
                 enter_reveal(room)
+                trigger_pending_deep_dive_validations(room)
                 broadcast_room(
                     room,
                     event="voting_started" if room["phase"] == Phases.VOTING else "reveal",
@@ -459,10 +525,29 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 broadcast_room(room, event="groups_updated")
             return 200, {"ok": True}
 
+        if action_type == "dd_override_tier":
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can adjust answer tiers."}
+            if deep_dive_override_tier(room, str(data.get("playerId") or ""), str(data.get("tier") or "")):
+                broadcast_room(room, event="groups_updated")
+            return 200, {"ok": True}
+
+        if action_type == "dd_revalidate":
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can trigger live verification."}
+            pid = str(data.get("playerId") or "")
+            if trigger_deep_dive_live_validation(room, pid, force=True):
+                broadcast_room(room, event="groups_updated")
+            return 200, {"ok": True}
+
         if action_type == "lock_scores":
             if finalize_round_scores(room):
-                has_pair = room.get("template") == "blank-slate" and any(
-                    len(g["playerIds"]) == 2 for g in room["groups"]
+                has_pair = (
+                    room.get("template") == "blank-slate"
+                    and any(len(g["playerIds"]) == 2 for g in room["groups"])
+                ) or (
+                    room.get("template") == "deep-dive"
+                    and any(r.get("tier") == "krillion" for r in room.get("deepDiveResults", []))
                 )
                 ev = (
                     "game_finished"

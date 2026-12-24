@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from server.krillion_bank import DEEP_DIVE_QUESTIONS
 from server.prompts import RAW_PROMPTS
 from server.telugu_words import TELUGU_CODENAMES_WORDS
 from server.trivia_bank import TRIVIA_QUESTIONS
@@ -28,7 +29,7 @@ THEMES: Dict[str, Dict[str, str]] = {
     "ocean": {"name": "Sky Teal", "accent": "#0284c7", "secondary": "#4f46e5", "cardBg": "#f0f9ff"},
 }
 
-TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "custom-code")
+TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "deep-dive", "custom-code")
 
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
 
@@ -285,7 +286,28 @@ def _default_games() -> List[Dict]:
         },
     }
 
+    deep_dive_live = {
+        "id": "deep-dive",
+        "slug": "deep-dive",
+        "title": "Deep Orbit",
+        "tagline": "Think obscure, fly higher! Valid niche answers launch your rocket into deep space for max points (with auto spell-check).",
+        "icon": "🚀",
+        "template": "deep-dive",
+        "theme": "midnight",
+        "minPlayers": 2,
+        "maxPlayers": 16,
+        "settings": {
+            "targetScore": 350,
+            "timerSeconds": 30,
+            "liveValidation": True,
+        },
+        "content": {
+            "questions": copy.deepcopy(DEEP_DIVE_QUESTIONS),
+        },
+    }
+
     return [
+        wrap(deep_dive_live, featured=True),
         wrap(telugu_codenames_live, featured=True),
         wrap(flag_quest_live, featured=True),
         wrap(bubble_hop_live, featured=True),
@@ -341,6 +363,16 @@ class ArcadeStore:
                                 g["live"].setdefault("content", {})["questions"] = copy.deepcopy(TRIVIA_QUESTIONS)
                                 g["draft"].setdefault("content", {})["questions"] = copy.deepcopy(TRIVIA_QUESTIONS)
                                 added = True
+                            if g["id"] == "deep-dive":
+                                if (
+                                    len(g.get("live", {}).get("content", {}).get("questions", [])) < len(DEEP_DIVE_QUESTIONS)
+                                    or g.get("live", {}).get("title") != "Deep Orbit"
+                                ):
+                                    fresh_dd = next((d for d in _default_games() if d["id"] == "deep-dive"), None)
+                                    if fresh_dd:
+                                        g["live"] = copy.deepcopy(fresh_dd["live"])
+                                        g["draft"] = copy.deepcopy(fresh_dd["draft"])
+                                        added = True
                         # Remove deprecated duplicate built-in games
                         before_len = len(self.data["games"])
                         self.data["games"] = [g for g in self.data["games"] if g["id"] != "word-blitz"]
