@@ -76,7 +76,7 @@ rate_limiter = RateLimiter()
 class AbuseGuard:
     """Tracks repeat rate-limit/probe strikes per IP and applies temporary cooldown bans."""
 
-    def __init__(self, max_strikes: int = 6, strike_window_sec: int = 60, ban_seconds: int = 300):
+    def __init__(self, max_strikes: int = 12, strike_window_sec: int = 60, ban_seconds: int = 180):
         self._lock = threading.Lock()
         self._strikes: Dict[str, deque] = {}
         self._banned_until: Dict[str, float] = {}

@@ -93,10 +93,10 @@ PUBLIC_DIR = ROOT_DIR / "public"
 PORT = int(os.environ.get("PORT", "3000"))
 
 # Defensive limits against bots, automation, and resource-exhaustion attacks
-MAX_ROOMS = int(os.environ.get("MAX_ROOMS", "500"))
-MAX_SSE_GLOBAL = int(os.environ.get("MAX_SSE_GLOBAL", "600"))
-MAX_SSE_PER_ROOM = int(os.environ.get("MAX_SSE_PER_ROOM", "40"))
-MAX_SSE_PER_IP = int(os.environ.get("MAX_SSE_PER_IP", "16"))
+MAX_ROOMS = int(os.environ.get("MAX_ROOMS", "1000"))
+MAX_SSE_GLOBAL = int(os.environ.get("MAX_SSE_GLOBAL", "1200"))
+MAX_SSE_PER_ROOM = int(os.environ.get("MAX_SSE_PER_ROOM", "60"))
+MAX_SSE_PER_IP = int(os.environ.get("MAX_SSE_PER_IP", "100"))
 ALLOWED_ORIGINS = tuple(
     o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()
 )
@@ -696,7 +696,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _check_rate_limit(self, bucket: str, key: str, max_req: int, window_sec: int = 60, strike: bool = True) -> bool:
+    def _check_rate_limit(self, bucket: str, key: str, max_req: int, window_sec: int = 60, strike: bool = False) -> bool:
         allowed, retry = rate_limiter.allow(f"{bucket}:{key}", max_req, window_sec)
         if not allowed:
             if strike:
@@ -748,7 +748,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return
 
         if pathname == "/api/server-info":
-            if not self._check_rate_limit("server_info", self._client_ip(), 60, 60):
+            if not self._check_rate_limit("server_info", self._client_ip(), 240, 60, strike=False):
                 return
             self._send_json(
                 200,
@@ -764,7 +764,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return
 
         if pathname == "/api/room/preview":
-            if not self._check_rate_limit("room_preview", self._client_ip(), 30, 60):
+            if not self._check_rate_limit("room_preview", self._client_ip(), 180, 60, strike=False):
                 return
             qs = parse_qs(parsed.query)
             raw_code = (qs.get("code", [""])[0] or "").strip().upper()
@@ -805,7 +805,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return
 
         if pathname == "/api/arcade/games":
-            if not self._check_rate_limit("arcade_read", self._client_ip(), 60, 60):
+            if not self._check_rate_limit("arcade_read", self._client_ip(), 300, 60, strike=False):
                 return
             self._send_json(
                 200,
@@ -818,7 +818,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return
 
         if pathname == "/api/arcade/game":
-            if not self._check_rate_limit("arcade_read", self._client_ip(), 60, 60):
+            if not self._check_rate_limit("arcade_read", self._client_ip(), 300, 60, strike=False):
                 return
             qs = parse_qs(parsed.query)
             gid = (qs.get("id", [""])[0] or "").strip()
@@ -833,7 +833,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return
 
         if pathname == "/api/arcade/custom-html":
-            if not self._check_rate_limit("custom_html", self._client_ip(), 40, 60):
+            if not self._check_rate_limit("custom_html", self._client_ip(), 180, 60, strike=False):
                 return
             qs = parse_qs(parsed.query)
             gid = (qs.get("id", [""])[0] or "").strip()
@@ -932,7 +932,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
 
         if pathname == "/api/events":
             client_ip = self._client_ip()
-            if not self._check_rate_limit("sse_connect", client_ip, 20, 60):
+            if not self._check_rate_limit("sse_connect", client_ip, 120, 60, strike=False):
                 return
             qs = parse_qs(parsed.query)
             code = (qs.get("room", [""])[0] or "").upper().strip()
@@ -1025,7 +1025,6 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self.headers.get("Host") or "",
             ALLOWED_ORIGINS,
         ):
-            abuse_guard.record_strike(self._client_ip(), weight=2)
             self._send_json(403, {"error": "Cross-origin request blocked."})
             return
 
@@ -1036,7 +1035,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
 
         # --- Track solo / standalone game play for daily popularity ranking ---
         if pathname == "/api/arcade/track-play":
-            if not self._check_rate_limit("track_play", self._client_ip(), 30, 60):
+            if not self._check_rate_limit("track_play", self._client_ip(), 120, 60, strike=False):
                 return
             gid = str(body.get("gameId") or "").strip()
             g = store.get_game(gid) if gid else None
@@ -1050,14 +1049,14 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         # --- Room actions ---
         if pathname == "/api/action":
             client_ip = self._client_ip()
-            if not self._check_rate_limit("action", client_ip, 120, 60):
+            if not self._check_rate_limit("action", client_ip, 600, 60, strike=False):
                 return
             action_type = str(body.get("type") or "").strip()
-            if action_type == "create_room" and not self._check_rate_limit("create_room", client_ip, 10, 60):
+            if action_type == "create_room" and not self._check_rate_limit("create_room", client_ip, 40, 60, strike=False):
                 return
-            if action_type == "join_room" and not self._check_rate_limit("join_room", client_ip, 30, 60):
+            if action_type == "join_room" and not self._check_rate_limit("join_room", client_ip, 120, 60, strike=False):
                 return
-            if action_type == "dd_revalidate" and not self._check_rate_limit("dd_revalidate", client_ip, 10, 60):
+            if action_type == "dd_revalidate" and not self._check_rate_limit("dd_revalidate", client_ip, 30, 60, strike=False):
                 return
             status, resp = handle_action(body, user=self._current_user())
             self._send_json(status, resp)
@@ -1065,7 +1064,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
 
         # --- Auth ---
         if pathname == "/api/auth/google":
-            if not self._check_rate_limit("auth", self._client_ip(), 15, 60):
+            if not self._check_rate_limit("auth_google", self._client_ip(), 60, 60):
                 return
             status, resp = sign_in_with_google(
                 store, str(body.get("idToken") or ""), str(body.get("inviteCode") or "")
@@ -1074,7 +1073,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return
 
         if pathname == "/api/auth/claim-invite":
-            if not self._check_rate_limit("auth", self._client_ip(), 10, 60):
+            if not self._check_rate_limit("auth_invite", self._client_ip(), 30, 60):
                 return
             status, resp = claim_invite_with_code(
                 store,

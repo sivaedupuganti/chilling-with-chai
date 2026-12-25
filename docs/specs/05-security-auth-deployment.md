@@ -23,11 +23,16 @@
 
 ## 2. Security Controls (`server/security.py`)
 
-### 2.1 Sliding-Window Rate Limiting
-Thread-safe in-memory per-key sliding-window rate limiter (`RateLimiter`) returning `429 Too Many Requests` + `Retry-After` header:
-- `/api/action`: `120 / 60s` per client IP
-- `/api/auth/google`: `15 / 60s` per client IP
-- `/api/auth/claim-invite`: `10 / 60s` per client IP
+### 2.1 Sliding-Window Rate Limiting (Shared Wi-Fi Friendly)
+Thread-safe in-memory per-key sliding-window rate limiter (`RateLimiter`) returning `429 Too Many Requests` + `Retry-After` header. Because party games are typically played with 10–30+ devices behind a single NAT/Wi-Fi IP, per-IP gameplay limits are sized generously and **rate-limit hits never trigger `AbuseGuard` IP bans** (`strike=False` by default). `AbuseGuard` temp-bans are reserved strictly for automated exploit scanner User-Agents and secret/CMS probe paths (e.g., `/.env`, `/.git`, `/wp-login.php`):
+- `/api/action`: `600 / 60s` per client IP (`create_room`: `40`, `join_room`: `120`, `dd_revalidate`: `30`)
+- `/api/events` (SSE): `120 / 60s` per client IP (`MAX_SSE_PER_IP=100`, `MAX_SSE_PER_ROOM=60`, `MAX_SSE_GLOBAL=1200`)
+- `/api/arcade/games`, `/api/arcade/game`: `300 / 60s` per client IP
+- `/api/server-info`: `240 / 60s` per client IP
+- `/api/room/preview`, `/api/arcade/custom-html`: `180 / 60s` per client IP
+- `/api/arcade/track-play`: `120 / 60s` per client IP
+- `/api/auth/google`: `60 / 60s` per client IP
+- `/api/auth/claim-invite`: `30 / 60s` per client IP
 - `/api/feature-request`: `10 / 60s` per user email or guest IP
 - `/api/studio/chat`, `/api/studio/edit`: `20 / 60s` per user
 - `/api/studio/propose-edit`, `/api/studio/generate-questions`: `25 / 60s` per user
