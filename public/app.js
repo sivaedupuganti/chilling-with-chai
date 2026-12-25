@@ -10,6 +10,7 @@
     agentStatus: { aiEnabled: false, model: "gemini-4-hydrogen" },
     customFrameGame: null, // { id, title, mode }
     arcadeGames: [],
+    rankingDate: "",
     themes: {},
     studioGames: [],
     selectedStudioGameId: null,
@@ -255,6 +256,7 @@
     if (ok) {
       state.arcadeGames = data.games || [];
       state.themes = data.themes || {};
+      state.rankingDate = data.rankingDate || "";
     }
   }
 
@@ -1064,9 +1066,15 @@
           </form>
         </div>
 
+        <div class="arcade-ranking-bar">
+          <div class="arcade-ranking-title">🔥 Popular Party Games</div>
+          <span class="arcade-ranking-meta">Ranked by popularity • Updates daily</span>
+        </div>
+
         <div id="arcade-games-grid" class="games-grid">
           ${state.arcadeGames
-            .map((g) => {
+            .map((g, idx) => {
+              const rank = Number(g.rank || idx + 1);
               const accent = g.themeColors?.accent || "#4F46E5";
               const canEdit =
                 state.user &&
@@ -1075,7 +1083,10 @@
               return `
                 <article class="game-card" style="--card-accent:${esc(accent)}">
                   <div class="game-card-top">
-                    <span class="game-icon">${esc(g.icon)}</span>
+                    <div class="game-card-top-left">
+                      <span class="game-rank-pill ${rank <= 3 ? `is-top-${rank}` : ""}" title="Daily popularity rank #${rank}">#${rank}</span>
+                      <span class="game-icon">${esc(g.icon)}</span>
+                    </div>
                     <span class="template-badge">${esc(templateLabel(g.template))}</span>
                   </div>
                   <h3>${esc(g.title)}</h3>
@@ -4436,11 +4447,19 @@
         const gameId = btn.dataset.playGame;
         const tmpl = btn.dataset.gameTemplate;
         if (tmpl === "bubble-pop") {
+          apiFetch("/api/arcade/track-play", {
+            method: "POST",
+            body: JSON.stringify({ gameId }),
+          }).catch(() => {});
           state.view = "bubble";
           render();
           return;
         }
         if (tmpl === "custom-code") {
+          apiFetch("/api/arcade/track-play", {
+            method: "POST",
+            body: JSON.stringify({ gameId }),
+          }).catch(() => {});
           const g = state.arcadeGames.find((x) => x.id === gameId);
           state.customFrameGame = { id: gameId, title: g ? g.title : "Custom Game", mode: "live" };
           state.view = "custom";

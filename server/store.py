@@ -10,8 +10,9 @@ import os
 import secrets
 import threading
 import time
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from server.english_words import ENGLISH_CODENAMES_WORDS
 from server.prompts import RAW_PROMPTS
@@ -33,6 +34,45 @@ THEMES: Dict[str, Dict[str, str]] = {
 TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "custom-code")
 
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
+
+# Curated starting order for daily popularity ranking.
+# Matches by game id, slug, or normalized title (so creator games like Lightning Trivia match reliably).
+INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
+    ("english-codenames", "english codenames"),
+    ("telugu-codenames", "telugu codenames", "తెలుగు codenames"),
+    ("great-minds", "great minds", "greatminds"),
+    ("starshot", "shooting stars", "shooting-stars"),
+    ("melody-movie-maestro", "melody-maestro", "melody maestro", "melody movie maestro"),
+    ("flag-quest", "flag quest", "flagquest"),
+    ("bubble-hop", "bubble hop", "bubble pop", "bubble-pop"),
+    ("cosmic-creature-quiz", "lightning-trivia", "lightning trivia"),
+    ("trivia-pulse", "trivia pulse"),
+    ("quick-bluff", "quick bluff"),
+]
+
+RANKING_WINDOW_DAYS = 14
+STATS_RETENTION_DAYS = 30
+DAILY_DECAY_FACTOR = 0.85
+
+
+def _utc_today(today: Optional[date] = None) -> date:
+    if isinstance(today, date):
+        return today
+    return datetime.now(timezone.utc).date()
+
+
+def _seed_rank_index(game: Dict) -> Optional[int]:
+    live = game.get("live") or game.get("draft") or {}
+    candidates = {
+        str(game.get("id") or "").strip().lower(),
+        str(game.get("slug") or "").strip().lower(),
+        str(live.get("title") or "").strip().lower(),
+    }
+    candidates.discard("")
+    for idx, aliases in enumerate(INITIAL_GAME_RANK_ORDER):
+        if any(a in candidates for a in aliases):
+            return idx
+    return None
 
 
 def _now_ms() -> int:
@@ -360,6 +400,7 @@ class ArcadeStore:
             ],
             "invites": [],  # { code, email, role, createdBy, createdAt, usedBy, usedAt }
             "games": _default_games(),
+            "dailyRanking": None,
         }
 
     def _load(self) -> None:
@@ -395,6 +436,13 @@ class ArcadeStore:
                                         g["live"] = copy.deepcopy(fresh_ss["live"])
                                         g["draft"] = copy.deepcopy(fresh_ss["draft"])
                                         added = True
+                            if g["id"] == "melody-movie-maestro":
+                                if str(g.get("live", {}).get("title") or "").strip().lower() == "melody movie maestro":
+                                    g["live"]["title"] = "Melody Maestro"
+                                    added = True
+                                if str(g.get("draft", {}).get("title") or "").strip().lower() == "melody movie maestro":
+                                    g["draft"]["title"] = "Melody Maestro"
+                                    added = True
                         # Remove deprecated / rebranded built-in games so production never shows duplicates
                         before_len = len(self.data["games"])
                         self.data["games"] = [
@@ -402,12 +450,15 @@ class ArcadeStore:
                         ]
                         if len(self.data["games"]) != before_len:
                             added = True
+                        if self._refresh_daily_ranking_locked():
+                            added = True
                         if added:
                             self._save_locked()
                         return
                 except (OSError, ValueError):
                     pass
             self.data = self._default_data()
+            self._refresh_daily_ranking_locked()
             self._save_locked()
 
     def _save_locked(self) -> None:
@@ -509,9 +560,115 @@ class ArcadeStore:
             self._save_locked()
             return copy.deepcopy(inv)
 
-    # --- Games ---
-    def list_public_games(self) -> List[Dict]:
+    # --- Daily Popularity Ranking ---
+    def _compute_popularity_score_locked(self, game: Dict, today_date: date) -> float:
+        stats = game.get("dailyStats")
+        recent_pop = 0.0
+        if isinstance(stats, dict):
+            for day_str, counts in stats.items():
+                if not isinstance(counts, dict):
+                    continue
+                try:
+                    d = date.fromisoformat(str(day_str))
+                except ValueError:
+                    continue
+                age = (today_date - d).days
+                if 0 <= age < RANKING_WINDOW_DAYS:
+                    weight = DAILY_DECAY_FACTOR ** age
+                    rooms = float(counts.get("rooms", 0) or 0)
+                    players = float(counts.get("players", 0) or 0)
+                    rounds = float(counts.get("rounds", 0) or 0)
+                    recent_pop += weight * (rooms * 3.0 + players * 1.0 + rounds * 1.5)
+        seed_idx = _seed_rank_index(game)
+        seed_prior = (len(INITIAL_GAME_RANK_ORDER) - seed_idx) * 0.6 if seed_idx is not None else 0.0
+        return round(recent_pop + seed_prior, 2)
+
+    def _refresh_daily_ranking_locked(self, today: Optional[date] = None, force: bool = False) -> bool:
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        ranking = self.data.get("dailyRanking")
+        published = [g for g in self.data.get("games", []) if g.get("published")]
+
+        # First-time initialization: seed exact curated starting order for Day 0
+        if not isinstance(ranking, dict) or not ranking.get("date") or not isinstance(ranking.get("order"), list):
+            ordered = sorted(
+                published,
+                key=lambda g: (
+                    _seed_rank_index(g) if _seed_rank_index(g) is not None else 999,
+                    -int(g.get("plays", 0) or 0),
+                    str((g.get("live") or {}).get("title") or "").lower(),
+                ),
+            )
+            scores = {
+                g["id"]: round(
+                    (len(INITIAL_GAME_RANK_ORDER) - _seed_rank_index(g)) * 0.6
+                    if _seed_rank_index(g) is not None
+                    else 0.0,
+                    2,
+                )
+                for g in ordered
+            }
+            self.data["dailyRanking"] = {
+                "date": today_str,
+                "initializedAt": today_str,
+                "order": [g["id"] for g in ordered],
+                "scores": scores,
+            }
+            return True
+
+        # Same day: keep daily snapshot stable all day
+        if ranking.get("date") == today_str and not force:
+            return False
+
+        # New day: recompute rankings from trailing 14-day popularity + gentle seed prior
+        prev_order = ranking.get("order") or []
+        prev_pos = {gid: i for i, gid in enumerate(prev_order)}
+        scores: Dict[str, float] = {}
+        for g in published:
+            scores[g["id"]] = self._compute_popularity_score_locked(g, today_date)
+
+        ordered = sorted(
+            published,
+            key=lambda g: (
+                -scores.get(g["id"], 0.0),
+                _seed_rank_index(g) if _seed_rank_index(g) is not None else 999,
+                prev_pos.get(g["id"], 999),
+                str((g.get("live") or {}).get("title") or "").lower(),
+            ),
+        )
+        self.data["dailyRanking"] = {
+            "date": today_str,
+            "initializedAt": ranking.get("initializedAt") or today_str,
+            "order": [g["id"] for g in ordered],
+            "scores": scores,
+        }
+        return True
+
+    def refresh_daily_ranking_if_needed(self, today: Optional[date] = None, force: bool = False) -> bool:
         with self.lock:
+            changed = self._refresh_daily_ranking_locked(today=today, force=force)
+            if changed:
+                self._save_locked()
+            return changed
+
+    def get_ranking_date(self) -> str:
+        with self.lock:
+            ranking = self.data.get("dailyRanking")
+            if isinstance(ranking, dict) and ranking.get("date"):
+                return str(ranking["date"])
+            return _utc_today().isoformat()
+
+    # --- Games ---
+    def list_public_games(self, today: Optional[date] = None) -> List[Dict]:
+        with self.lock:
+            if self._refresh_daily_ranking_locked(today=today):
+                self._save_locked()
+            ranking = self.data.get("dailyRanking") or {}
+            rank_order = ranking.get("order") or []
+            rank_pos = {gid: idx for idx, gid in enumerate(rank_order)}
+            rank_scores = ranking.get("scores") or {}
+            rank_date = str(ranking.get("date") or _utc_today(today).isoformat())
+
             out = []
             for g in self.data["games"]:
                 if not g.get("published"):
@@ -535,6 +692,8 @@ class ArcadeStore:
                         "featured": g.get("featured", False),
                         "ownerEmail": g.get("ownerEmail", ""),
                         "editors": g.get("editors", []),
+                        "popularityScore": float(rank_scores.get(g["id"], 0.0)),
+                        "rankUpdatedDate": rank_date,
                         "itemCount": len(
                             live.get("content", {}).get("questions")
                             or live.get("content", {}).get("prompts")
@@ -543,7 +702,15 @@ class ArcadeStore:
                         ),
                     }
                 )
-            out.sort(key=lambda x: (not x["featured"], -x["plays"], x["title"].lower()))
+            out.sort(
+                key=lambda x: (
+                    rank_pos.get(x["id"], 10000),
+                    -x["plays"],
+                    x["title"].lower(),
+                )
+            )
+            for idx, item in enumerate(out, 1):
+                item["rank"] = idx
             return out
 
     def list_studio_games(self, user: Dict) -> List[Dict]:
@@ -648,12 +815,41 @@ class ArcadeStore:
             return False
         return user.get("role") in ("editor", "admin")
 
-    def increment_plays(self, game_id: str) -> None:
+    def record_game_activity(
+        self,
+        game_id: str,
+        rooms: int = 0,
+        players: int = 0,
+        rounds: int = 0,
+        today: Optional[date] = None,
+    ) -> None:
+        if rooms <= 0 and players <= 0 and rounds <= 0:
+            return
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        cutoff_str = (today_date - timedelta(days=STATS_RETENTION_DAYS)).isoformat()
         with self.lock:
             g = next((item for item in self.data["games"] if item["id"] == game_id), None)
-            if g:
-                g["plays"] = g.get("plays", 0) + 1
-                self._save_locked()
+            if not g:
+                return
+            if rooms > 0:
+                g["plays"] = int(g.get("plays", 0) or 0) + int(rooms)
+            stats = g.setdefault("dailyStats", {})
+            bucket = stats.setdefault(today_str, {"rooms": 0, "players": 0, "rounds": 0})
+            if rooms > 0:
+                bucket["rooms"] = int(bucket.get("rooms", 0) or 0) + int(rooms)
+            if players > 0:
+                bucket["players"] = int(bucket.get("players", 0) or 0) + int(players)
+            if rounds > 0:
+                bucket["rounds"] = int(bucket.get("rounds", 0) or 0) + int(rounds)
+            # Prune stats older than retention window
+            for old_day in list(stats.keys()):
+                if str(old_day) < cutoff_str:
+                    stats.pop(old_day, None)
+            self._save_locked()
+
+    def increment_plays(self, game_id: str, today: Optional[date] = None) -> None:
+        self.record_game_activity(game_id, rooms=1, today=today)
 
     def create_game(self, owner_email: str, config: Dict, publish_now: bool = False) -> Dict:
         now = _now_ms()

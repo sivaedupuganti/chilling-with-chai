@@ -810,6 +810,95 @@ class TestArcadePlatform(unittest.TestCase):
             with server_app.state_lock:
                 server_app.rooms.pop("TEST", None)
 
+    def test_daily_popularity_ranking_seed_and_rollover(self):
+        from datetime import date, timedelta
+
+        from server.store import ADMIN_EMAIL
+
+        # Add the two creator games that exist in production (with non-matching slug for Lightning Trivia!)
+        self.store.create_game(
+            ADMIN_EMAIL,
+            {
+                "id": "melody-movie-maestro",
+                "title": "Melody Movie Maestro",
+                "tagline": "Guess the movie from a song clip",
+                "template": "trivia",
+                "content": {"questions": [{"text": "Q1?", "options": ["A", "B", "C", "D"], "answerIndex": 0}]},
+            },
+            publish_now=True,
+        )
+        # Simulate production id="cosmic-creature-quiz" with title="Lightning Trivia"
+        lt_created = self.store.create_game(
+            ADMIN_EMAIL,
+            {
+                "id": "cosmic-creature-quiz",
+                "title": "Cosmic Creature Quiz",
+                "tagline": "Team lightning trivia",
+                "template": "trivia",
+                "content": {"questions": [{"text": "Q1?", "options": ["A", "B", "C", "D"], "answerIndex": 0}]},
+            },
+            publish_now=True,
+        )
+        with self.store.lock:
+            for g in self.store.data["games"]:
+                if g["id"] == lt_created["id"]:
+                    g["live"]["title"] = "Lightning Trivia"
+                    g["draft"]["title"] = "Lightning Trivia"
+                # Give Flag Quest higher historical plays to verify Day 0 still uses exact curated starting order
+                if g["id"] == "flag-quest":
+                    g["plays"] = 50
+            # Reset dailyRanking to simulate first rollout onto existing production arcade.json
+            self.store.data["dailyRanking"] = None
+
+        # Reloading store migrates "Melody Movie Maestro" -> "Melody Maestro" while preserving ID & rank
+        day0 = date(2026, 12, 24)
+        self.store._save_locked()
+        reloaded = ArcadeStore(path=self.store.path)
+        self.store = reloaded
+        games_day0 = self.store.list_public_games(today=day0)
+        melody = next(g for g in games_day0 if g["id"] == "melody-movie-maestro")
+        self.assertEqual(melody["title"], "Melody Maestro")
+        self.assertEqual(melody["rank"], 5)
+        ids_day0 = [g["id"] for g in games_day0]
+        expected_day0 = [
+            "english-codenames",
+            "telugu-codenames",
+            "great-minds",
+            "starshot",
+            "melody-movie-maestro",
+            "flag-quest",
+            "bubble-hop",
+            "cosmic-creature-quiz",
+            "trivia-pulse",
+            "quick-bluff",
+        ]
+        self.assertEqual(ids_day0[:10], expected_day0)
+        self.assertEqual([g["rank"] for g in games_day0[:10]], list(range(1, 11)))
+
+        # Record heavy live activity on Quick Bluff during Day 0
+        self.store.record_game_activity("quick-bluff", rooms=4, players=20, rounds=10, today=day0)
+
+        # Same day: tile order stays frozen until the next daily update
+        ids_same_day = [g["id"] for g in self.store.list_public_games(today=day0)]
+        self.assertEqual(ids_same_day[:10], expected_day0)
+
+        # Next day (Day 1): ranking automatically refreshes and Quick Bluff jumps to #1!
+        day1 = day0 + timedelta(days=1)
+        games_day1 = self.store.list_public_games(today=day1)
+        self.assertEqual(games_day1[0]["id"], "quick-bluff")
+        self.assertEqual(games_day1[0]["rank"], 1)
+        self.assertEqual(games_day1[0]["rankUpdatedDate"], day1.isoformat())
+        # Remaining unplayed games preserve the curated relative order
+        remaining = [g["id"] for g in games_day1[1:10]]
+        self.assertEqual(remaining, expected_day0[:-1])
+
+        # Day 2: Starshot gets even bigger engagement on Day 1 -> overtakes Quick Bluff on Day 2
+        self.store.record_game_activity("starshot", rooms=6, players=30, rounds=15, today=day1)
+        day2 = day0 + timedelta(days=2)
+        games_day2 = self.store.list_public_games(today=day2)
+        self.assertEqual(games_day2[0]["id"], "starshot")
+        self.assertEqual(games_day2[1]["id"], "quick-bluff")
+
 
 if __name__ == "__main__":
     unittest.main()

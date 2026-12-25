@@ -4491,3 +4491,158 @@ code {
   font-size: 0.92rem;
   font-weight: 700;
 }
+
+/* =========================================================
+   Daily Popularity Ranking Header & Badges
+   ========================================================= */
+.arcade-ranking-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: -10px;
+}
+
+.arcade-ranking-title {
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+}
+
+.arcade-ranking-meta {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 11px;
+}
+
+.game-card-top-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.game-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-rank-pill.is-top-1 {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.game-rank-pill.is-top-2 {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.game-rank-pill.is-top-3 {
+  background: #ffedd5;
+  color: #9a3412;
+  border-color: #fdba74;
+}
+
+.host-join-cta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  margin-top: 12px;
+  border-radius: 14px;
+  background: var(--teal-soft);
+  border: 1.5px solid var(--teal-border);
+  text-align: left;
+}
+
+.cn-header-card .host-join-cta {
+  margin-top: 4px;
+}
+
+.host-join-cta-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.host-join-cta-icon {
+  font-size: 1.35rem;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.host-join-cta-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--teal-deep);
+  line-height: 1.25;
+}
+
+.host-join-cta-sub {
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.inline-join-form {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.inline-join-form .text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: #ffffff;
+}
+
+.inline-join-form .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.host-playing-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-border);
+  color: var(--teal-deep);
+  font-size: 0.82rem;
+  font-weight: 700;
+  width: fit-content;
+}
+
+@media (max-width: 560px) {
+  .inline-join-form {
+    flex-direction: column;
+  }
+  .inline-join-form .btn {
+    width: 100%;
+  }
+}

@@ -227,6 +227,7 @@ def trigger_pending_starshot_validations(room: Dict) -> None:
 
 def background_ticker() -> None:
     last_cleanup = time.time()
+    last_rank_check = time.time()
     while True:
         time.sleep(0.3)
         now_ms = int(time.time() * 1000)
@@ -250,6 +251,13 @@ def background_ticker() -> None:
                         rooms.pop(code, None)
                         subscribers.pop(code, None)
 
+        if time.time() - last_rank_check > 60:
+            last_rank_check = time.time()
+            try:
+                store.refresh_daily_ranking_if_needed()
+            except Exception:
+                pass
+
         for room, ev in to_broadcast:
             broadcast_room(room, event=ev)
 
@@ -272,7 +280,8 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                     return 404, {"type": "error", "message": "Game is not published."}
                 game_config = game_record["draft"] if use_draft else game_record["live"]
                 if not use_draft:
-                    store.increment_plays(game_id)
+                    joined_host = bool(data.get("joinAsPlayer") and data.get("name"))
+                    store.record_game_activity(game_id, rooms=1, players=1 if joined_host else 0)
 
             new_code = generate_room_code(set(rooms.keys()))
             room = create_room(new_code, client_id, game_config=game_config)
@@ -318,6 +327,8 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if not already_in and len(room["players"]) >= max_players:
                 return 409, {"type": "error", "message": f"This room is full ({max_players} players max)."}
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
+            if not already_in and not room.get("isPreview") and room.get("gameId"):
+                store.record_game_activity(room["gameId"], players=1)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {
                 "type": "joined",
@@ -377,6 +388,8 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if not already_in and len(room["players"]) >= max_players:
                 return 409, {"type": "error", "message": f"This room is full ({max_players} players max)."}
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
+            if not already_in and not room.get("isPreview") and room.get("gameId"):
+                store.record_game_activity(room["gameId"], players=1)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
 
@@ -411,6 +424,8 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if action_type == "start_game" and room["phase"] != Phases.LOBBY:
                 reset_game(room)
             start_round(room)
+            if not room.get("isPreview") and room.get("gameId"):
+                store.record_game_activity(room["gameId"], rounds=1)
             auto_play_bots_for_phase(room)
             broadcast_room(room, event="round_started")
             return 200, {"ok": True}
@@ -792,7 +807,14 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         if pathname == "/api/arcade/games":
             if not self._check_rate_limit("arcade_read", self._client_ip(), 60, 60):
                 return
-            self._send_json(200, {"games": store.list_public_games(), "themes": THEMES})
+            self._send_json(
+                200,
+                {
+                    "games": store.list_public_games(),
+                    "themes": THEMES,
+                    "rankingDate": store.get_ranking_date(),
+                },
+            )
             return
 
         if pathname == "/api/arcade/game":
@@ -1010,6 +1032,19 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         body = self._read_json()
         if body is None:
             self._send_json(400, {"error": "Invalid JSON body."})
+            return
+
+        # --- Track solo / standalone game play for daily popularity ranking ---
+        if pathname == "/api/arcade/track-play":
+            if not self._check_rate_limit("track_play", self._client_ip(), 30, 60):
+                return
+            gid = str(body.get("gameId") or "").strip()
+            g = store.get_game(gid) if gid else None
+            if not g or not g.get("published"):
+                self._send_json(404, {"error": "Game not found."})
+                return
+            store.record_game_activity(gid, rooms=1, players=1)
+            self._send_json(200, {"ok": True})
             return
 
         # --- Room actions ---
