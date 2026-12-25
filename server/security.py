@@ -225,7 +225,7 @@ _NOT_KIDS_FRIENDLY_PATTERNS = [
     (re.compile(r"\b(drug|cocaine|heroin|meth|weed|marijuana|cannabis|vape|vaping|smoke|smoking|cigarette|tobacco|stoned|high\s+on)\b", re.I), "drugs or smoking"),
     (re.compile(r"\b(gambl(?:e|ing)|casino|poker|blackjack|roulette|slot\s+machine|betting|wager|jackpot\s+money)\b", re.I), "gambling"),
     (re.compile(r"\b(nsfw|porn|sexual|sex\b|erotic|nude|nudity|strip\s*(?:club|tease|poker|game|show)|lingerie|dating\s+sim|flirt(?:ing)?|hookup|tinder|fetish|explicit|r-?rated|18\+|adults?\s+only)\b", re.I), "adult or mature themes"),
-    (re.compile(r"\b(gore|blood(?!\s+(?:type|cell|cells|pressure|stream|vessel|vessels|group))|bloody|murder|kill(?:ing)?|assassin|shooter|gun(?:s|fight)?|shoot(?:ing)?|stab(?:bing)?|torture|suicide|self[- ]harm|horror|demon|corpse|slaughter|decapitat)\b", re.I), "violence, weapons, or horror"),
+    (re.compile(r"\b(gore|blood(?!\s+(?:type|cell|cells|pressure|stream|vessel|vessels|group))|bloody|murder|kill(?:ing)?|assassin|shooter|gun(?:s|fight)?|(?!shooting[\s-]stars?\b)shoot(?:ing)?|stab(?:bing)?|torture|suicide|self[- ]harm|horror|demon|corpse|slaughter|decapitat)\b", re.I), "violence, weapons, or horror"),
     (re.compile(r"\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|dick(?:head|s|ing)?\b|cunt\w*|slut\w*|whore\w*|damn\w*|crap\w*)\b", re.I), "profanity"),
 ]
 

@@ -236,7 +236,7 @@ def _validate_via_gemini(prompt: Dict, raw_answer: str, timeout: float = 8.0) ->
         return ", ".join(names)
 
     judge_prompt = (
-        "You are a strict, fair, family-friendly trivia fact-checker for Starshot, a space-launch niche trivia game where rarer valid answers fly farther.\n"
+        "You are a strict, fair, family-friendly trivia fact-checker for Shooting Stars, a space-launch niche trivia game where rarer valid answers fly farther.\n"
         f"Category: {category}\n"
         f"Question: {q_text}\n"
         f"Reference rarity tiers for this question:\n"
@@ -313,7 +313,7 @@ def _wiki_json(params: Dict[str, str], timeout: float = 5.0) -> Optional[Dict]:
     url = f"https://en.wikipedia.org/w/api.php?{qs}"
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "ChillingWithChai-Starshot/1.0 (https://chillinwithchai.fun; educational party game)"},
+        headers={"User-Agent": "ChillingWithChai-ShootingStars/1.0 (https://chillinwithchai.fun; educational party game)"},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

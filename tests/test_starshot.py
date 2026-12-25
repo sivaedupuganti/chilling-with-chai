@@ -98,7 +98,7 @@ class StarshotGameTests(unittest.TestCase):
     def test_simultaneous_multiplayer_round_and_host_override(self):
         cfg = {
             "id": "starshot",
-            "title": "Starshot",
+            "title": "Shooting Stars",
             "template": "starshot",
             "settings": {"targetScore": 350, "timerSeconds": 30, "liveValidation": True},
             "content": {"questions": [STARSHOT_QUESTIONS[0]]},
@@ -149,7 +149,7 @@ class StarshotGameTests(unittest.TestCase):
     def test_optional_live_validation_toggle_and_realtime_apply(self):
         cfg = {
             "id": "starshot",
-            "title": "Starshot",
+            "title": "Shooting Stars",
             "template": "starshot",
             "settings": {"targetScore": 350, "timerSeconds": 30, "liveValidation": False},
             "content": {"questions": [STARSHOT_QUESTIONS[0]]},
@@ -249,7 +249,8 @@ class StarshotGameTests(unittest.TestCase):
             self.assertNotIn("deep-dive", ids)
             self.assertIn("starshot", ids)
             ss = st.get_game("starshot")
-            self.assertEqual(ss["live"]["title"], "Starshot")
+            self.assertEqual(ss["live"]["title"], "Shooting Stars")
+            self.assertEqual(ss["live"]["icon"], "🌠")
             self.assertGreaterEqual(len(ss["live"]["content"]["questions"]), 225)
             ver = verify_game_end_to_end(ss["live"])
             self.assertTrue(ver["ok"], f"verify_game_end_to_end failed: {ver}")

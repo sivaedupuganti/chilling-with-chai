@@ -1462,7 +1462,7 @@ def build_finalized_description(cfg: Dict) -> Dict:
         if len(items) < 1 and not has_pending_repo:
             open_questions.append("Add at least 1 prompt.")
     elif template == "starshot":
-        style_label = "Starshot (Space Launch Niche Trivia)"
+        style_label = "Shooting Stars (Space Launch Niche Trivia)"
         rules = "Every question has many valid answers! Type the most obscure correct answer you can think of — auto spell-check fixes minor typos, and rarer answers blast your rocket farther from Earth for up to +100 pts (1,000 km)."
         win_rule = f"First to {target} points ({target * 10:,} km altitude) wins."
         content_label = f"{len(items)} launch prompts"

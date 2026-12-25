@@ -308,10 +308,10 @@ def _default_games() -> List[Dict]:
 
     starshot_live = {
         "id": "starshot",
-        "slug": "starshot",
-        "title": "Starshot",
+        "slug": "shooting-stars",
+        "title": "Shooting Stars",
         "tagline": "Think obscure, launch farthest! Niche answers blast your rocket into deep space for max points (with auto spell-check).",
-        "icon": "🚀",
+        "icon": "🌠",
         "template": "starshot",
         "theme": "midnight",
         "minPlayers": 2,
@@ -387,7 +387,8 @@ class ArcadeStore:
                             if g["id"] == "starshot":
                                 if (
                                     len(g.get("live", {}).get("content", {}).get("questions", [])) < len(STARSHOT_QUESTIONS)
-                                    or g.get("live", {}).get("title") != "Starshot"
+                                    or g.get("live", {}).get("title") != "Shooting Stars"
+                                    or g.get("live", {}).get("icon") != "🌠"
                                 ):
                                     fresh_ss = next((d for d in _default_games() if d["id"] == "starshot"), None)
                                     if fresh_ss:

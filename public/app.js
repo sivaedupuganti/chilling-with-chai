@@ -1850,7 +1850,7 @@
       const questions = ed.content?.questions || [];
       return `
         <div class="rule-tip" style="margin:0;">
-          <strong>Starshot Launch Bank:</strong> ${questions.length} multi-answer prompts with 6 space altitude tiers (Liftoff → Supernova!) and automatic spelling correction.
+          <strong>Shooting Stars Launch Bank:</strong> ${questions.length} multi-answer prompts with 6 space altitude tiers (Liftoff → Supernova!) and automatic spelling correction.
         </div>
       `;
     }
@@ -2739,6 +2739,40 @@
     `;
   }
 
+  function renderHostJoinCta(me, subtitle) {
+    if (me) {
+      return `<div class="host-playing-badge">✓ Playing as <strong>${esc(me.name)}</strong></div>`;
+    }
+    const savedName = (loadSession().lastName || "").trim();
+    return `
+      <div class="host-join-cta" role="region" aria-label="Join as a player">
+        <div class="host-join-cta-head">
+          <span class="host-join-cta-icon" aria-hidden="true">🎮</span>
+          <div>
+            <div class="host-join-cta-title">Want to play from this device?</div>
+            <div class="host-join-cta-sub">${esc(subtitle)}</div>
+          </div>
+        </div>
+        <form id="host-join-form" class="inline-join-form">
+          <input id="host-join-name" class="text-input" type="text" maxlength="18" placeholder="Enter your name" value="${esc(savedName)}" required />
+          <button type="submit" class="btn btn-teal">Join Game →</button>
+        </form>
+      </div>
+    `;
+  }
+
+  function bindHostJoinForm() {
+    document.getElementById("host-join-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const nameInput = document.getElementById("host-join-name");
+      const name = (nameInput?.value || "").trim();
+      if (!name) return;
+      state.playerName = name;
+      saveSession({ lastName: name });
+      await sendAction({ type: "join_as_player", name });
+    });
+  }
+
   function renderLobby(room) {
     const me = getMe();
     const joinUrl = buildJoinUrl(room.code);
@@ -2766,11 +2800,12 @@
           <div class="panel-card">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
               <h2>Players (${room.players.length})</h2>
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                ${!me ? `<button id="btn-join-self" class="btn btn-teal btn-sm">+ Play from this device</button>` : `<span class="pill pill-round">Playing as ${esc(me.name)}</span>`}
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                ${me ? `<div class="host-playing-badge">✓ Playing as <strong>${esc(me.name)}</strong></div>` : ""}
                 ${room.isPreview ? `<button id="btn-add-bots" class="btn btn-ghost btn-sm">🤖 + Simulate Players</button>` : ""}
               </div>
             </div>
+            ${!me ? renderHostJoinCta(me, "Enter your name to join this game right here as a player.") : ""}
             ${
               room.template === "trivia" && room.settings?.teamMode
                 ? (() => {
@@ -3130,7 +3165,7 @@
       promptHtml = `
         <div class="ss-prompt-card">
           <div class="ss-prompt-meta">
-            <span class="ss-cat-pill">🚀 ${esc(pr.category || "Starshot")}</span>
+            <span class="ss-cat-pill">🌠 ${esc(pr.category || "Shooting Stars")}</span>
             <span class="ss-spell-note">✨ Auto Spell-Check On</span>
             ${room.settings?.liveValidation !== false ? `<span class="ss-live-note">🛰️ Live Fact-Check On</span>` : ""}
           </div>
@@ -3391,7 +3426,7 @@
         <div class="ss-reveal-header">
           <div>
             <div class="ss-prompt-meta" style="margin-bottom:4px;">
-              <span class="ss-cat-pill">🚀 ${esc(pr.category || "Starshot")}</span>
+              <span class="ss-cat-pill">🌠 ${esc(pr.category || "Shooting Stars")}</span>
               <span class="pill pill-code">Launch #${room.round} Reveal</span>
             </div>
             <h2 class="ss-reveal-question">${esc(pr.text || "")}</h2>
@@ -3568,15 +3603,7 @@
             <div class="qr-label">Scan QR or enter code</div>
             <div class="room-code-big">${esc(room.code)}</div>
             ${renderShareLinkBlock(room)}
-            <div class="join-hint">Join on each player's phone so the <strong>Spymaster</strong> gets a private key grid!</div>
-            ${
-              !me
-                ? `<form id="host-join-form" class="inline-join-form" style="width:100%;">
-                     <input id="host-join-name" class="text-input" type="text" maxlength="18" placeholder="Your name" required />
-                     <button type="submit" class="btn btn-teal btn-sm">Join</button>
-                   </form>`
-                : ""
-            }
+            <div class="join-hint">Each player should join on their phone so the <strong>Spymaster</strong> gets a private key grid!</div>
           </div>
 
           <div class="panel-card cn-header-card">
@@ -3591,6 +3618,10 @@
               <span><strong>${isTelugu ? "Spymaster (క్లూ ఇచ్చేవారు)" : "Spymaster"}</strong> sees the full color key and gives a 1-word clue + count.</span>
               <span><strong>${isTelugu ? "Operatives (జట్టు సభ్యులు)" : "Operatives"}</strong> see clean cards and guess their team's words. Avoid the Assassin ☠️!</span>
             </div>
+            ${renderHostJoinCta(
+              me,
+              "Enter your name to play on this device and pick a team below. (Spymasters should use their own phone to keep the key private.)"
+            )}
             <div class="cn-lobby-actions">
               ${
                 room.isHost
@@ -3868,15 +3899,7 @@
     if (room && room.phase === "lobby") {
       bindShareLinkEvents(room);
     }
-    document.getElementById("host-join-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const nameInput = document.getElementById("host-join-name");
-      const name = (nameInput?.value || "").trim();
-      if (!name) return;
-      state.playerName = name;
-      saveSession({ lastName: name });
-      await sendAction({ type: "join_as_player", name });
-    });
+    bindHostJoinForm();
     document.querySelectorAll("[data-kick-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         sendAction({ type: "kick_player", playerId: btn.dataset.kickId });
@@ -5471,12 +5494,7 @@
     }
     if (phase === "lobby") {
       bindShareLinkEvents(state.room);
-      document.getElementById("btn-join-self")?.addEventListener("click", async () => {
-        const name = prompt("Enter your player name:", loadSession().lastName || "");
-        if (!name || !name.trim()) return;
-        saveSession({ lastName: name.trim() });
-        await sendAction({ type: "join_as_player", name: name.trim() });
-      });
+      bindHostJoinForm();
       document.querySelectorAll("[data-kick-id]").forEach((btn) => {
         btn.addEventListener("click", () => sendAction({ type: "kick_player", playerId: btn.dataset.kickId }));
       });
