@@ -168,6 +168,79 @@ class TestSecurityControls(unittest.TestCase):
         finally:
             rooms.pop(code, None)
 
+    def test_shared_wifi_max_users_and_no_temp_ban(self):
+        import io
+        from server.app import (
+            DEFAULT_MAX_PLAYERS,
+            GreatMindsHandler,
+            MAX_PLAYERS_PER_ROOM,
+            MAX_SSE_GLOBAL,
+            MAX_SSE_PER_IP,
+            MAX_SSE_PER_ROOM,
+            handle_action,
+            rooms,
+        )
+        from server.security import AbuseGuard, RateLimiter
+
+        # Generous capacity for 40+ players + host TVs + reconnects on one shared Wi-Fi NAT IP
+        self.assertGreaterEqual(DEFAULT_MAX_PLAYERS, 40)
+        self.assertGreaterEqual(MAX_PLAYERS_PER_ROOM, 50)
+        self.assertGreaterEqual(MAX_SSE_PER_IP, 200)
+        self.assertGreaterEqual(MAX_SSE_PER_ROOM, 120)
+        self.assertGreaterEqual(MAX_SSE_GLOBAL, MAX_SSE_PER_IP)
+
+        # Verify 30+ simultaneous players can join a single Great Minds room cleanly
+        st_c, created = handle_action({"type": "create_room", "clientId": "host-big", "gameId": "great-minds"})
+        self.assertEqual(st_c, 200)
+        big_code = created["code"]
+        try:
+            for idx in range(1, 36):
+                st_j, _ = handle_action(
+                    {"type": "join_room", "clientId": f"big-p-{idx}", "code": big_code, "name": f"Player {idx}"}
+                )
+                self.assertEqual(st_j, 200, f"Player {idx} should be able to join")
+        finally:
+            rooms.pop(big_code, None)
+
+        shared_ip = "203.0.113.55"
+        rl = RateLimiter()
+        # 40 players + 2 host TVs on one Wi-Fi IP: each joins, loads arcade, connects SSE, and acts rapidly
+        for _ in range(42):
+            self.assertTrue(rl.allow(f"join_room:{shared_ip}", 300, 60)[0])
+            self.assertTrue(rl.allow(f"arcade_read:{shared_ip}", 800, 60)[0])
+            self.assertTrue(rl.allow(f"sse_connect:{shared_ip}", 360, 60)[0])
+            self.assertTrue(rl.allow(f"sse_connect:{shared_ip}", 360, 60)[0])
+            for _action in range(25):
+                self.assertTrue(rl.allow(f"action:{shared_ip}", 1800, 60)[0])
+
+        # Default _check_rate_limit behavior must NOT ban a shared Wi-Fi IP even after repeated 429s
+        import server.app as app_mod
+
+        orig_rl = app_mod.rate_limiter
+        orig_guard = app_mod.abuse_guard
+        test_rl = RateLimiter()
+        test_guard = AbuseGuard(max_strikes=3, strike_window_sec=60, ban_seconds=120)
+        app_mod.rate_limiter = test_rl
+        app_mod.abuse_guard = test_guard
+        try:
+            handler = GreatMindsHandler.__new__(GreatMindsHandler)
+            handler._client_ip = lambda: shared_ip
+            handler._send_security_headers = lambda frame_options="DENY": None
+            handler.send_response = lambda code: None
+            handler.send_header = lambda k, v: None
+            handler.end_headers = lambda: None
+            handler.wfile = io.BytesIO()
+
+            # First 2 pass, next 10 hit 429 with default strike=False
+            self.assertTrue(handler._check_rate_limit("sse_connect", shared_ip, 2, 60))
+            self.assertTrue(handler._check_rate_limit("sse_connect", shared_ip, 2, 60))
+            for _ in range(10):
+                self.assertFalse(handler._check_rate_limit("sse_connect", shared_ip, 2, 60))
+            self.assertFalse(test_guard.is_banned(shared_ip)[0])
+        finally:
+            app_mod.rate_limiter = orig_rl
+            app_mod.abuse_guard = orig_guard
+
 
 if __name__ == "__main__":
     unittest.main()

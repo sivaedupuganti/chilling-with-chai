@@ -2,57 +2,12 @@
   const STORAGE_KEY = "great_minds_session_v1";
 
   const state = {
-    view: "arcade", // 'arcade' | 'studio' | 'invites'
+    view: "arcade", // 'arcade' | 'feedback' | 'bubble' | 'custom'
     clientId: null,
-    authToken: null,
-    user: null,
-    authConfig: { googleEnabled: false, googleClientId: "" },
-    agentStatus: { aiEnabled: false, model: "gemini-4-hydrogen" },
     customFrameGame: null, // { id, title, mode }
     arcadeGames: [],
     rankingDate: "",
     themes: {},
-    studioGames: [],
-    selectedStudioGameId: null,
-    studioSummary: "",
-    studioTab: "dashboard", // 'dashboard' | 'edit' | 'new' | 'import' | 'invites'
-    studioFilter: "all", // 'all' | 'live' | 'staging' | 'needs_build' | 'draft'
-    editorTab: "quick", // 'quick' | 'details' | 'team'
-    editorDraft: null, // local editable copy for Details & Content form
-    studioBusy: false,
-    studioError: false,
-    buildActive: false,
-    buildStartedAt: 0,
-    buildElapsedSec: 0,
-    buildTimerId: null,
-    lastVerification: null, // { ok, passed, total, checks } for currently selected game
-    editChat: [], // per-game Design Agent back-and-forth messages
-    editChatGameId: null,
-    editProposal: null, // { config, description, diff, hasChanges } — non-destructive until confirmed!
-    bpView: "proposed", // 'proposed' | 'current' toggle in left blueprint panel
-    stagingErrors: [], // runtime JS errors captured from the Staging iframe
-    stagingErrorGameId: null,
-    bankGameId: null,
-    bankTheme: "",
-    bankType: "",
-    bankCount: 5,
-    bankFeedback: "",
-    bankSamples: [],
-    bankSummary: "",
-    bankBusy: false,
-    bankDismissedGameId: null,
-    studioChat: [],
-    studioChatSuggestions: [
-      "90s movie trivia quiz",
-      "Road trip prompt & vote",
-      "Space bubble typing",
-      "Taco Night word match",
-    ],
-    createTemplate: "auto",
-    studioDraftConfig: null,
-    studioDraftDesc: null,
-    adminInvites: [],
-    adminUsers: [],
     roomCode: null,
     role: null,
     room: null,
@@ -72,9 +27,25 @@
     showCustomPrompts: false,
     timerInterval: null,
     toastTimer: null,
-    recognition: null,
-    listening: false,
+    recentErrors: [],
   };
+
+  function recordClientError(msg) {
+    const clean = String(msg || "").replace(/[\r\n]+/g, " ").trim().slice(0, 200);
+    if (!clean) return;
+    if (state.recentErrors[state.recentErrors.length - 1] === clean) return;
+    state.recentErrors.push(clean);
+    if (state.recentErrors.length > 5) state.recentErrors.shift();
+  }
+
+  window.addEventListener("error", (e) => {
+    const loc = e.lineno ? ` (line ${e.lineno})` : "";
+    recordClientError(`${e.message || "Script error"}${loc}`);
+  });
+  window.addEventListener("unhandledrejection", (e) => {
+    const r = e?.reason;
+    recordClientError(`Unhandled promise: ${(r && r.message) || r || "unknown"}`);
+  });
 
   // --- Helpers ---
   function genId() {
@@ -106,7 +77,6 @@
           clientId: prev.clientId,
           lastName: prev.lastName || "",
           muted: state.muted,
-          authToken: state.authToken || "",
         })
       );
     } catch {}
@@ -160,11 +130,11 @@
     if (options.body && !headers["Content-Type"]) {
       headers["Content-Type"] = "application/json";
     }
-    if (state.authToken) {
-      headers["Authorization"] = `Bearer ${state.authToken}`;
-    }
     const res = await fetch(url, { ...options, headers });
     const data = await res.json().catch(() => ({}));
+    if (res.status >= 500) {
+      recordClientError(`HTTP ${res.status} on ${String(url).split("?")[0]}`);
+    }
     return { ok: res.ok, status: res.status, data };
   }
 
@@ -187,68 +157,10 @@
       }
       return data;
     } catch {
+      recordClientError(`Network error on action:${payload?.type || "unknown"}`);
       showToast("Connection hiccup — check Wi-Fi.", true);
       return null;
     }
-  }
-
-  // Capture runtime JS errors posted from the sandboxed Staging preview iframe
-  window.addEventListener("message", (event) => {
-    const d = event?.data;
-    if (!d || d.type !== "chai-runtime-error") return;
-    if (state.view !== "custom" || !state.customFrameGame || state.customFrameGame.mode !== "draft") return;
-    const gid = state.customFrameGame.id;
-    if (state.stagingErrorGameId !== gid) {
-      state.stagingErrorGameId = gid;
-      state.stagingErrors = [];
-    }
-    const loc = d.line ? ` (line ${d.line}${d.col ? `:${d.col}` : ""})` : "";
-    const msg = `${String(d.message || "Script error")}${loc}`;
-    if (!state.stagingErrors.includes(msg) && state.stagingErrors.length < 5) {
-      state.stagingErrors.push(msg);
-      const errBar = document.getElementById("staging-error-bar");
-      if (errBar) {
-        errBar.classList.remove("hidden");
-        errBar.style.display = "flex";
-        const listEl = document.getElementById("staging-error-list");
-        if (listEl) {
-          listEl.innerHTML = state.stagingErrors.map((x) => `<div>• ${esc(x)}</div>`).join("");
-        }
-      }
-    }
-  });
-
-  async function triggerFixStagingBuild(gameId, errorText, userNote) {
-    if (!gameId) return;
-    const { ok, data } = await apiFetch("/api/studio/fix-build", {
-      method: "POST",
-      body: JSON.stringify({
-        gameId,
-        errorMessage: String(errorText || "").slice(0, 600),
-        note: String(userNote || "").slice(0, 600),
-      }),
-    });
-    if (!ok) {
-      showToast(data.error || "Could not start fix build.", true);
-      return false;
-    }
-    state.selectedStudioGameId = gameId;
-    state.customFrameGame = null;
-    state.view = "studio";
-    state.studioTab = "edit";
-    state.studioError = false;
-    state.studioSummary = data.summary || "Coding Agent is patching the bug in Staging…";
-    state.stagingErrors = [];
-    if (Array.isArray(state.editChat)) {
-      state.editChat.push({
-        role: "assistant",
-        text: `Fixing bug in Staging${userNote ? `: "${userNote}"` : ""}. Watch the build progress above — I'll show 🧪 Ready to Test once the patched build is ready.`,
-      });
-    }
-    await loadStudioData();
-    render();
-    showToast("Fix build started in background!");
-    return true;
   }
 
   async function loadArcadeGames() {
@@ -260,75 +172,46 @@
     }
   }
 
-  let studioPollTimer = null;
-
-  function ensureStudioBuildPolling() {
-    const anyBuilding = (state.studioGames || []).some((g) => g.buildStatus === "building");
-    if (anyBuilding && !studioPollTimer) {
-      studioPollTimer = setInterval(async () => {
-        if (!state.user || state.view !== "studio") {
-          clearInterval(studioPollTimer);
-          studioPollTimer = null;
-          return;
-        }
-        const prevStatuses = Object.fromEntries((state.studioGames || []).map((g) => [g.id, g.buildStatus]));
-        await loadStudioData();
-        let changed = false;
-        for (const g of state.studioGames || []) {
-          if (prevStatuses[g.id] === "building" && g.buildStatus !== "building") {
-            changed = true;
-            if (g.buildStatus === "ready") {
-              showToast(`🧪 "${g.title}" is built and ready to test in Staging!`);
-              if (state.selectedStudioGameId === g.id) {
-                state.studioError = false;
-                state.studioSummary = g.buildMessage || "Built into Staging — click Test in Staging!";
-              }
-            } else if (g.buildStatus === "failed") {
-              showToast(g.buildMessage || `Build failed for "${g.title}".`, true);
-              if (state.selectedStudioGameId === g.id) {
-                state.studioError = true;
-                state.studioSummary = g.buildMessage || "Build failed.";
-              }
-            }
-          }
-        }
-        if (changed || state.studioTab === "edit" || state.studioTab === "dashboard") {
-          render();
-        }
-        if (!(state.studioGames || []).some((g) => g.buildStatus === "building")) {
-          clearInterval(studioPollTimer);
-          studioPollTimer = null;
-        }
-      }, 2500);
-    } else if (!anyBuilding && studioPollTimer) {
-      clearInterval(studioPollTimer);
-      studioPollTimer = null;
-    }
-  }
-
-  async function loadStudioData() {
-    if (!state.user) return;
-    const { ok, data } = await apiFetch("/api/studio/games");
-    if (ok) {
-      state.studioGames = data.games || [];
-      state.themes = data.themes || state.themes;
-      if (!state.selectedStudioGameId || !state.studioGames.some((g) => g.id === state.selectedStudioGameId)) {
-        state.selectedStudioGameId = state.studioGames[0]?.id || null;
+  // --- Feedback Context Provider (privacy-safe snapshot; player chooses what to keep/deselect) ---
+  window.ChaiGetClientId = () => state.clientId || "";
+  window.ChaiGetArcadeGames = () => state.arcadeGames || [];
+  window.ChaiShowToast = (msg, isError) => showToast(msg, isError);
+  window.ChaiContextProvider = () => {
+    const ctx = {
+      recentErrors: state.recentErrors.slice(-5),
+    };
+    if (state.room) {
+      const me = getMe();
+      ctx.gameId = state.room.gameId || "";
+      ctx.gameTitle = state.room.gameTitle || "";
+      ctx.template = state.room.template || "";
+      ctx.role = state.room.isHost && !me ? "Host TV" : me ? "Player" : "Viewer";
+      ctx.phase = state.room.phase || "";
+      ctx.round = state.room.round || 0;
+      ctx.roomCode = state.room.code || "";
+      ctx.playerCount = (state.room.players || []).length;
+      // Include only the public prompt text — never secret answers or Spymaster keys
+      const pr = state.room.currentPrompt;
+      if (pr && (pr.text || pr.word)) {
+        ctx.promptText = String(pr.text || pr.word).slice(0, 200);
       }
-      ensureStudioBuildPolling();
-    }
-    if (state.user.role === "admin") {
-      const adm = await apiFetch("/api/admin/invites");
-      if (adm.ok) {
-        state.adminInvites = adm.data.invites || [];
-        state.adminUsers = adm.data.users || [];
+    } else if (state.view === "bubble") {
+      ctx.gameId = "bubble-hop";
+      ctx.gameTitle = "Bubble Hop";
+      ctx.template = "bubble-pop";
+      ctx.role = "Solo";
+    } else if (state.view === "custom" && state.customFrameGame) {
+      ctx.gameId = state.customFrameGame.id || "";
+      ctx.gameTitle = state.customFrameGame.title || "";
+      ctx.template = "custom-code";
+    } else if (state.pendingJoinCode) {
+      ctx.roomCode = state.pendingJoinCode;
+      if (state.pendingJoinPreview?.gameTitle) {
+        ctx.gameTitle = state.pendingJoinPreview.gameTitle;
       }
     }
-    const ag = await apiFetch("/api/studio/agent-status");
-    if (ag.ok) state.agentStatus = ag.data;
-    const fr = await apiFetch("/api/studio/feature-requests");
-    if (fr.ok) state.featureRequests = fr.data.requests || [];
-  }
+    return ctx;
+  };
 
   // --- SSE ---
   function connectSSE() {
@@ -347,6 +230,19 @@
     es.onmessage = (evt) => {
       try {
         const msg = JSON.parse(evt.data);
+        if (msg.type === "reconnect") {
+          // Graceful Blue/Green handoff: silently reconnect SSE with tiny jitter
+          if (state.eventSource === es) {
+            es.close();
+            state.eventSource = null;
+            setTimeout(() => {
+              if (state.roomCode && state.clientId && !state.eventSource) {
+                connectSSE();
+              }
+            }, 250 + Math.floor(Math.random() * 500));
+          }
+          return;
+        }
         if (msg.type === "session_expired") {
           disconnectRoom();
           showToast("That room ended. Pick a game to start a new one!");
@@ -388,6 +284,18 @@
     state.roomCode = room.code;
     state.lastPhase = room.phase;
     state.lastRound = room.round;
+
+    if (window.ChaiFeedback?.isDrawerOpen() && (prevPhase !== room.phase || prevRound !== room.round)) {
+      const phaseLabels = {
+        lobby: "Back in Lobby",
+        writing: `Round ${room.round} started`,
+        voting: "Voting started",
+        reveal: "Reveal started",
+        scored: "Scores updated",
+        finished: "Game finished",
+      };
+      window.ChaiFeedback.notifyGameUpdate(phaseLabels[room.phase] || "Game updated");
+    }
 
     if (room.phase === "writing" && (prevPhase !== "writing" || prevRound !== room.round)) {
       const me = getMe();
@@ -489,73 +397,6 @@
     }, 200);
   }
 
-  // --- Voice Recognition helper (no full re-render so text is never wiped!) ---
-  function toggleVoiceInput(targetInputId, buttonId, statusId) {
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      showToast("Voice input isn't supported in this browser — try Chrome or Safari, or type your idea!", true);
-      return;
-    }
-    const btn = document.getElementById(buttonId);
-    const statusEl = document.getElementById(statusId);
-    const inputEl = document.getElementById(targetInputId);
-
-    const setMicUi = (listening, msg = "") => {
-      state.listening = listening;
-      if (btn) btn.classList.toggle("listening", listening);
-      if (statusEl) {
-        statusEl.textContent = msg;
-        statusEl.classList.toggle("hidden", !msg);
-      }
-    };
-
-    if (state.listening && state.recognition) {
-      try { state.recognition.stop(); } catch {}
-      setMicUi(false, "");
-      return;
-    }
-
-    try {
-      const rec = new SpeechRec();
-      rec.lang = "en-US";
-      rec.interimResults = true;
-      rec.continuous = false;
-      rec.maxAlternatives = 1;
-      state.recognition = rec;
-
-      const baseText = inputEl && inputEl.value.trim() ? inputEl.value.trim() + " " : "";
-      setMicUi(true, "🎤 Listening... speak your game idea or edit now (tap mic again to stop).");
-
-      rec.onresult = (evt) => {
-        const transcript = Array.from(evt.results)
-          .map((r) => r[0].transcript)
-          .join(" ")
-          .trim();
-        if (inputEl && transcript) {
-          inputEl.value = baseText + transcript;
-        }
-      };
-      rec.onerror = (evt) => {
-        const err = evt?.error || "";
-        const friendly =
-          err === "not-allowed" || err === "service-not-allowed"
-            ? "Microphone blocked — allow mic access in your browser address bar."
-            : err === "no-speech"
-            ? "Didn't catch any speech — tap the mic and try again."
-            : `Voice error (${err || "unknown"}) — try typing instead.`;
-        setMicUi(false, friendly);
-        showToast(friendly, true);
-      };
-      rec.onend = () => {
-        if (state.listening) setMicUi(false, "");
-      };
-      rec.start();
-    } catch {
-      setMicUi(false, "Could not start microphone — check browser permissions.");
-      showToast("Could not start microphone.", true);
-    }
-  }
-
   // --- Topbar ---
   function updateTopbar() {
     const roomPill = document.getElementById("room-pill");
@@ -566,14 +407,18 @@
     const nameLabel = document.getElementById("my-name-label");
     const nameDot = document.getElementById("my-name-dot");
     const navArcade = document.getElementById("btn-nav-arcade");
-    const navStudio = document.getElementById("btn-nav-studio");
+    const navFeedback = document.getElementById("btn-nav-feedback");
+    const ingameFeedback = document.getElementById("btn-ingame-feedback");
+
+    const inActiveGame = Boolean(state.room) || state.view === "bubble" || state.view === "custom";
 
     if (state.room) {
       roomPill.classList.remove("hidden");
       roomPill.textContent = `${state.room.gameIcon || "🎮"} ${state.room.code}`;
       leaveBtn.classList.remove("hidden");
       navArcade.classList.add("hidden");
-      navStudio.classList.add("hidden");
+      navFeedback?.classList.add("hidden");
+      ingameFeedback?.classList.remove("hidden");
       if (state.room.round > 0) {
         roundPill.classList.remove("hidden");
         roundPill.textContent = `Round ${state.room.round} • First to ${state.room.settings.targetScore}`;
@@ -594,8 +439,9 @@
       leaveBtn.classList.add("hidden");
       editNameBtn.classList.add("hidden");
       navArcade.classList.toggle("hidden", state.view === "arcade" && !state.pendingJoinCode);
-      navStudio.classList.remove("hidden");
-      navStudio.textContent = state.user ? `Creator Studio (${state.user.role})` : "Creator Studio";
+      navFeedback?.classList.toggle("hidden", inActiveGame);
+      navFeedback?.classList.toggle("is-active", state.view === "feedback");
+      ingameFeedback?.classList.toggle("hidden", !inActiveGame);
     }
     muteBtn.textContent = state.muted ? "🔇" : "🔊";
   }
@@ -748,6 +594,7 @@
 
     bubbleKeyHandler = (e) => {
       if (state.view !== "bubble" || !activeBubbleGame) return;
+      if (window.ChaiFeedback?.isDrawerOpen()) return;
       if (e.target && e.target.id === "bh-mobile-input") return;
       if (e.key === "Enter" && !activeBubbleGame.running) {
         startGame();
@@ -1040,10 +887,10 @@
           <div>
             <span class="hero-badge">TV • iPad • Phone Party Arcade</span>
             <h1>CHILLING WITH <span>CHAI</span></h1>
-            <p>Host a party game on the TV, join a friend's room with a code or link, or create your own game in minutes.</p>
+            <p>Host a party game on the TV, join a friend's room with a code or link, or help me improve with your ideas and bug reports.</p>
             <div class="hero-cta-row">
               <button id="btn-hero-host" type="button" class="btn btn-gold btn-sm">🎮 Host a Game</button>
-              <button id="btn-hero-create" type="button" class="btn btn-teal btn-sm">✨ Create a Game</button>
+              <button id="btn-hero-feedback" type="button" class="btn btn-teal btn-sm">💬 Help Me Improve</button>
             </div>
           </div>
 
@@ -1076,10 +923,6 @@
             .map((g, idx) => {
               const rank = Number(g.rank || idx + 1);
               const accent = g.themeColors?.accent || "#4F46E5";
-              const canEdit =
-                state.user &&
-                (state.user.role === "admin" ||
-                  (g.editors || []).map((e) => e.toLowerCase()).includes(state.user.email.toLowerCase()));
               return `
                 <article class="game-card" style="--card-accent:${esc(accent)}">
                   <div class="game-card-top">
@@ -1103,1452 +946,27 @@
                            <button class="btn btn-teal btn-sm" data-play-game="${esc(g.id)}" data-game-template="bubble-pop">Solo</button>`
                         : `<button class="btn btn-gold btn-sm" style="flex:1;" data-play-game="${esc(g.id)}" data-game-template="${esc(g.template)}">Host Live</button>`
                     }
-                    ${canEdit ? `<button class="btn btn-ghost btn-sm" data-edit-game="${esc(g.id)}">Edit</button>` : ""}
                   </div>
                 </article>
               `;
             })
             .join("")}
-          <article id="card-create-game" class="game-card create-game-card" role="button" tabindex="0" aria-label="Create your own party game">
+          <article id="card-feedback-hub" class="game-card create-game-card" role="button" tabindex="0" aria-label="Help me improve Chilling with Chai">
             <div class="game-card-top">
-              <span class="create-icon-pill" aria-hidden="true">✨</span>
-              <span class="create-badge">Studio</span>
+              <span class="create-icon-pill" aria-hidden="true">💬</span>
+              <span class="create-badge">Feedback</span>
             </div>
-            <h3>Create a New Game</h3>
-            <p>Describe your idea, build with AI, test in Staging, and host it live with friends.</p>
+            <h3>Help Me Improve</h3>
+            <p>Suggest a new game, ask for a feature, or flag a bug — similar asks get upvoted automatically.</p>
             <div class="create-card-steps">
-              <span>Describe</span><span>•</span><span>Build</span><span>•</span><span>Test</span><span>•</span><span>Publish</span>
+              <span>Ideas</span><span>•</span><span>Bugs</span><span>•</span><span>1-Tap Upvote</span>
             </div>
             <div class="game-card-actions" style="margin-top:auto;">
-              <span class="create-card-cta">Start Creating →</span>
+              <span class="create-card-cta">Share an Idea or Bug →</span>
             </div>
           </article>
         </div>
       </section>
-    `;
-  }
-
-  // --- Views: Creator Studio ---
-  function renderStudio() {
-    if (!state.user) return renderArcadeHub();
-    const activeGame =
-      state.studioGames.find((g) => g.id === state.selectedStudioGameId) || state.studioGames[0] || null;
-    const isAdmin = state.user.role === "admin";
-    const activeInvites = state.adminInvites.filter((i) => !i.revoked && !i.usedBy).length;
-
-    const agentPill = state.agentStatus?.aiEnabled
-      ? `<span class="status-pill live">AI Ready</span>`
-      : `<span class="status-pill draft">Template Mode</span>`;
-
-    const isEditing = state.studioTab === "edit" && activeGame;
-    const header = isEditing
-      ? ""
-      : `
-      <div class="studio-dash-header">
-        <div>
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <h1>Creator Studio</h1>
-            ${agentPill}
-          </div>
-          <div class="studio-dash-sub">
-            ${esc(state.user.name)} • ${esc(state.user.role.toUpperCase())}
-          </div>
-        </div>
-        <div class="studio-dash-actions">
-          ${state.studioTab !== "dashboard" ? `<button id="btn-tab-dashboard" class="btn btn-ghost btn-sm">← My Games</button>` : ""}
-          <button id="btn-open-feature-req" class="btn btn-ghost btn-sm">💡 Request Feature</button>
-          <button id="btn-tab-new" class="btn btn-gold btn-sm">+ New Game</button>
-          <button id="btn-tab-import" class="btn btn-ghost btn-sm">↑ Import</button>
-          ${isAdmin ? `<button id="btn-tab-invites" class="btn btn-ghost btn-sm">Invites (${activeInvites})</button>` : ""}
-          <button id="btn-sign-out" class="btn btn-ghost btn-sm">Sign out</button>
-        </div>
-      </div>
-    `;
-
-    let body = "";
-    if (state.studioTab === "new") {
-      body = renderStudioCreate();
-    } else if (state.studioTab === "import") {
-      body = renderStudioImport();
-    } else if (state.studioTab === "invites" && isAdmin) {
-      body = renderAdminInvites();
-    } else if (state.studioTab === "edit" && activeGame) {
-      body = renderStudioEditor(activeGame);
-    } else {
-      body = renderStudioDashboard();
-    }
-
-    return `<section class="studio-dash">${header}${body}</section>`;
-  }
-
-  function renderFeatureRequestModal() {
-    const m = state.featureModal;
-    if (!m) return "";
-    return `
-      <div id="feature-req-backdrop" style="position:fixed;inset:0;background:rgba(17,24,39,0.45);z-index:1200;display:flex;align-items:center;justify-content:center;padding:16px;">
-        <form id="feature-req-form" class="panel-card" style="width:100%;max-width:480px;background:#fff;border-radius:18px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.18);display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <h2 style="margin:0;font-size:1.1rem;">💡 Request a Feature</h2>
-            <button type="button" id="btn-close-feature-req" class="btn btn-ghost btn-sm">✕</button>
-          </div>
-          <p style="margin:0;font-size:0.84rem;color:var(--text-muted);">Need new game logic, roles, scoring, or a new game idea? Anyone can send a feature request!</p>
-          ${m.gameTitle ? `<div class="pill" style="align-self:flex-start;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;">Game: ${esc(m.gameTitle)}</div>` : ""}
-          ${
-            !state.user
-              ? `<div>
-                   <label class="field-label" for="fr-contact">Your name or email (optional)</label>
-                   <input id="fr-contact" class="text-input" type="text" maxlength="100" placeholder="Optional — helps us follow up" value="${esc(m.contact || "")}" />
-                 </div>`
-              : ""
-          }
-          <div>
-            <label class="field-label" for="fr-category">Category</label>
-            <select id="fr-category" class="text-input">
-              <option value="game-logic" ${m.category === "game-logic" ? "selected" : ""}>Game Logic &amp; Rules</option>
-              <option value="template" ${m.category === "template" ? "selected" : ""}>New Game Template</option>
-              <option value="ui" ${m.category === "ui" ? "selected" : ""}>UI / Experience</option>
-              <option value="other" ${m.category === "other" ? "selected" : ""}>Other</option>
-            </select>
-          </div>
-          <div>
-            <label class="field-label" for="fr-title">Short Title</label>
-            <input id="fr-title" class="text-input" type="text" maxlength="120" required placeholder="e.g. Add buzzer &amp; steal rounds to Trivia" value="${esc(m.title || "")}" />
-          </div>
-          <div>
-            <label class="field-label" for="fr-details">What should it do?</label>
-            <textarea id="fr-details" class="text-input" rows="4" maxlength="1200" required placeholder="Describe how players interact, scoring, turns, or the capability you need...">${esc(m.details || "")}</textarea>
-          </div>
-          <div style="display:flex;gap:8px;justify-content:flex-end;">
-            <button type="button" id="btn-cancel-feature-req" class="btn btn-ghost btn-sm">Cancel</button>
-            <button type="submit" class="btn btn-gold btn-sm">Send Feature Request</button>
-          </div>
-        </form>
-      </div>
-    `;
-  }
-
-  function openFeatureModal(prefill = {}) {
-    state.featureModal = {
-      category: prefill.category || "game-logic",
-      title: prefill.title || "",
-      details: prefill.details || "",
-      contact: prefill.contact || "",
-      gameId: prefill.gameId || "",
-      gameTitle: prefill.gameTitle || "",
-    };
-    mountGlobalFeatureModal();
-  }
-
-  function mountGlobalFeatureModal() {
-    document.getElementById("feature-req-backdrop")?.remove();
-    const html = renderFeatureRequestModal();
-    if (!html) return;
-    document.body.insertAdjacentHTML("beforeend", html);
-    document.getElementById("btn-close-feature-req")?.addEventListener("click", () => {
-      state.featureModal = null;
-      document.getElementById("feature-req-backdrop")?.remove();
-    });
-    document.getElementById("btn-cancel-feature-req")?.addEventListener("click", () => {
-      state.featureModal = null;
-      document.getElementById("feature-req-backdrop")?.remove();
-    });
-    document.getElementById("feature-req-backdrop")?.addEventListener("click", (e) => {
-      if (e.target.id === "feature-req-backdrop") {
-        state.featureModal = null;
-        document.getElementById("feature-req-backdrop")?.remove();
-      }
-    });
-    document.getElementById("feature-req-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const title = (document.getElementById("fr-title")?.value || "").trim();
-      const details = (document.getElementById("fr-details")?.value || "").trim();
-      const category = document.getElementById("fr-category")?.value || "game-logic";
-      const contact = (document.getElementById("fr-contact")?.value || "").trim();
-      const { ok, data } = await apiFetch("/api/feature-request", {
-        method: "POST",
-        body: JSON.stringify({
-          title,
-          details,
-          category,
-          contact,
-          gameId: state.featureModal?.gameId || "",
-          gameTitle: state.featureModal?.gameTitle || "",
-        }),
-      });
-      if (!ok) return showToast(data.error || "Could not submit feature request.", true);
-      if (state.user) {
-        state.featureRequests = [data.request, ...(state.featureRequests || [])];
-      }
-      state.featureModal = null;
-      document.getElementById("feature-req-backdrop")?.remove();
-      if (state.view === "studio" && state.user) render();
-      showToast("Feature request sent! Thanks for the feedback.");
-    });
-  }
-
-  function renderStudioDashboard() {
-    const games = state.studioGames || [];
-    const liveCount = games.filter((g) => g.stage === "live" || (g.published && !g.needsBuild && !g.hasUnpublishedChanges)).length;
-    const reviewCount = games.filter((g) => g.stage === "pending_review").length;
-    const stagingCount = games.filter((g) => g.stage === "in_staging").length;
-    const buildCount = games.filter((g) => g.needsBuild).length;
-    const draftCount = games.filter((g) => !g.published).length;
-    const totalPlays = games.reduce((sum, g) => sum + (g.plays || 0), 0);
-
-    const stats = `
-      <div class="studio-stats-row">
-        <div class="stat-tile"><span class="stat-val">${games.length}</span><span class="stat-label">Games</span></div>
-        <div class="stat-tile"><span class="stat-val">${liveCount}</span><span class="stat-label">Live</span></div>
-        <div class="stat-tile"><span class="stat-val">${reviewCount}</span><span class="stat-label">Needs Review</span></div>
-        <div class="stat-tile"><span class="stat-val">${buildCount + stagingCount}</span><span class="stat-label">In Progress</span></div>
-      </div>
-    `;
-
-    if (games.length === 0) {
-      return `
-        ${stats}
-        <div class="studio-empty">
-          <div class="studio-empty-icon">🎮</div>
-          <h2>Build your first party game</h2>
-          <p>Start with a template or describe an idea—you can edit, playtest, and publish right from the Studio.</p>
-          <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:6px;">
-            <button id="btn-empty-new" class="btn btn-gold btn-lg">+ New Game</button>
-            <button id="btn-empty-import" class="btn btn-ghost btn-lg">↑ Import JSON</button>
-          </div>
-        </div>
-      `;
-    }
-
-    const filter = state.studioFilter || "all";
-    const filters = [
-      { id: "all", label: `All (${games.length})` },
-      ...(reviewCount ? [{ id: "review", label: `👀 Needs Review (${reviewCount})` }] : []),
-      { id: "live", label: `Live (${liveCount})` },
-      ...(stagingCount ? [{ id: "staging", label: `Staging (${stagingCount})` }] : []),
-      ...(buildCount ? [{ id: "needs_build", label: `Needs Build (${buildCount})` }] : []),
-      ...(draftCount ? [{ id: "draft", label: `Drafts (${draftCount})` }] : []),
-    ];
-    const filtered = games.filter((g) => {
-      if (filter === "review") return g.stage === "pending_review";
-      if (filter === "live") return g.stage === "live";
-      if (filter === "staging") return g.stage === "in_staging";
-      if (filter === "needs_build") return Boolean(g.needsBuild);
-      if (filter === "draft") return !g.published;
-      return true;
-    });
-
-    const filterRow = `
-      <div class="cs-filter-row">
-        ${filters.map((f) => `<button type="button" class="cs-filter-pill ${filter === f.id ? "active" : ""}" data-studio-filter="${f.id}">${esc(f.label)}</button>`).join("")}
-      </div>
-    `;
-
-    const cards = filtered
-      .map((g) => {
-        const accent = g.themeColors?.accent || "#4F46E5";
-        const isBuilding = g.buildStatus === "building";
-        const isFailed = g.buildStatus === "failed";
-        const isReview = g.stage === "pending_review";
-        const changesReq = g.reviewStatus === "changes_requested" && g.stage === "in_staging";
-        const statusCls = isBuilding
-          ? "stage-badge-build"
-          : isFailed
-          ? "edited"
-          : isReview
-          ? "stage-badge-build"
-          : changesReq
-          ? "edited"
-          : g.needsBuild
-          ? "stage-badge-build"
-          : g.stage === "in_staging"
-          ? "stage-badge-staging"
-          : !g.published
-          ? "draft"
-          : "live";
-        const statusText = isBuilding
-          ? "⏳ Building…"
-          : isFailed
-          ? "⚠ Build Failed"
-          : isReview
-          ? "👀 Needs Review"
-          : changesReq
-          ? "↩ Changes Requested"
-          : g.needsBuild
-          ? "Needs Build"
-          : g.stage === "in_staging"
-          ? g.stagingTested
-            ? "🧪 Tested"
-            : "🧪 Ready to Test"
-          : !g.published
-          ? "Draft"
-          : `Live v${g.version}`;
-        const items = (g.draft?.content?.questions || g.draft?.content?.prompts || g.draft?.content?.words || []).length;
-        return `
-          <article class="game-card" style="--card-accent:${esc(accent)}">
-            <div class="game-card-top">
-              <span class="game-icon">${esc(g.icon)}</span>
-              <span class="status-pill ${statusCls}">${esc(statusText)}</span>
-            </div>
-            <h3>${esc(g.title)}</h3>
-            <p>${esc(g.tagline)}</p>
-            <div class="game-meta-row">
-              <span>${esc(templateLabel(g.template))}</span>
-              <span>${items} items</span>
-              <span>${g.plays || 0} plays</span>
-            </div>
-            <div class="game-card-actions">
-              <button class="btn btn-gold btn-sm" style="flex:1;" data-select-game="${esc(g.id)}">Open Studio</button>
-              <button class="btn ${g.stage === "in_staging" ? "btn-teal" : "btn-ghost"} btn-sm" data-studio-preview="${esc(g.id)}">${g.stage === "in_staging" ? "🧪 Test" : "▶ Playtest"}</button>
-            </div>
-          </article>
-        `;
-      })
-      .join("");
-
-    const reqs = state.featureRequests || [];
-    const canManageReqs = state.user?.role === "admin" || state.user?.role === "editor";
-    const reqsHtml = reqs.length
-      ? `<div class="panel-card" style="margin-top:22px;padding:16px;">
-           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-             <h2 style="margin:0;font-size:1rem;">💡 Feature Requests (${reqs.length})</h2>
-             <button type="button" id="btn-dash-feature-req" class="btn btn-ghost btn-sm">+ Request Feature</button>
-           </div>
-           <div style="display:flex;flex-direction:column;gap:8px;">
-             ${reqs
-               .slice(0, 12)
-               .map(
-                 (r) => `
-               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:#fff;">
-                 <div style="min-width:0;flex:1;">
-                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                     <strong style="font-size:0.88rem;color:var(--ink);">${esc(r.title)}</strong>
-                     ${r.gameTitle ? `<span class="pill" style="font-size:0.7rem;padding:1px 7px;">${esc(r.gameTitle)}</span>` : ""}
-                     <span class="pill" style="font-size:0.7rem;padding:1px 7px;background:${r.status === "done" ? "#ecfdf5" : r.status === "planned" ? "#eff6ff" : "#fef3c7"};color:${r.status === "done" ? "#047857" : r.status === "planned" ? "#1d4ed8" : "#92400e"};">${esc(r.status)}</span>
-                   </div>
-                   <div style="font-size:0.8rem;color:var(--text-muted);margin-top:3px;">${esc(r.details)}</div>
-                   <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">${esc(r.requestedBy)} • ${esc(r.category)}</div>
-                 </div>
-                 ${
-                   canManageReqs
-                     ? `<select data-fr-status="${esc(r.id)}" class="text-input" style="width:auto;padding:4px 8px;font-size:0.76rem;">
-                          <option value="open" ${r.status === "open" ? "selected" : ""}>Open</option>
-                          <option value="planned" ${r.status === "planned" ? "selected" : ""}>Planned</option>
-                          <option value="done" ${r.status === "done" ? "selected" : ""}>Done</option>
-                          <option value="dismissed" ${r.status === "dismissed" ? "selected" : ""}>Dismissed</option>
-                        </select>`
-                     : ""
-                 }
-               </div>
-             `
-               )
-               .join("")}
-           </div>
-         </div>`
-      : "";
-
-    return `${stats}${filterRow}<div class="games-grid">${cards}</div>${reqsHtml}`;
-  }
-
-  function renderFinalDefinitionCard(desc, opts = {}) {
-    if (!desc) {
-      return `
-        <div class="final-def-card" style="border-style:dashed; border-color:var(--border-strong);">
-          <div class="final-def-eyebrow">Finalized Game Description</div>
-          <p style="margin:0; color:var(--text-muted); font-size:0.95rem;">
-            Start typing your idea below — even rough, random notes! As we chat, your crisp, finalized game definition and rules will appear right here at the top.
-          </p>
-        </div>
-      `;
-    }
-    const customFeaturesHtml =
-      Array.isArray(desc.customFeatures) && desc.customFeatures.length
-        ? `<div style="margin-top:6px; border-top:1px solid var(--border); padding-top:6px;">
-             <strong>Custom Updates:</strong>
-             <ul style="margin:4px 0 0; padding-left:18px; color:var(--gold);">
-               ${desc.customFeatures.map((f) => `<li>${esc(f)}</li>`).join("")}
-             </ul>
-           </div>`
-        : "";
-    const specDetailsHtml =
-      (Array.isArray(desc.coreLoop) && desc.coreLoop.length) ||
-      (Array.isArray(desc.acceptanceCriteria) && desc.acceptanceCriteria.length)
-        ? `<details style="margin-top:4px; font-size:0.86rem; color:var(--text-muted);">
-             <summary style="cursor:pointer; font-weight:800; color:var(--teal);">
-               Design Agent Handoff Spec (${desc.readyForBuild === false ? "Needs details" : "Ready for Builder"})
-             </summary>
-             <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px; padding:10px 12px; background:var(--surface-inset); border-radius:12px;">
-               ${desc.controls ? `<div><strong>Controls:</strong> ${esc(desc.controls)}</div>` : ""}
-               ${
-                 Array.isArray(desc.coreLoop) && desc.coreLoop.length
-                   ? `<div><strong>Core Loop:</strong><ol style="margin:3px 0 0; padding-left:18px;">${desc.coreLoop.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div>`
-                   : ""
-               }
-               ${
-                 Array.isArray(desc.acceptanceCriteria) && desc.acceptanceCriteria.length
-                   ? `<div><strong>Acceptance Criteria:</strong><ul style="margin:3px 0 0; padding-left:18px;">${desc.acceptanceCriteria.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>`
-                   : ""
-               }
-             </div>
-           </details>`
-        : "";
-    return `
-      <div class="final-def-card">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
-          <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1;">
-            <span style="font-size:2.3rem; line-height:1;">${esc(desc.icon || "🎮")}</span>
-            <div style="min-width:0;">
-              <div class="final-def-eyebrow">Finalized Game Description${opts.statusText ? ` • ${esc(opts.statusText)}` : ""}</div>
-              <h2 style="margin:2px 0 2px; font-family:var(--font-display); font-size:clamp(1.35rem,3vw,1.85rem);">${esc(desc.title)}</h2>
-              <p style="margin:0; color:var(--text-muted); font-size:0.94rem;">${esc(desc.tagline)}</p>
-            </div>
-          </div>
-          ${opts.actionsHtml || ""}
-        </div>
-        <div class="final-def-rules">
-          <div><strong>How to play:</strong> ${esc(desc.rules)}</div>
-          <div style="margin-top:4px;"><strong>Winning:</strong> ${esc(desc.winRule)}</div>
-          ${customFeaturesHtml}
-        </div>
-        <div class="final-def-meta">
-          <span class="meta-pill">${esc(desc.style)}</span>
-          <span class="meta-pill">⏱ ${esc(desc.timerText)}</span>
-          <span class="meta-pill">👥 ${esc(desc.playersText)}</span>
-          <span class="meta-pill">📦 ${esc(desc.contentLabel)}</span>
-          <span class="meta-pill">🎨 ${esc(desc.theme)}</span>
-          ${desc.readyForBuild === false ? `<span class="meta-pill" style="border-color:var(--coral-border); background:var(--coral-soft); color:var(--coral-deep);">Needs details</span>` : `<span class="meta-pill" style="border-color:var(--success-border); background:var(--success-soft); color:var(--success);">✓ Ready to Build</span>`}
-        </div>
-        ${specDetailsHtml}
-      </div>
-    `;
-  }
-
-  function renderStudioCreate() {
-    const picked = state.createTemplate || "auto";
-    const options = [
-      { id: "auto", icon: "✨", title: "Auto" },
-      { id: "trivia", icon: "🎯", title: "Trivia" },
-      { id: "prompt-vote", icon: "🎭", title: "Prompt & Vote" },
-      { id: "blank-slate", icon: "🧠", title: "Word Match" },
-      { id: "bubble-pop", icon: "🫧", title: "Bubble Typing" },
-    ];
-    const suggHtml = (state.studioChatSuggestions || [])
-      .map((s) => `<button type="button" class="prompt-chip" data-chat-suggest="${esc(s)}" ${state.studioBusy ? "disabled" : ""}>${esc(s)}</button>`)
-      .join("");
-
-    const desc = state.studioDraftDesc;
-
-    // State 1: No draft yet — single focused, distraction-free creator prompt screen
-    if (!desc && (state.studioChat || []).length === 0) {
-      return `
-        <div class="cs-create-focus">
-          <div class="cs-create-head">
-            <h2>What game should we build?</h2>
-            <p>Describe your idea in one sentence.</p>
-          </div>
-
-          <form id="studio-create-form" class="cs-create-box">
-            <input
-              id="create-instruction-input"
-              class="cs-create-input"
-              type="text"
-              placeholder="e.g. Dinosaur trivia quiz for kids, 15s rounds…"
-              ${state.studioBusy ? "disabled" : ""}
-              required
-            />
-            <button type="submit" class="btn btn-gold" ${state.studioBusy ? "disabled" : ""}>
-              ${state.studioBusy ? "Drafting…" : "Draft Game →"}
-            </button>
-          </form>
-
-          <div class="cs-create-group">
-            <span class="cs-create-label">Try an example</span>
-            <div class="chip-row" style="justify-content:center;">${suggHtml}</div>
-          </div>
-
-          <div class="cs-create-divider"></div>
-
-          <div class="cs-create-group">
-            <span class="cs-create-label">Style (optional)</span>
-            <div class="cs-filter-row" style="justify-content:center;">
-              ${options
-                .map(
-                  (o) => `<button type="button" class="cs-filter-pill ${picked === o.id ? "active" : ""}" data-pick-template="${o.id}">${o.icon} ${o.title}</button>`
-                )
-                .join("")}
-            </div>
-            ${
-              picked !== "auto"
-                ? `<button type="button" id="btn-quick-start-template" class="btn btn-ghost btn-sm" style="margin-top:6px;" ${state.studioBusy ? "disabled" : ""}>Skip chat — start blank ${esc(templateLabel(picked))} →</button>`
-                : ""
-            }
-          </div>
-        </div>
-      `;
-    }
-
-    // State 2: Conversation / draft active — clean 2-column Live Blueprint + Refine Chat
-    const chatHtml = (state.studioChat || [])
-      .map((m) => `<div class="cs-msg ${m.role === "user" ? "user" : "assistant"}">${esc(m.text)}</div>`)
-      .join("");
-
-    const createRepoBlock = desc && desc.template !== "custom-code"
-      ? (() => {
-          const rp = desc.repositoryPlan;
-          if (rp && Array.isArray(rp.themes) && rp.themes.length) {
-            return `
-              <div class="desc-block" style="border-color:rgba(79,70,229,0.3);">
-                <div class="desc-block-label" style="color:var(--primary, #4f46e5);">Repository</div>
-                <div><strong>${Number(rp.targetCount || 15)} items</strong> • ${esc(rp.questionType || "Fun Facts")}</div>
-                <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">Themes: ${esc(rp.themes.join(", "))} • Ready to build</div>
-              </div>
-            `;
-          }
-          return `
-            <div class="desc-block">
-              <div class="desc-block-label">Repository</div>
-              <div style="font-size:0.84rem; color:var(--text-muted);">${esc(desc.contentLabel || "Starter items")} • Tell chat your themes, question type &amp; count to plan a full repository.</div>
-            </div>
-          `;
-        })()
-      : "";
-
-    const blueprintPanel = desc
-      ? `
-        <aside class="cs-blueprint">
-          <div class="cs-bp-head">
-            <span class="cs-bp-icon">${esc(desc.icon || "🎮")}</span>
-            <div style="min-width:0;">
-              <h2 class="cs-bp-title">${esc(desc.title)}</h2>
-              <p class="cs-bp-tag">${esc(desc.tagline)}</p>
-            </div>
-          </div>
-          <div class="desc-block">
-            <div class="desc-block-label">How to Play</div>
-            <div>${esc(desc.rules)}</div>
-            <div style="margin-top:4px; color:var(--gold); font-weight:700;">${esc(desc.winRule)}</div>
-          </div>
-          ${createRepoBlock}
-          <div class="cs-bp-stats">
-            <div class="cs-bp-stat"><span>Style</span><strong>${esc(desc.style)}</strong></div>
-            <div class="cs-bp-stat"><span>Timer</span><strong>${esc(desc.timerText)}</strong></div>
-            <div class="cs-bp-stat"><span>Players</span><strong>${esc(desc.playersText)}</strong></div>
-            <div class="cs-bp-stat"><span>Content</span><strong>${esc(desc.contentLabel)}</strong></div>
-          </div>
-          <div style="display:flex; flex-direction:column; gap:8px; margin-top:4px;">
-            <button type="button" id="btn-save-draft-only" class="btn btn-gold" ${state.studioBusy ? "disabled" : ""}>Confirm &amp; Continue to Build →</button>
-          </div>
-        </aside>
-      `
-      : `
-        <aside class="cs-blueprint">
-          <div class="cs-bp-head">
-            <span class="cs-bp-icon">✨</span>
-            <div>
-              <h2 class="cs-bp-title">Drafting…</h2>
-              <p class="cs-bp-tag">Answer the quick question on the right to finish your blueprint.</p>
-            </div>
-          </div>
-        </aside>
-      `;
-
-    return `
-      <div class="cs-split">
-        ${blueprintPanel}
-        <section class="cs-workspace">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <strong style="font-size:1rem;">${desc ? "Refine Your Blueprint" : "One Quick Question"}</strong>
-            <button type="button" id="btn-chat-reset" class="btn btn-ghost btn-sm" ${state.studioBusy ? "disabled" : ""}>↺ Start Over</button>
-          </div>
-
-          <div id="studio-chat-log" class="cs-chat-log">
-            ${chatHtml}
-            ${state.studioBusy ? `<div class="cs-msg assistant" style="opacity:0.7;">Thinking…</div>` : ""}
-          </div>
-
-          ${suggHtml ? `<div class="chip-row">${suggHtml}</div>` : ""}
-
-          <form id="studio-create-form" class="cs-composer">
-            <input
-              id="create-instruction-input"
-              class="text-input"
-              type="text"
-              placeholder="${desc ? "Tweak title, rules, timer, or theme…" : "Reply here…"}"
-              ${state.studioBusy ? "disabled" : ""}
-              required
-            />
-            <button type="submit" class="btn btn-gold" ${state.studioBusy ? "disabled" : ""}>${state.studioBusy ? "…" : "Send"}</button>
-          </form>
-        </section>
-      </div>
-    `;
-  }
-
-  function renderStudioImport() {
-    const sample = JSON.stringify(
-      {
-        title: "Road Trip Match",
-        tagline: "Fill in the blank for our favorite road trip snacks and stops.",
-        icon: "🚗",
-        template: "blank-slate",
-        theme: "ocean",
-        minPlayers: 2,
-        maxPlayers: 12,
-        settings: { targetScore: 15, timerSeconds: 30 },
-        content: {
-          prompts: [
-            { id: "rt-1", blank: "before", word: "STOP", text: "____ STOP" },
-            { id: "rt-2", blank: "after", word: "GAS", text: "GAS ____" },
-            { id: "rt-3", blank: "before", word: "SNACK", text: "____ SNACK" },
-          ],
-        },
-      },
-      null,
-      2
-    );
-
-    return `
-      <div class="panel-card">
-        <h2>↑ Import an Existing Game Pack</h2>
-        <p>Already built a game or deck? Paste its JSON manifest below to bring it straight into the arcade as an editable draft.</p>
-        <form id="studio-import-form" style="display:flex; flex-direction:column; gap:12px;">
-          <textarea id="import-json-input" class="custom-prompts-area" style="min-height:260px; font-family:ui-monospace,monospace; font-size:0.86rem;">${esc(sample)}</textarea>
-          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <label class="checkbox-row">
-              <input id="import-publish-now" type="checkbox" checked />
-              <span>Publish immediately to the arcade</span>
-            </label>
-            <button type="submit" class="btn btn-teal">Import Game</button>
-          </div>
-        </form>
-      </div>
-    `;
-  }
-
-  function ensureEditorDraft(game) {
-    if (!state.editorDraft || state.editorDraft.id !== game.id) {
-      state.editorDraft = JSON.parse(JSON.stringify(game.draft));
-    }
-    return state.editorDraft;
-  }
-
-  function renderEditorContentForm(ed) {
-    const tmpl = ed.template || "blank-slate";
-    if (tmpl === "blank-slate") {
-      const prompts = ed.content?.prompts || [];
-      return `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <strong>Cue Cards (${prompts.length})</strong>
-          <button type="button" id="btn-add-content-item" class="btn btn-teal btn-sm">+ Add Cue Card</button>
-        </div>
-        <div class="studio-item-list">
-          ${prompts.length === 0 ? `<p style="color:var(--text-muted); margin:0;">No cue cards yet. Click "+ Add Cue Card" to create one.</p>` : ""}
-          ${prompts
-            .map(
-              (p, idx) => `
-              <div class="studio-item-row" data-item-index="${idx}">
-                <div class="studio-item-head">
-                  <span>Card #${idx + 1}</span>
-                  <button type="button" class="btn btn-ghost btn-sm" style="min-height:28px; padding:2px 8px;" data-remove-item="${idx}">Remove</button>
-                </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  <select class="text-input" style="max-width:165px; min-height:40px;" data-item-blank="${idx}">
-                    <option value="before" ${p.blank === "before" ? "selected" : ""}>____ BEFORE word</option>
-                    <option value="after" ${p.blank === "after" ? "selected" : ""}>word AFTER ____</option>
-                  </select>
-                  <input class="text-input" style="flex:1; min-width:150px; min-height:40px;" type="text" value="${esc(p.word || (p.text || "").replace(/____/g, "").trim())}" placeholder="WORD" data-item-word="${idx}" />
-                </div>
-              </div>`
-            )
-            .join("")}
-        </div>
-      `;
-    }
-    if (tmpl === "prompt-vote") {
-      const prompts = ed.content?.prompts || [];
-      return `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <strong>Prompts (${prompts.length})</strong>
-          <button type="button" id="btn-add-content-item" class="btn btn-teal btn-sm">+ Add Prompt</button>
-        </div>
-        <div class="studio-item-list">
-          ${prompts.length === 0 ? `<p style="color:var(--text-muted); margin:0;">No prompts yet. Click "+ Add Prompt" to create one.</p>` : ""}
-          ${prompts
-            .map(
-              (p, idx) => `
-              <div class="studio-item-row" data-item-index="${idx}">
-                <div class="studio-item-head">
-                  <span>Prompt #${idx + 1}</span>
-                  <button type="button" class="btn btn-ghost btn-sm" style="min-height:28px; padding:2px 8px;" data-remove-item="${idx}">Remove</button>
-                </div>
-                <input class="text-input" style="min-height:40px;" type="text" value="${esc(p.text || "")}" placeholder="Funny prompt..." data-item-text="${idx}" />
-              </div>`
-            )
-            .join("")}
-        </div>
-      `;
-    }
-    if (tmpl === "trivia") {
-      const questions = ed.content?.questions || [];
-      return `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <strong>Trivia Questions (${questions.length})</strong>
-          <button type="button" id="btn-add-content-item" class="btn btn-teal btn-sm">+ Add Question</button>
-        </div>
-        <div class="studio-item-list">
-          ${questions.length === 0 ? `<p style="color:var(--text-muted); margin:0;">No questions yet. Click "+ Add Question" to add one.</p>` : ""}
-          ${questions
-            .map(
-              (q, idx) => `
-              <div class="studio-item-row" data-item-index="${idx}">
-                <div class="studio-item-head">
-                  <span>Question #${idx + 1}</span>
-                  <button type="button" class="btn btn-ghost btn-sm" style="min-height:28px; padding:2px 8px;" data-remove-item="${idx}">Remove</button>
-                </div>
-                <input class="text-input" style="min-height:40px;" type="text" value="${esc(q.text || "")}" placeholder="Question text..." data-item-text="${idx}" />
-                <div class="studio-form-grid">
-                  ${[0, 1, 2, 3]
-                    .map(
-                      (oi) => `
-                      <input class="text-input" style="min-height:38px; font-size:0.88rem;" type="text" value="${esc((q.options || [])[oi] || "")}" placeholder="Choice ${"ABCD"[oi]}" data-item-opt="${idx}:${oi}" />`
-                    )
-                    .join("")}
-                </div>
-                <label style="display:flex; align-items:center; gap:8px; font-size:0.84rem; color:var(--text-muted);">
-                  <span>Correct Answer:</span>
-                  <select class="text-input" style="max-width:120px; min-height:36px; font-size:0.86rem;" data-item-ans="${idx}">
-                    ${[0, 1, 2, 3]
-                      .map((oi) => `<option value="${oi}" ${Number(q.answerIndex) === oi ? "selected" : ""}>${"ABCD"[oi]}</option>`)
-                      .join("")}
-                  </select>
-                </label>
-                ${
-                  ed.settings?.audioMode || q.audioUrl
-                    ? `<div style="margin-top:6px;padding:8px 10px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
-                         ${
-                           q.audioUrl
-                             ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.8rem;">
-                                  <span style="font-weight:700;color:#4f46e5;">🎵 ${esc(q.songTitle || "Song clip")}${q.artistName ? ` — ${esc(q.artistName)}` : ""}</span>
-                                  <button type="button" class="btn btn-ghost btn-sm" data-itunes-preview="${esc(q.audioUrl)}" style="padding:2px 8px;font-size:0.74rem;">▶ Preview</button>
-                                  <button type="button" class="btn btn-ghost btn-sm" data-itunes-clear="${idx}" style="padding:2px 8px;font-size:0.74rem;">✕ Remove</button>
-                                </div>`
-                             : `<div style="font-size:0.76rem;color:var(--text-muted);">No song clip attached yet — search iTunes below:</div>`
-                         }
-                         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                           <input class="text-input" style="flex:1;min-width:160px;min-height:34px;font-size:0.82rem;" type="text" placeholder="Search song or movie (e.g. Let It Go Frozen)" data-itunes-input="${idx}" />
-                           <button type="button" class="btn btn-teal btn-sm" data-itunes-search="${idx}" style="padding:4px 10px;font-size:0.78rem;">🔍 Find Clip</button>
-                         </div>
-                         <div data-itunes-results="${idx}" style="display:flex;flex-direction:column;gap:4px;"></div>
-                       </div>`
-                    : ""
-                }
-              </div>`
-            )
-            .join("")}
-        </div>
-      `;
-    }
-    if (tmpl === "bubble-pop") {
-      const words = ed.content?.words || [];
-      return `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <strong>Bubble Words (${words.length})</strong>
-          <span style="font-size:0.8rem; color:var(--text-muted);">Comma or newline separated</span>
-        </div>
-        <textarea id="ed-bubble-words" class="custom-prompts-area" style="min-height:160px; font-family:ui-monospace,monospace;">${esc(words.join("\n"))}</textarea>
-      `;
-    }
-    if (tmpl === "starshot") {
-      const questions = ed.content?.questions || [];
-      return `
-        <div class="rule-tip" style="margin:0;">
-          <strong>Shooting Stars Launch Bank:</strong> ${questions.length} multi-answer prompts with 6 space altitude tiers (Liftoff → Supernova!) and automatic spelling correction.
-        </div>
-      `;
-    }
-    const hasCode = Boolean(ed.content && ed.content.gameHtml);
-    return `
-      <div class="rule-tip" style="margin:0;">
-        <strong>Custom AI-Built Game:</strong> ${hasCode ? "HTML bundle is built and ready to playtest." : "No HTML bundle built yet — click Build with AI Agent above."}
-        After updating title, tagline, or rules here, click <strong>Rebuild with AI Agent</strong> to regenerate the game code.
-      </div>
-    `;
-  }
-
-  function renderStudioEditor(game) {
-    const draft = game.draft;
-    const itemCount =
-      (draft.content?.questions || draft.content?.prompts || draft.content?.words || []).length;
-    const sampleItem =
-      draft.template === "trivia"
-        ? draft.content?.questions?.[0]
-        : draft.template === "bubble-pop"
-        ? draft.content?.words?.[0]
-        : draft.content?.prompts?.[0];
-    const savedDesc = game.description || {
-      title: draft.title,
-      icon: draft.icon,
-      tagline: draft.tagline,
-      style: templateLabel(draft.template),
-      template: draft.template,
-      theme: draft.theme,
-      rules: draft.tagline,
-      winRule: `First to ${draft.settings?.targetScore || 25}`,
-      timerText: draft.settings?.timerSeconds ? `${draft.settings.timerSeconds}s per round` : "No timer",
-      playersText: `${draft.minPlayers || 2}–${draft.maxPlayers || 16} players`,
-      contentLabel: `${itemCount} items`,
-    };
-
-    const hasProposal = Boolean(state.editProposal && state.editProposal.hasChanges && state.editProposal.description);
-    const showingProposed = hasProposal && state.bpView !== "current";
-    const bpDesc = showingProposed ? state.editProposal.description : savedDesc;
-    const bpDraft = showingProposed ? (state.editProposal.config || draft) : draft;
-
-    const hasCode = Boolean(draft.content && draft.content.gameHtml);
-    const needsBuild = Boolean(game.needsBuild);
-    const inStaging = game.stage === "in_staging";
-    const isLiveSync = game.stage === "live";
-    const verif =
-      (state.lastVerification && state.lastVerification.gameId === game.id ? state.lastVerification : null) ||
-      game.lastVerification ||
-      null;
-    const stagingTested = Boolean(game.stagingTested);
-    const canPublish = !needsBuild && (inStaging || !game.published);
-
-    // Initialize edit chat for this game cleanly
-    if (state.editChatGameId !== game.id) {
-      state.editChatGameId = game.id;
-      state.editChat = [
-        {
-          role: "assistant",
-          text: `Tell me what you'd like to change in "${draft.title}". You'll see the complete updated description on the left before saving.`,
-        },
-      ];
-      state.editProposal = null;
-      state.bpView = "proposed";
-    }
-
-    const canPublishRole = state.user?.role === "editor" || state.user?.role === "admin";
-    const isPendingReview = game.stage === "pending_review";
-    const changesRequested = game.reviewStatus === "changes_requested" && Boolean(game.reviewNote);
-    const inStagingOrReview = inStaging || isPendingReview;
-    const isServerBuilding = game.buildStatus === "building" || state.buildActive;
-    const isBuildFailed = game.buildStatus === "failed";
-    const stagePill = isServerBuilding
-      ? `<span class="status-pill stage-badge-build">⏳ Building…</span>`
-      : isBuildFailed
-      ? `<span class="status-pill edited">⚠ Build Failed</span>`
-      : needsBuild
-      ? `<span class="status-pill stage-badge-build">Needs Build</span>`
-      : isPendingReview
-      ? `<span class="status-pill stage-badge-build">👀 Awaiting Editor Review</span>`
-      : changesRequested && inStaging
-      ? `<span class="status-pill edited">↩ Changes Requested</span>`
-      : inStaging
-      ? `<span class="status-pill stage-badge-staging">${stagingTested ? "🧪 Staging • Tested" : "🧪 Ready to Test"}</span>`
-      : `<span class="status-pill live">Live v${game.version}</span>`;
-
-    // Single clear primary action matched to current stage AND role (Author vs Editor)
-    let topActions = "";
-    if (isServerBuilding) {
-      topActions = `
-        <button id="btn-cancel-build" class="btn btn-coral btn-sm">✕ Cancel Build</button>
-        <button id="btn-build-with-agent" class="btn btn-gold btn-sm" disabled>⏳ Building…</button>
-      `;
-    } else if (needsBuild) {
-      topActions = `
-        ${game.published ? `<button id="btn-discard-draft" class="btn btn-ghost btn-sm">Discard</button>` : ""}
-        <button id="btn-build-with-agent" class="btn btn-gold btn-sm" ${state.studioBusy ? "disabled" : ""}>⚡ Build Game</button>
-      `;
-    } else if (inStagingOrReview || !game.published) {
-      const discardBtn = game.published ? `<button id="btn-discard-draft" class="btn btn-ghost btn-sm" ${state.studioBusy ? "disabled" : ""}>↺ Discard</button>` : "";
-      if (canPublishRole) {
-        topActions = `
-          ${discardBtn}
-          ${isPendingReview ? `<button id="btn-request-changes" class="btn btn-ghost btn-sm" ${state.studioBusy ? "disabled" : ""}>↩ Request Changes</button>` : ""}
-          <button id="btn-preview-draft" class="btn ${stagingTested ? "btn-ghost" : "btn-teal"} btn-sm">🧪 ${stagingTested ? "Test Again" : "Test in Staging"}</button>
-          <button id="btn-publish-game" class="btn ${stagingTested ? "btn-gold" : "btn-ghost"} btn-sm" ${stagingTested && !state.studioBusy ? "" : "disabled"} title="${stagingTested ? "Publish tested Staging version live" : "Test in Staging before publishing live"}">
-            ${stagingTested ? "🚀 Publish Live" : "Publish (Test first)"}
-          </button>
-        `;
-      } else {
-        topActions = `
-          ${discardBtn}
-          <button id="btn-preview-draft" class="btn ${stagingTested ? "btn-ghost" : "btn-teal"} btn-sm">🧪 ${stagingTested ? "Test Again" : "Test in Staging"}</button>
-          ${
-            isPendingReview
-              ? `<button class="btn btn-ghost btn-sm" disabled>👀 In Review</button>`
-              : `<button id="btn-submit-review" class="btn ${stagingTested ? "btn-gold" : "btn-ghost"} btn-sm" ${stagingTested && !state.studioBusy ? "" : "disabled"} title="${stagingTested ? "Send to Editor to review and publish" : "Test in Staging before submitting for review"}">📨 Submit for Review</button>`
-          }
-        `;
-      }
-    } else {
-      topActions = `
-        <button id="btn-preview-draft" class="btn btn-ghost btn-sm">▶ Preview</button>
-        <button id="btn-build-with-agent" class="btn btn-ghost btn-sm" disabled title="No description updates yet">Build Up to Date</button>
-      `;
-    }
-
-    const topBar = `
-      <div class="cs-bar">
-        <div class="cs-bar-left">
-          <button id="btn-tab-dashboard" class="btn btn-ghost btn-sm">← My Games</button>
-          <span class="cs-bar-title">${esc(draft.icon || "🎮")} ${esc(draft.title)}</span>
-          ${stagePill}
-        </div>
-        <div class="cs-bar-actions">${topActions}</div>
-      </div>
-    `;
-
-    const s1 = hasProposal ? "active" : "done";
-    const s2 = needsBuild ? "active" : "done";
-    const s3 = inStaging ? (stagingTested ? "done" : "active") : isLiveSync ? "done" : "";
-    const s4 = isLiveSync ? "done" : canPublish && stagingTested ? "active" : "";
-    const progressStrip = `
-      <div class="cs-progress">
-        <div class="cs-prog-step ${s1}"><span class="cs-prog-num">1</span><span>Describe</span></div>
-        <div class="cs-prog-step ${s2}"><span class="cs-prog-num">2</span><span>Build${needsBuild ? " ●" : ""}</span></div>
-        <div class="cs-prog-step ${s3}"><span class="cs-prog-num">3</span><span>Test in Staging</span></div>
-        <div class="cs-prog-step ${s4}"><span class="cs-prog-num">4</span><span>Publish Live</span></div>
-      </div>
-    `;
-
-    // Left sticky blueprint — shows FULL PROPOSED description when a proposal is open!
-    const bpSample =
-      bpDraft.template === "trivia"
-        ? bpDraft.content?.questions?.[0]
-        : bpDraft.template === "bubble-pop"
-        ? bpDraft.content?.words?.[0]
-        : bpDraft.content?.prompts?.[0];
-    const bpItemsCount =
-      (bpDraft.content?.questions || bpDraft.content?.prompts || bpDraft.content?.words || []).length;
-    const bpFeatures = Array.isArray(bpDesc.customFeatures) && bpDesc.customFeatures.length
-      ? `<div class="desc-block" style="border-color:var(--gold-border); background:var(--gold-soft);">
-           <div class="desc-block-label" style="color:var(--gold-deep);">Custom Twists</div>
-           <ul style="margin:0; padding-left:16px; color:var(--ink); font-size:0.84rem;">
-             ${bpDesc.customFeatures.map((f) => `<li>${esc(f)}</li>`).join("")}
-           </ul>
-         </div>`
-      : "";
-
-    const bpRepoPlan = bpDraft.template !== "custom-code"
-      ? (() => {
-          const rp = bpDesc.repositoryPlan;
-          if (rp && rp.status === "pending") {
-            const detail = rp.description || (rp.themes || []).join(", ");
-            return `<div class="desc-block" style="border-color:rgba(79,70,229,0.35);">
-                 <div class="desc-block-label" style="color:var(--primary, #4f46e5);">Repository • Pending Build</div>
-                 <div style="font-size:0.84rem;"><strong>${Number(rp.targetCount || 15)} items</strong> — ${esc(detail)}</div>
-                 <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">Built with Flash-Lite on Build Game</div>
-               </div>`;
-          }
-          if (rp && rp.status === "built") {
-            const detail = rp.description || (rp.themes || []).join(", ");
-            return `<div class="desc-block">
-                 <div class="desc-block-label">Repository • Built</div>
-                 <div style="font-size:0.84rem;"><strong>${bpItemsCount} items</strong> — ${esc(detail)}</div>
-                 <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">Edit items anytime in <strong>Edit Content</strong></div>
-               </div>`;
-          }
-          return `<div class="desc-block">
-               <div class="desc-block-label">Repository</div>
-               <div style="font-size:0.84rem;"><strong>${bpItemsCount} items</strong> • Edit manually in <strong>Edit Content</strong> or describe a custom repository in chat.</div>
-             </div>`;
-        })()
-      : "";
-
-    const bpPreviewMini =
-      bpDraft.template === "blank-slate"
-        ? `<div class="desc-block"><div class="desc-block-label">Sample Card</div><strong style="font-size:1rem;">${esc(bpSample?.text || "____ PARTY")}</strong></div>`
-        : bpDraft.template === "bubble-pop"
-        ? `<div class="desc-block"><div class="desc-block-label">Sample Bubble</div><strong style="font-size:1rem;">🫧 ${esc(bpSample || "ROCKET")}</strong> <span style="color:var(--text-muted); font-size:0.78rem;">(${esc(bpDraft.settings?.bubbleColorMode || "ocean")})</span></div>`
-        : bpDraft.template === "custom-code"
-        ? `<div class="desc-block"><div class="desc-block-label">Custom Build</div><strong>${hasCode ? "HTML5 bundle ready" : "Will generate HTML5 game on Build"}</strong></div>`
-        : `<div class="desc-block"><div class="desc-block-label">Sample Prompt</div><div style="font-size:0.86rem;">${esc(bpSample?.text || "Sample question")}</div></div>`;
-
-    const verifStrip = verif && Array.isArray(verif.checks)
-      ? `<div class="cs-verif-strip ${verif.ok ? "" : "warn"}">
-           <strong style="color:${verif.ok ? "var(--success)" : "var(--coral-deep)"};">${verif.ok ? "✓" : "⚠"} Verification: ${verif.passed}/${verif.total} checks passed</strong>
-           ${verif.checks.map((c) => `<div><span style="color:${c.ok ? "var(--success)" : "var(--coral)"}; font-weight:800;">${c.ok ? "✓" : "✕"}</span> ${esc(c.name)}</div>`).join("")}
-           ${inStaging && !stagingTested ? `<button type="button" id="btn-mark-tested" class="btn btn-teal btn-sm" style="margin-top:4px; min-height:32px;">✓ Mark Staging Validated</button>` : ""}
-         </div>`
-      : "";
-
-    const blueprintToggle = hasProposal
-      ? `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding-bottom:8px; border-bottom:1px solid var(--gold-border);">
-           <span class="status-pill stage-badge-build">${showingProposed ? "Previewing New Description" : "Viewing Current Saved"}</span>
-           <div class="cs-tabs" style="padding:2px;">
-             <button type="button" class="cs-tab ${showingProposed ? "active" : ""}" data-bp-view="proposed" style="padding:4px 10px; font-size:0.75rem;">New</button>
-             <button type="button" class="cs-tab ${!showingProposed ? "active" : ""}" data-bp-view="current" style="padding:4px 10px; font-size:0.75rem;">Current</button>
-           </div>
-         </div>`
-      : "";
-
-    const blueprint = `
-      <aside class="cs-blueprint" ${showingProposed ? 'style="border-color:var(--gold);"' : ""}>
-        ${blueprintToggle}
-        <div class="cs-bp-head">
-          <span class="cs-bp-icon">${esc(bpDesc.icon || "🎮")}</span>
-          <div style="min-width:0;">
-            <h2 class="cs-bp-title">${esc(bpDesc.title)}</h2>
-            <p class="cs-bp-tag">${esc(bpDesc.tagline)}</p>
-          </div>
-        </div>
-        <div class="desc-block">
-          <div class="desc-block-label">Rules &amp; Winning</div>
-          <div>${esc(bpDesc.rules)}</div>
-          <div style="margin-top:4px; color:var(--gold); font-weight:700;">${esc(bpDesc.winRule)}</div>
-        </div>
-        <div class="cs-bp-stats">
-          <div class="cs-bp-stat"><span>Timer</span><strong>${esc(bpDesc.timerText)}</strong></div>
-          <div class="cs-bp-stat"><span>Players</span><strong>${esc(bpDesc.playersText)}</strong></div>
-          <div class="cs-bp-stat"><span>Content</span><strong>${bpItemsCount} items</strong></div>
-          <div class="cs-bp-stat"><span>Build Mode</span><strong>${bpDesc.buildMode === "custom-code" ? "Custom AI HTML5" : "Native Multiplayer"}</strong></div>
-        </div>
-        ${bpFeatures}
-        ${
-          Array.isArray(bpDesc.unsupportedRules) && bpDesc.unsupportedRules.length
-            ? `<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:12px;padding:10px 12px;font-size:0.8rem;color:#92400e;display:flex;flex-direction:column;gap:6px;">
-                 <div><strong>Heads up:</strong> Native multiplayer mode doesn't yet support: <strong>${esc(bpDesc.unsupportedRules.join(", "))}</strong>.</div>
-                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                   <button type="button" id="btn-request-unsupported" class="btn btn-sm" style="background:#d97706;color:#fff;padding:4px 10px;font-size:0.75rem;">💡 Request This Feature</button>
-                   <span style="font-size:0.74rem;color:#b45309;">Or switch Build Mode to Custom AI HTML5 for single-screen play.</span>
-                 </div>
-               </div>`
-            : ""
-        }
-        ${bpRepoPlan}
-        ${bpPreviewMini}
-        <details style="font-size:0.8rem; color:var(--text-muted);">
-          <summary style="cursor:pointer; font-weight:800; color:var(--teal);">Controls &amp; Checklist</summary>
-          <div style="margin-top:6px; display:flex; flex-direction:column; gap:5px;">
-            ${bpDesc.controls ? `<div><strong>Controls:</strong> ${esc(bpDesc.controls)}</div>` : ""}
-            ${Array.isArray(bpDesc.acceptanceCriteria) ? `<ul style="margin:2px 0 0; padding-left:16px;">${bpDesc.acceptanceCriteria.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}
-          </div>
-        </details>
-        ${verifStrip}
-      </aside>
-    `;
-
-    // Right tabbed workspace — clean 3 tabs (Repository Plan lives right inside Design Chat!)
-    const tab = state.editorTab === "bank" ? "quick" : (state.editorTab || "quick");
-    const showRepoStep = draft.template !== "custom-code";
-    const tabs = `
-      <div class="cs-tabs">
-        <button type="button" class="cs-tab ${tab === "quick" ? "active" : ""}" data-editor-tab="quick">Design Chat${hasProposal ? " ●" : ""}</button>
-        <button type="button" class="cs-tab ${tab === "details" ? "active" : ""}" data-editor-tab="details">Edit Content</button>
-        <button type="button" class="cs-tab ${tab === "team" ? "active" : ""}" data-editor-tab="team">Settings</button>
-      </div>
-    `;
-
-    const buildInlineRepoCard = () => {
-      if (!showRepoStep || hasProposal) return "";
-      if (!needsBuild && state.bankSamples.length === 0) return "";
-      if (state.bankDismissedGameId === game.id) return "";
-      if (draft.repositoryPlan?.status === "pending" && state.bankSamples.length === 0) return "";
-
-      if (state.bankGameId !== game.id) {
-        state.bankGameId = game.id;
-        state.bankTheme = "";
-        state.bankType = "";
-        state.bankFeedback = "";
-        state.bankSamples = [];
-        state.bankSummary = "";
-        state.bankCount = 15;
-      }
-      const bankMeta =
-        draft.template === "trivia"
-          ? {
-              noun: "Questions",
-              types: ["Multiple Choice Fun Facts", "True / False", "Who Am I? Riddles", "Easy (Ages 6–8)", "Mixed Difficulty"],
-              themes: ["Space", "Animals", "Science", "World Geography", "Sports", "History"],
-            }
-          : draft.template === "bubble-pop"
-          ? {
-              noun: "Words",
-              types: ["Easy Words (3–5 letters)", "Medium Words (6–8 letters)", "Challenge Words (9+ letters)", "Mixed Spelling Words"],
-              themes: ["Space", "Animals", "Ocean", "Foods", "Nature", "Adventure"],
-            }
-          : draft.template === "blank-slate"
-          ? {
-              noun: "Cue Cards",
-              types: ["Everyday Phrases", "School & Kids", "Outdoor & Summer", "Animals & Nature", "Silly & Fun"],
-              themes: ["Summer", "Animals", "Sports", "Food", "Family Night", "School"],
-            }
-          : {
-              noun: "Prompts",
-              types: ["Silly Scenarios", "Would You Rather", "Invent a Name", "Funny Advice", "Imagination Prompts"],
-              themes: ["Animals", "School", "Road Trips", "Superpowers", "Robots", "Holidays"],
-            };
-      const curType = state.bankType || bankMeta.types[0];
-      const samples = state.bankSamples || [];
-      const samplesHtml = samples
-        .map((it, idx) => {
-          let inner = "";
-          if (draft.template === "trivia") {
-            inner = `
-              <div style="font-weight:700; font-size:0.86rem;">${esc(it.text)}</div>
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:4px;">
-                ${(it.options || [])
-                  .map((o, oi) => `<div style="font-size:0.75rem; padding:3px 7px; border-radius:7px; background:${Number(it.answerIndex) === oi ? "rgba(5,150,105,0.14)" : "var(--surface-inset, #f2f2ee)"}; border:1px solid ${Number(it.answerIndex) === oi ? "var(--success, #059669)" : "var(--border)"};">${"ABCD"[oi]}: ${esc(o)}</div>`)
-                  .join("")}
-              </div>
-            `;
-          } else if (draft.template === "bubble-pop") {
-            inner = `<span class="meta-pill" style="font-weight:800;">🫧 ${esc(it)}</span>`;
-          } else {
-            inner = `<div style="font-weight:700; font-size:0.86rem;">${esc(it.text || it)}</div>`;
-          }
-          return `
-            <div class="studio-item-row" style="gap:5px; padding:8px 10px;">
-              <div class="studio-item-head">
-                <span>Sample #${idx + 1}</span>
-                <button type="button" class="btn btn-ghost btn-sm" style="min-height:24px; padding:1px 7px;" data-bank-remove="${idx}">×</button>
-              </div>
-              ${inner}
-            </div>
-          `;
-        })
-        .join("");
-
-      return `
-        <div class="proposal-card" style="padding:14px; gap:10px; border-color:var(--primary-border, #c7d2fe); background:var(--primary-soft, #eef2ff);">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-            <div>
-              <div class="final-def-eyebrow" style="color:var(--primary, #4f46e5);">Next Step • Describe ${esc(bankMeta.noun)} Repository</div>
-              <div style="font-size:0.82rem; color:var(--text-muted);">Describe exactly what ${esc(bankMeta.noun.toLowerCase())} belong in this game. Kid-safe (ages 6–12).</div>
-            </div>
-            <button type="button" id="btn-bank-skip" class="btn btn-ghost btn-sm" style="min-height:28px; padding:2px 10px;">Skip</button>
-          </div>
-
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end;">
-            <div style="flex:1; min-width:220px;">
-              <label class="field-label" for="bank-theme-input">Repository Description</label>
-              <input id="bank-theme-input" class="text-input" type="text" placeholder="e.g. Mix of easy dinosaur &amp; volcano facts for ages 6–9" value="${esc(state.bankTheme)}" />
-            </div>
-            <div style="width:120px;">
-              <label class="field-label" for="bank-count-select">Size</label>
-              <select id="bank-count-select" class="text-input">
-                ${[10, 15, 20, 30, 50].map((c) => `<option value="${c}" ${Number(state.bankCount) === c ? "selected" : ""}>${c} items</option>`).join("")}
-              </select>
-            </div>
-          </div>
-
-          <div class="chip-row">
-            ${bankMeta.themes.slice(0, 4).map((th) => `<button type="button" class="prompt-chip" data-bank-theme="${esc(th)}">+ ${esc(th)}</button>`).join("")}
-          </div>
-
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <button type="button" id="btn-bank-generate" class="btn btn-ghost btn-sm" ${state.bankBusy ? "disabled" : ""}>
-              ${state.bankBusy ? "Generating…" : samples.length ? "↻ New Samples" : "✨ Preview 5 Samples"}
-            </button>
-            <button type="button" id="btn-bank-save-plan" class="btn btn-gold btn-sm" ${state.bankBusy ? "disabled" : ""}>
-              ✓ Save Plan for Build →
-            </button>
-          </div>
-
-          ${state.bankSummary ? `<div style="font-size:0.8rem; color:var(--text-muted);">${esc(state.bankSummary)}</div>` : ""}
-          ${
-            samples.length
-              ? `<div class="studio-item-list" style="max-height:240px;">${samplesHtml}</div>
-                 <form id="bank-feedback-form" class="cs-composer">
-                   <input id="bank-feedback-input" class="text-input" type="text" placeholder="Steer samples (e.g. 'easier', 'more ocean facts')…" value="${esc(state.bankFeedback)}" ${state.bankBusy ? "disabled" : ""} />
-                   <button type="submit" class="btn btn-ghost btn-sm" ${state.bankBusy ? "disabled" : ""}>↻ Refine</button>
-                 </form>`
-              : ""
-          }
-        </div>
-      `;
-    };
-
-    let tabBody = "";
-    if (tab === "details") {
-      const ed = ensureEditorDraft(game);
-      const themes = Object.keys(state.themes || { midnight: {}, coral: {}, purple: {}, forest: {}, ocean: {} });
-      tabBody = `
-        <form id="studio-details-form" style="display:flex; flex-direction:column; gap:12px;">
-          <div class="studio-form-grid">
-            <div>
-              <label class="field-label" for="ed-title">Title</label>
-              <input id="ed-title" class="text-input" type="text" maxlength="40" value="${esc(ed.title || "")}" required />
-            </div>
-            <div style="max-width:100px;">
-              <label class="field-label" for="ed-icon">Icon</label>
-              <input id="ed-icon" class="text-input" type="text" maxlength="8" value="${esc(ed.icon || "🎮")}" />
-            </div>
-            <div>
-              <label class="field-label" for="ed-theme">Theme</label>
-              <select id="ed-theme" class="text-input">
-                ${themes.map((t) => `<option value="${esc(t)}" ${ed.theme === t ? "selected" : ""}>${esc(state.themes?.[t]?.name || t)}</option>`).join("")}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label class="field-label" for="ed-tagline">Tagline</label>
-            <input id="ed-tagline" class="text-input" type="text" maxlength="180" value="${esc(ed.tagline || "")}" />
-          </div>
-
-          <div class="studio-form-grid">
-            <div>
-              <label class="field-label" for="ed-target-score">Target Score</label>
-              <input id="ed-target-score" class="text-input" type="number" min="3" max="100" value="${Number(ed.settings?.targetScore ?? 25)}" />
-            </div>
-            <div>
-              <label class="field-label" for="ed-timer">Timer (s, 0 = off)</label>
-              <input id="ed-timer" class="text-input" type="number" min="0" max="180" value="${Number(ed.settings?.timerSeconds ?? 30)}" />
-            </div>
-            ${
-              ed.template === "trivia"
-                ? `<div>
-                     <label class="field-label" for="ed-points">Points / Right</label>
-                     <input id="ed-points" class="text-input" type="number" min="1" max="20" value="${Number(ed.settings?.pointsCorrect ?? 2)}" />
-                   </div>`
-                : ""
-            }
-            <div>
-              <label class="field-label" for="ed-min-players">Min Players</label>
-              <input id="ed-min-players" class="text-input" type="number" min="1" max="30" value="${Number(ed.minPlayers ?? 2)}" />
-            </div>
-            <div>
-              <label class="field-label" for="ed-max-players">Max Players</label>
-              <input id="ed-max-players" class="text-input" type="number" min="1" max="30" value="${Number(ed.maxPlayers ?? 16)}" />
-            </div>
-            <div>
-              <label class="field-label" for="ed-build-mode">Build Mode</label>
-              <select id="ed-build-mode" class="text-input">
-                <option value="template" ${(ed.buildMode || bpDesc.buildMode || "template") !== "custom-code" ? "selected" : ""}>Native Multiplayer</option>
-                <option value="custom-code" ${(ed.buildMode || bpDesc.buildMode) === "custom-code" ? "selected" : ""}>Custom AI HTML5</option>
-              </select>
-            </div>
-          </div>
-          ${
-            ed.template === "trivia"
-              ? `<div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; padding:10px 12px; background:var(--surface-inset, #f2f2ee); border-radius:12px;">
-                   <label class="checkbox-row"><input id="ed-team-mode" type="checkbox" ${ed.settings?.teamMode ? "checked" : ""} /><span>Teams</span></label>
-                   <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.84rem;font-weight:600;">
-                     <span># Teams</span>
-                     <select id="ed-team-count" class="text-input" style="width:auto;padding:3px 8px;font-size:0.82rem;">
-                       ${[2, 3, 4].map((n) => `<option value="${n}" ${Number(ed.settings?.teamCount || 2) === n ? "selected" : ""}>${n}</option>`).join("")}
-                     </select>
-                   </label>
-                   <label class="checkbox-row"><input id="ed-lightning-mode" type="checkbox" ${ed.settings?.lightningMode ? "checked" : ""} /><span>⚡ Lightning Round (rapid-fire)</span></label>
-                   <label class="checkbox-row"><input id="ed-scribe-mode" type="checkbox" ${ed.settings?.scribeMode ? "checked" : ""} /><span>1 Scribe per Team</span></label>
-                   <label class="checkbox-row"><input id="ed-alternating-turns" type="checkbox" ${ed.settings?.alternatingTurns ? "checked" : ""} /><span>Alternating Turns</span></label>
-                   <label class="checkbox-row"><input id="ed-speed-bonus" type="checkbox" ${ed.settings?.speedBonus ? "checked" : ""} /><span>+1 Speed bonus</span></label>
-                   <label class="checkbox-row"><input id="ed-streak-bonus" type="checkbox" ${ed.settings?.streakBonus ? "checked" : ""} /><span>+1 Streak bonus (3+)</span></label>
-                   <label class="checkbox-row"><input id="ed-audio-mode" type="checkbox" ${ed.settings?.audioMode ? "checked" : ""} /><span>🎵 Song Clips (Host audio)</span></label>
-                 </div>`
-              : ""
-          }
-
-          <div style="border-top:1px solid var(--border); padding-top:12px; display:flex; flex-direction:column; gap:10px;">
-            ${renderEditorContentForm(ed)}
-          </div>
-
-          <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
-            <button type="button" id="btn-reset-editor-form" class="btn btn-ghost btn-sm">Reset</button>
-            <button type="submit" class="btn btn-gold" ${state.studioBusy ? "disabled" : ""}>${state.studioBusy ? "Saving…" : "Save Description"}</button>
-          </div>
-        </form>
-      `;
-    } else if (tab === "team") {
-      const canDelete = state.user?.role === "admin" || (game.ownerEmail || "").toLowerCase() === (state.user?.email || "").toLowerCase();
-      tabBody = `
-        <div style="display:flex; flex-direction:column; gap:14px;">
-          <div>
-            <h3 style="margin:0 0 8px; font-size:0.95rem;">Collaborators</h3>
-            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
-              ${(game.editors || []).map((em) => `<span class="pill pill-round">${esc(em)}</span>`).join("")}
-            </div>
-            <form id="add-editor-form" class="cs-composer">
-              <input id="coeditor-email-input" class="text-input" style="min-height:40px; font-size:0.9rem;" type="email" placeholder="friend@example.com" required />
-              <button type="submit" class="btn btn-teal btn-sm">Add Editor</button>
-            </form>
-          </div>
-
-          <div>
-            <h3 style="margin:0 0 8px; font-size:0.95rem;">Recent History</h3>
-            <div class="changelog-list">
-              ${(game.changelog || [])
-                .slice(0, 6)
-                .map((c) => `<div>• <strong>v${c.version}</strong> — ${esc(c.note)}</div>`)
-                .join("")}
-            </div>
-          </div>
-
-          <div style="border-top:1px solid var(--border); padding-top:12px; display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap; align-items:center;">
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              ${game.historyCount > 0 ? `<button id="btn-rollback-game" class="btn btn-ghost btn-sm">↺ Rollback Previous</button>` : ""}
-              ${canDelete && game.isBuiltin ? `<button type="button" id="btn-reset-builtin" class="btn btn-ghost btn-sm">↺ Reset to Built-in Template</button>` : ""}
-              <button type="button" id="btn-toggle-publish" class="btn btn-ghost btn-sm">${game.published ? "Unpublish" : "Publish to Arcade"}</button>
-            </div>
-            ${canDelete ? `<button type="button" id="btn-delete-game" class="btn btn-coral btn-sm">Delete Game</button>` : ""}
-          </div>
-        </div>
-      `;
-    } else {
-      const examples = (Array.isArray(savedDesc.editExamples) && savedDesc.editExamples.length
-        ? savedDesc.editExamples
-        : ["Add a fun streak bonus for back-to-back right answers", "Switch theme to coral and make rounds faster"]).slice(0, 3);
-      const chatHtml = (state.editChat || [])
-        .map((m) => `<div class="cs-msg ${m.role === "user" ? "user" : "assistant"}">${esc(m.text)}</div>`)
-        .join("");
-
-      const proposalBanner = hasProposal
-        ? `<div class="proposal-card" style="padding:12px 14px;">
-             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-               <div style="font-size:0.86rem;">
-                 <strong style="color:var(--gold);">New description ready on the left.</strong>
-                 <span style="color:var(--text-muted);"> Keep chatting to refine, or confirm when it looks complete.</span>
-               </div>
-               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                 <button type="button" id="btn-discard-proposal" class="btn btn-ghost btn-sm" ${state.studioBusy ? "disabled" : ""}>Discard</button>
-                 <button type="button" id="btn-confirm-proposal" class="btn btn-gold btn-sm" ${state.studioBusy ? "disabled" : ""}>✓ Confirm Description</button>
-               </div>
-             </div>
-             <div class="proposal-diff-list">
-               ${state.editProposal.diff
-                 .map(
-                   (d) => `<div class="proposal-diff-row">
-                     <span class="proposal-diff-field">${esc(d.field)}</span>
-                     <div><span class="proposal-diff-old">${esc(d.before)}</span> → <span class="proposal-diff-new">${esc(d.after)}</span></div>
-                   </div>`
-                 )
-                 .join("")}
-             </div>
-           </div>`
-        : "";
-
-      tabBody = `
-        <div id="edit-chat-log" class="cs-chat-log">
-          ${chatHtml}
-          ${state.studioBusy ? `<div class="cs-msg assistant" style="opacity:0.7;">Updating proposed description…</div>` : ""}
-        </div>
-
-        ${proposalBanner}
-        ${buildInlineRepoCard()}
-
-        <div class="chip-row">
-          ${examples.map((c) => `<button type="button" class="prompt-chip" data-quick-edit="${esc(c)}" ${state.studioBusy ? "disabled" : ""}>${esc(c)}</button>`).join("")}
-        </div>
-
-        <form id="studio-edit-form" class="cs-composer">
-          <input
-            id="edit-instruction-input"
-            class="text-input"
-            type="text"
-            placeholder="Describe a change (you'll preview the full new description on the left)…"
-            ${state.studioBusy ? "disabled" : ""}
-            required
-          />
-          <button type="submit" class="btn btn-teal" ${state.studioBusy ? "disabled" : ""}>${state.studioBusy ? "…" : "Send"}</button>
-        </form>
-      `;
-    }
-
-    const showBuildingPanel = game.buildStatus === "building" || state.buildActive;
-    const startedAtMs = game.buildStartedAt || state.buildStartedAt || Date.now();
-    const buildPanel = showBuildingPanel
-      ? (() => {
-          const sec = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
-          const st1 = sec >= 1 ? "done" : "active";
-          const st2 = sec >= 1 ? "active" : "";
-          const st3 = sec >= 22 ? "active" : "";
-          return `
-            <div class="cs-build-progress" role="status" aria-live="polite">
-              <div class="cs-build-head">
-                <div class="cs-build-title">
-                  <span class="cs-spinner" aria-hidden="true"></span>
-                  <span>Building "${esc(draft.title)}" into Staging…</span>
-                </div>
-                <span id="cs-build-elapsed" class="pill pill-round" style="font-variant-numeric:tabular-nums;">${sec}s elapsed</span>
-              </div>
-              <div class="cs-build-steps">
-                <div class="cs-bstep ${st1}"><span>${st1 === "done" ? "✓" : "●"}</span><span>Reading finalized description</span></div>
-                <div class="cs-bstep ${st2}"><span>${st2 === "active" ? "●" : "○"}</span><span>Coding Agent building game</span></div>
-                <div class="cs-bstep ${st3}"><span>${st3 === "active" ? "●" : "○"}</span><span>Security &amp; Staging checks</span></div>
-              </div>
-              <div style="font-size:0.78rem; color:var(--text-muted);">You can leave this page and come back anytime — the build continues on the server and will show 🧪 Ready to Test when done.</div>
-            </div>
-          `;
-        })()
-      : "";
-
-    const bannerText =
-      game.buildStatus === "failed" && game.buildMessage
-        ? game.buildMessage
-        : changesRequested && inStaging
-        ? `Editor feedback: ${game.reviewNote}`
-        : state.studioSummary || (game.buildStatus === "ready" && inStaging ? game.buildMessage : "");
-    const bannerIsError = game.buildStatus === "failed" || state.studioError;
-
-    return `
-      ${topBar}
-      ${progressStrip}
-      ${buildPanel}
-      ${bannerText ? `<div class="cs-note-banner ${bannerIsError ? "error" : ""}">${esc(bannerText)}</div>` : ""}
-      <div class="cs-split">
-        ${blueprint}
-        <section class="cs-workspace">
-          ${tabs}
-          ${tabBody}
-        </section>
-      </div>
-    `;
-  }
-
-  function renderAdminInvites() {
-    return `
-      <div class="panel-card">
-        <h2>✉ Invite Community Creators</h2>
-        <p>Paste one or more email addresses (comma or newline separated) to generate single-use invite links so friends can sign in and add or create games.</p>
-        <form id="batch-invite-form" style="display:flex; flex-direction:column; gap:10px;">
-          <textarea id="batch-invite-emails" class="custom-prompts-area" placeholder="alice@example.com&#10;bob@example.com"></textarea>
-          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-            <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:var(--text-muted); font-weight:800;">
-              Role:
-              <select id="batch-invite-role" class="text-input" style="min-height:38px; padding:4px 10px; width:auto;">
-                <option value="author" selected>Author (creates &amp; tests)</option>
-                <option value="editor">Editor (reviews &amp; publishes)</option>
-              </select>
-            </label>
-            <button type="submit" class="btn btn-gold btn-sm">Generate Invite Links</button>
-          </div>
-        </form>
-      </div>
-
-      <div class="panel-card">
-        <h2 style="font-size:1.2rem;">Invites (${state.adminInvites.length})</h2>
-        <div style="display:flex; flex-direction:column; gap:8px;">
-          ${
-            state.adminInvites.length === 0
-              ? `<p>No invites yet — create one above!</p>`
-              : state.adminInvites
-                  .map((inv) => {
-                    const link = `${state.serverInfo.baseUrl}/?invite=${inv.code}`;
-                    const status = inv.revoked ? "Revoked" : inv.usedBy ? `Claimed by ${inv.usedBy}` : "Active";
-                    return `
-                      <div class="invite-row">
-                        <div>
-                          <strong>${esc(inv.email || "Any email")}</strong>
-                          <span class="pill" style="margin-left:6px; background:var(--surface-inset); color:var(--ink); font-size:0.74rem;">${esc(inv.code)}</span>
-                          <span style="color:var(--text-muted); margin-left:6px;">${esc(status)}</span>
-                        </div>
-                        <div style="display:flex; gap:6px;">
-                          ${
-                            !inv.revoked && !inv.usedBy
-                              ? `<button class="btn btn-teal btn-sm" style="min-height:34px;" data-copy-invite="${esc(link)}">Copy Link</button>
-                                 <button class="btn btn-coral btn-sm" style="min-height:34px;" data-revoke-invite="${esc(inv.code)}">Revoke</button>`
-                              : ""
-                          }
-                        </div>
-                      </div>
-                    `;
-                  })
-                  .join("")
-          }
-        </div>
-      </div>
     `;
   }
 
@@ -2562,7 +980,7 @@
     const wordHtml = `<span class="cue-word">${esc(prompt.word || "")}</span>`;
     return `
       <div class="cue-card">
-        <div class="cue-card-eyebrow">Complete the phrase</div>
+        <div class="cue-card-eyebrow">Complete the phrase <span class="cue-spell-badge">✨ Auto Spell-Check On</span></div>
         <div class="cue-phrase">
           ${prompt.blank === "before" ? `${blankHtml} ${wordHtml}` : `${wordHtml} ${blankHtml}`}
         </div>
@@ -3162,7 +1580,7 @@
       if (me) {
         inputHtml = me.locked
           ? `<div class="locked-card"><div class="pill pill-round">Locked In ✓</div><div class="locked-word">${esc(me.answer)}</div><button id="btn-unlock-answer" class="btn btn-ghost btn-sm">Edit Word</button></div>`
-          : `<form id="answer-form" class="answer-box"><input id="answer-input" class="dry-erase-input" type="text" maxlength="32" placeholder="Type one word..." value="${esc(state.draftAnswer)}" autocomplete="off" /><button type="submit" class="btn btn-teal btn-lg">Lock In Answer</button></form>`;
+          : `<form id="answer-form" class="answer-box"><input id="answer-input" class="dry-erase-input" type="text" maxlength="32" placeholder="Type one word..." value="${esc(state.draftAnswer)}" spellcheck="true" autocorrect="on" autocapitalize="words" /><button type="submit" class="btn btn-teal btn-lg">Lock In Answer</button></form>`;
       }
     } else if (template === "prompt-vote") {
       promptHtml = `<div class="cue-card"><div class="cue-card-eyebrow">${esc(room.gameTitle)}</div><div style="font-family:var(--font-display); font-size:clamp(1.7rem,4vw,2.6rem); font-weight:900;">${esc(room.currentPrompt?.text || "")}</div></div>`;
@@ -3488,7 +1906,7 @@
           ${template === "trivia" ? renderHostAudioCard(room, true) : ""}
           <div class="pill pill-code" style="margin-bottom:8px;">${esc(room.currentPrompt?.text || "")}</div>
           <h2>Time to Reveal!</h2>
-          <p>${canEditGroups ? "Tap two cards to merge similar words, then award points." : "Let's see how everyone answered!"}</p>
+          <p>${canEditGroups ? "Auto spell-check is on. Tap two cards to merge similar words, or ✕ to split, then award points." : "Let's see how everyone answered!"}</p>
         </div>
         <div class="groups-grid">
           ${room.groups
@@ -3514,16 +1932,27 @@
                 ? `+1 CROWD (${count})`
                 : "0 UNIQUE";
               const selected = state.selectedGroupId === g.id;
+              const corrections = !isTrivia && g.corrections && typeof g.corrections === "object" ? g.corrections : {};
+              const corrEntries = Object.entries(corrections);
+              const spellNoteHtml =
+                !isTrivia && g.spellFixed && corrEntries.length > 0
+                  ? count === 1
+                    ? `<div class="group-spell-note">✨ Fixed from "${esc(corrEntries[0][1])}"</div>`
+                    : `<div class="group-spell-note">✨ Auto spell-matched</div>`
+                  : "";
               return `
                 <div class="group-card ${cls} ${canEditGroups ? "interactive" : ""} ${selected ? "selected" : ""}" style="animation-delay:${i * 70}ms" data-group-id="${esc(g.id)}">
                   <span class="group-points-badge">${badge}</span>
                   <div class="group-word">${esc(g.label)}</div>
+                  ${spellNoteHtml}
                   <div class="group-players">
                     ${g.playerIds
                       .map((pid) => {
                         const p = playerMap[pid];
                         if (!p) return "";
-                        return `<span class="mini-chip"><span class="mini-dot" style="background:${esc(p.color)}"></span><span>${esc(p.name)}</span>${room.teamScores ? renderTeamBadge(p.team) : ""}${
+                        const origWord = corrections[pid];
+                        const origHtml = origWord && count > 1 ? `<span class="chip-orig">("${esc(origWord)}")</span>` : "";
+                        return `<span class="mini-chip"><span class="mini-dot" style="background:${esc(p.color)}"></span><span>${esc(p.name)}</span>${origHtml}${room.teamScores ? renderTeamBadge(p.team) : ""}${
                           canEditGroups && count > 1
                             ? `<button class="split-btn" data-split-group="${esc(g.id)}" data-split-player="${esc(pid)}">✕</button>`
                             : ""
@@ -3931,38 +2360,6 @@
         sendAction({ type: "trivia_set_scribe", playerId: btn.dataset.triviaScribe });
       });
     });
-
-    // Feature request modal trigger buttons (global handler lives in openFeatureModal / mountGlobalFeatureModal)
-    document.getElementById("btn-open-feature-req")?.addEventListener("click", () => openFeatureModal());
-    document.getElementById("btn-dash-feature-req")?.addEventListener("click", () => openFeatureModal());
-    document.getElementById("btn-request-unsupported")?.addEventListener("click", () => {
-      const activeGame = state.studioGames.find((g) => g.id === state.selectedStudioGameId);
-      const unsupported = activeGame?.description?.unsupportedRules || [];
-      openFeatureModal({
-        category: "game-logic",
-        gameId: activeGame?.id || "",
-        gameTitle: activeGame?.title || "",
-        title: unsupported.length ? `Support: ${unsupported[0]}` : "New game logic capability",
-        details: unsupported.length
-          ? `Needed for "${activeGame?.title || "game"}": ${unsupported.join(", ")}.`
-          : "",
-      });
-    });
-    document.querySelectorAll("[data-fr-status]").forEach((sel) => {
-      sel.addEventListener("change", async () => {
-        const id = sel.dataset.frStatus;
-        const status = sel.value;
-        const { ok, data } = await apiFetch("/api/studio/feature-request/status", {
-          method: "POST",
-          body: JSON.stringify({ id, status }),
-        });
-        if (!ok) return showToast(data.error || "Could not update status.", true);
-        const item = (state.featureRequests || []).find((r) => r.id === id);
-        if (item) item.status = data.request.status;
-        render();
-        showToast(`Marked as ${data.request.status}.`);
-      });
-    });
     document.querySelectorAll("[data-cn-team]").forEach((btn) => {
       btn.addEventListener("click", () => {
         sendAction({
@@ -4047,24 +2444,13 @@
       return `/room/${encodeURIComponent(state.room.code)}`;
     }
     if (state.view === "custom" && state.customFrameGame) {
-      if (state.customFrameGame.mode === "draft") {
-        return `/studio/games/${encodeURIComponent(state.customFrameGame.id)}/test`;
-      }
       return `/game/${encodeURIComponent(state.customFrameGame.id)}`;
     }
     if (state.view === "bubble") {
       return "/game/bubble-hop";
     }
-    if (state.view === "studio" && state.user) {
-      if (state.studioTab === "new") return "/studio/new";
-      if (state.studioTab === "import") return "/studio/import";
-      if (state.studioTab === "invites") return "/studio/invites";
-      if (state.studioTab === "edit" && state.selectedStudioGameId) {
-        const tabMap = { quick: "chat", details: "content", team: "settings" };
-        const q = tabMap[state.editorTab] || "chat";
-        return `/studio/games/${encodeURIComponent(state.selectedStudioGameId)}${q !== "chat" ? `?tab=${q}` : ""}`;
-      }
-      return "/studio";
+    if (state.view === "feedback") {
+      return "/feedback";
     }
     if (state.view === "arcade" && state.pendingJoinCode) {
       return `/?room=${encodeURIComponent(state.pendingJoinCode)}`;
@@ -4083,41 +2469,21 @@
 
   async function applyRouteFromUrl() {
     const pathname = window.location.pathname || "/";
-    const params = new URLSearchParams(window.location.search);
 
-    if (pathname === "/studio" || pathname.startsWith("/studio/")) {
-      if (!state.user) {
-        openAuthModal();
-        return;
-      }
-      state.view = "studio";
-      await loadStudioData();
-      if (pathname === "/studio/new") {
-        state.studioTab = "new";
-      } else if (pathname === "/studio/import") {
-        state.studioTab = "import";
-      } else if (pathname === "/studio/invites") {
-        state.studioTab = state.user.role === "admin" ? "invites" : "dashboard";
-      } else if (pathname.startsWith("/studio/games/")) {
-        const rest = pathname.slice("/studio/games/".length).split("/");
-        const gid = decodeURIComponent(rest[0] || "");
-        if (gid) state.selectedStudioGameId = gid;
-        if (rest[1] === "test" && gid) {
-          const g = state.studioGames.find((x) => x.id === gid);
-          if (g && g.draft?.template === "custom-code" && g.draft?.content?.gameHtml) {
-            state.customFrameGame = { id: g.id, title: g.draft.title, mode: "draft", previewToken: g.draftPreviewToken || "" };
-            state.view = "custom";
-            return;
-          }
-        }
-        state.studioTab = "edit";
-        const t = params.get("tab");
-        if (t === "content") state.editorTab = "details";
-        else if (t === "settings") state.editorTab = "team";
-        else state.editorTab = "quick";
-      } else {
-        state.studioTab = "dashboard";
-      }
+    if (
+      pathname === "/feedback" ||
+      pathname === "/report" ||
+      pathname === "/bugs" ||
+      pathname === "/ideas" ||
+      pathname === "/studio" ||
+      pathname.startsWith("/studio/") ||
+      pathname === "/invites"
+    ) {
+      state.view = "feedback";
+      state.customFrameGame = null;
+      clearPendingJoin();
+      if (pathname === "/bugs") window.ChaiFeedback?.setKind("bug");
+      else if (pathname === "/ideas") window.ChaiFeedback?.setKind("feature");
       return;
     }
 
@@ -4271,37 +2637,17 @@
       stopBubbleGame();
       stopStarshotLaunch();
       const fg = state.customFrameGame;
-      const isDraft = fg.mode === "draft" && state.user;
-      if (isDraft && state.stagingErrorGameId !== fg.id) {
-        state.stagingErrorGameId = fg.id;
-        state.stagingErrors = [];
-      }
-      const errs = isDraft ? state.stagingErrors || [] : [];
       root.innerHTML = `
         <section class="bubble-stage" style="max-width:1100px;">
           <div class="bubble-hud" style="gap:8px;">
-            <div style="font-size:1.05rem;">${esc(fg.title)} <span class="pill pill-round" style="margin-left:6px;">${isDraft ? "🧪 Staging Test" : "Live"}</span></div>
+            <div style="font-size:1.05rem;">${esc(fg.title)} <span class="pill pill-round" style="margin-left:6px;">Live</span></div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              ${isDraft ? `<button id="btn-custom-fix" class="btn btn-gold btn-sm">🔧 Fix Bug</button>` : ""}
               <button id="btn-custom-exit" class="btn btn-ghost btn-sm">← Back</button>
             </div>
           </div>
-          ${
-            isDraft
-              ? `<div id="staging-error-bar" class="cs-note-banner error ${errs.length ? "" : "hidden"}" style="display:${errs.length ? "flex" : "none"}; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
-                   <div style="min-width:0; flex:1;">
-                     <strong>⚠ Runtime error captured in Staging:</strong>
-                     <div id="staging-error-list" style="margin-top:4px; font-family:ui-monospace,monospace; font-size:0.82rem;">
-                       ${errs.map((x) => `<div>• ${esc(x)}</div>`).join("")}
-                     </div>
-                   </div>
-                   <button id="btn-error-autofix" class="btn btn-gold btn-sm" style="flex-shrink:0;">🔧 Fix in Coding Agent</button>
-                 </div>`
-              : ""
-          }
           <div class="bubble-canvas-wrap" style="height:min(76dvh,680px); background:#eef2ff;">
             <iframe
-              src="/api/arcade/custom-html?id=${encodeURIComponent(fg.id)}&mode=${encodeURIComponent(fg.mode)}${isDraft && fg.previewToken ? `&preview=${encodeURIComponent(fg.previewToken)}` : ""}"
+              src="/api/arcade/custom-html?id=${encodeURIComponent(fg.id)}&mode=live"
               sandbox="allow-scripts"
               title="${esc(fg.title)}"
               style="width:100%; height:100%; border:0; display:block;"
@@ -4311,25 +2657,9 @@
       `;
       document.getElementById("btn-custom-exit")?.addEventListener("click", () => {
         state.customFrameGame = null;
-        state.view = isDraft ? "studio" : "arcade";
+        state.view = "arcade";
         render();
       });
-      const openFixPrompt = async () => {
-        const captured = (state.stagingErrors || []).join(" | ");
-        const defaultNote = captured
-          ? "Fix this runtime error so the game starts and plays cleanly."
-          : "The game doesn't start when I click Play — fix the start button and any JS errors.";
-        const note = window.prompt(
-          captured
-            ? `Captured error:\n${captured}\n\nOptional note for the Coding Agent:`
-            : "Describe what went wrong in Staging so the Coding Agent can patch it:",
-          defaultNote
-        );
-        if (note === null) return;
-        await triggerFixStagingBuild(fg.id, captured, note.trim());
-      };
-      document.getElementById("btn-custom-fix")?.addEventListener("click", openFixPrompt);
-      document.getElementById("btn-error-autofix")?.addEventListener("click", openFixPrompt);
       return;
     }
 
@@ -4337,11 +2667,11 @@
       stopStarshotLaunch();
       root.innerHTML = renderBubbleView();
       mountBubbleGame();
-    } else if (state.view === "studio" && state.user) {
+    } else if (state.view === "feedback" && window.ChaiFeedback) {
       stopBubbleGame();
       stopStarshotLaunch();
-      root.innerHTML = renderStudio();
-      bindStudioEvents();
+      root.innerHTML = window.ChaiFeedback.renderFullView();
+      window.ChaiFeedback.mountFullView();
     } else {
       stopBubbleGame();
       stopStarshotLaunch();
@@ -4351,22 +2681,17 @@
   }
 
   function bindArcadeEvents() {
-    const openCreateFromFront = async () => {
-      if (!state.user) {
-        openAuthModal();
-        return;
-      }
-      state.studioTab = "new";
-      state.view = "studio";
-      await loadStudioData();
+    const openFeedbackHub = () => {
+      clearPendingJoin();
+      state.view = "feedback";
       render();
     };
-    document.getElementById("btn-hero-create")?.addEventListener("click", openCreateFromFront);
-    document.getElementById("card-create-game")?.addEventListener("click", openCreateFromFront);
-    document.getElementById("card-create-game")?.addEventListener("keydown", (e) => {
+    document.getElementById("btn-hero-feedback")?.addEventListener("click", openFeedbackHub);
+    document.getElementById("card-feedback-hub")?.addEventListener("click", openFeedbackHub);
+    document.getElementById("card-feedback-hub")?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        openCreateFromFront();
+        openFeedbackHub();
       }
     });
     document.getElementById("btn-hero-host")?.addEventListener("click", () => {
@@ -4472,993 +2797,6 @@
           state.role = "host";
           saveSession({ roomCode: data.code, role: "host", clientId: state.clientId });
           connectSSE();
-        }
-      });
-    });
-
-    document.querySelectorAll("[data-edit-game]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        state.selectedStudioGameId = btn.dataset.editGame;
-        state.studioTab = "edit";
-        state.view = "studio";
-        await loadStudioData();
-        render();
-      });
-    });
-  }
-
-  function bindStudioEvents() {
-    document.getElementById("btn-sign-out")?.addEventListener("click", () => {
-      state.authToken = null;
-      state.user = null;
-      saveSession({ authToken: "" });
-      state.view = "arcade";
-      render();
-    });
-
-    document.getElementById("btn-tab-dashboard")?.addEventListener("click", async () => {
-      state.studioTab = "dashboard";
-      state.editorDraft = null;
-      state.studioSummary = "";
-      await loadStudioData();
-      render();
-    });
-    document.getElementById("btn-empty-new")?.addEventListener("click", () => {
-      state.studioTab = "new";
-      state.editorDraft = null;
-      state.studioSummary = "";
-      render();
-    });
-    document.getElementById("btn-empty-import")?.addEventListener("click", () => {
-      state.studioTab = "import";
-      state.editorDraft = null;
-      state.studioSummary = "";
-      render();
-    });
-    document.querySelectorAll("[data-studio-preview]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const gid = btn.dataset.studioPreview;
-        const g = state.studioGames.find((x) => x.id === gid);
-        if (g && g.draft?.template === "custom-code" && g.draft?.content?.gameHtml) {
-          state.customFrameGame = { id: g.id, title: g.draft.title, mode: "draft", previewToken: g.draftPreviewToken || "" };
-          state.view = "custom";
-          render();
-          return;
-        }
-        const data = await sendAction({
-          type: "create_room",
-          gameId: gid,
-          previewDraft: true,
-        });
-        if (data && data.code) {
-          state.roomCode = data.code;
-          state.role = "host";
-          connectSSE();
-        }
-      });
-    });
-    document.querySelectorAll("[data-studio-filter]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.studioFilter = btn.dataset.studioFilter;
-        render();
-      });
-    });
-    document.querySelectorAll("[data-bp-view]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.bpView = btn.dataset.bpView;
-        render();
-      });
-    });
-    document.querySelectorAll("[data-pick-template]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.createTemplate = btn.dataset.pickTemplate;
-        render();
-      });
-    });
-    document.querySelectorAll("[data-editor-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.editorTab = btn.dataset.editorTab;
-        if (state.editorTab === "details") {
-          const g = state.studioGames.find((x) => x.id === state.selectedStudioGameId);
-          if (g) ensureEditorDraft(g);
-        }
-        render();
-      });
-    });
-
-    const applyEditInstruction = async (instruction) => {
-      const clean = String(instruction || "").trim();
-      if (!clean || !state.selectedStudioGameId || state.studioBusy) return;
-      state.editChat.push({ role: "user", text: clean });
-      state.studioBusy = true;
-      render();
-      const { ok, data } = await apiFetch("/api/studio/propose-edit", {
-        method: "POST",
-        body: JSON.stringify({
-          gameId: state.selectedStudioGameId,
-          instruction: clean,
-          proposedConfig: state.editProposal?.config || null,
-        }),
-      });
-      state.studioBusy = false;
-      if (!ok) {
-        state.editChat.pop();
-        render();
-        const inp = document.getElementById("edit-instruction-input");
-        if (inp) inp.value = clean;
-        showToast(data.error || "Could not propose edit.", true);
-        return;
-      }
-      state.editChat.push({ role: "assistant", text: data.reply || "Here is my proposed update — review below!" });
-      state.editProposal = {
-        config: data.proposedConfig,
-        description: data.proposedDescription,
-        diff: data.diff || [],
-        hasChanges: Boolean(data.hasChanges),
-      };
-      render();
-      const logEl = document.getElementById("edit-chat-log");
-      if (logEl) logEl.scrollTop = logEl.scrollHeight;
-    };
-
-    document.getElementById("btn-confirm-proposal")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId || !state.editProposal?.config || state.studioBusy) return;
-      state.studioBusy = true;
-      render();
-      const { ok, data } = await apiFetch("/api/studio/confirm-spec", {
-        method: "POST",
-        body: JSON.stringify({
-          gameId: state.selectedStudioGameId,
-          config: state.editProposal.config,
-        }),
-      });
-      state.studioBusy = false;
-      if (!ok) {
-        render();
-        showToast(data.error || "Could not confirm description update.", true);
-        return;
-      }
-      state.editProposal = null;
-      state.editorDraft = null;
-      state.lastVerification = null;
-      state.studioSummary = data.summary;
-      state.editChat.push({
-        role: "assistant",
-        text: `Confirmed! Saved as Spec v${data.game.descVersion}. Press "Build Game" at the top to apply this update to Staging.`,
-      });
-      await loadStudioData();
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-discard-proposal")?.addEventListener("click", () => {
-      state.editProposal = null;
-      state.editChat.push({ role: "assistant", text: "Discarded that proposal. Your saved description is untouched!" });
-      render();
-      showToast("Proposal discarded — no changes saved.");
-    });
-
-    document.getElementById("btn-mark-tested")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const { ok, data } = await apiFetch("/api/studio/mark-tested", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId }),
-      });
-      if (!ok) return showToast(data.error || "Could not mark staging tested.", true);
-      state.studioSummary = data.summary;
-      await loadStudioData();
-      render();
-      showToast(data.summary);
-    });
-
-    document.querySelectorAll("[data-quick-edit]").forEach((btn) => {
-      btn.addEventListener("click", () => applyEditInstruction(btn.dataset.quickEdit));
-    });
-
-    document.getElementById("btn-tab-new")?.addEventListener("click", () => {
-      state.studioTab = "new";
-      state.editorDraft = null;
-      state.studioSummary = "";
-      render();
-    });
-    document.getElementById("btn-tab-import")?.addEventListener("click", () => {
-      state.studioTab = "import";
-      state.editorDraft = null;
-      state.studioSummary = "";
-      render();
-    });
-    document.getElementById("btn-tab-invites")?.addEventListener("click", async () => {
-      state.studioTab = "invites";
-      await loadStudioData();
-      render();
-    });
-
-    document.querySelectorAll("[data-select-game]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.selectedStudioGameId = btn.dataset.selectGame;
-        state.studioTab = "edit";
-        state.editorTab = "quick";
-        state.editorDraft = null;
-        state.studioSummary = "";
-        render();
-      });
-    });
-
-    document.getElementById("btn-quick-start-template")?.addEventListener("click", async () => {
-      if (!state.createTemplate || state.createTemplate === "auto" || state.studioBusy) return;
-      state.studioBusy = true;
-      render();
-      const starterPrompt = `Create a new ${templateLabel(state.createTemplate)} game`;
-      const { ok, data } = await apiFetch("/api/studio/create", {
-        method: "POST",
-        body: JSON.stringify({ instruction: starterPrompt, template: state.createTemplate }),
-      });
-      state.studioBusy = false;
-      if (!ok) {
-        render();
-        showToast(data.error || "Could not create starter game.", true);
-        return;
-      }
-      state.selectedStudioGameId = data.game.id;
-      state.studioTab = "edit";
-      state.editorTab = "details";
-      state.editorDraft = null;
-      state.studioSummary = data.summary || `Created "${data.game.title}". Edit details & content below!`;
-      await loadStudioData();
-      render();
-      showToast(`Created "${data.game.title}" — customize it below!`);
-    });
-
-    document.getElementById("btn-chat-reset")?.addEventListener("click", () => {
-      state.studioDraftConfig = null;
-      state.studioDraftDesc = null;
-      state.studioChat = [];
-      state.studioChatSuggestions = [
-        "90s movie trivia quiz",
-        "Road trip prompt & vote",
-        "Space bubble typing",
-        "Taco Night word match",
-      ];
-      render();
-    });
-
-    const saveCurrentDraft = async (playtestAfter = false) => {
-      if (!state.studioDraftConfig || state.studioBusy) return;
-      state.studioBusy = true;
-      render();
-      const { ok, data } = await apiFetch("/api/studio/save-draft", {
-        method: "POST",
-        body: JSON.stringify({ config: state.studioDraftConfig, publishNow: false }),
-      });
-      state.studioBusy = false;
-      if (!ok) {
-        render();
-        return showToast(data.error || "Could not save draft.", true);
-      }
-      state.selectedStudioGameId = data.game.id;
-      state.studioDraftConfig = null;
-      state.studioDraftDesc = null;
-      state.editorDraft = null;
-      state.studioSummary = data.summary;
-      await loadStudioData();
-      if (playtestAfter) {
-        const roomRes = await sendAction({
-          type: "create_room",
-          gameId: data.game.id,
-          previewDraft: true,
-        });
-        if (roomRes && roomRes.code) {
-          state.roomCode = roomRes.code;
-          state.role = "host";
-          connectSSE();
-          showToast("Playtest room ready with simulated bot players!");
-          return;
-        }
-      }
-      state.studioTab = "edit";
-      state.editorTab = "quick";
-      render();
-      showToast(`Saved draft "${data.game.title}"!`);
-    };
-
-    document.getElementById("btn-save-draft-playtest")?.addEventListener("click", () => saveCurrentDraft(true));
-    document.getElementById("btn-save-draft-only")?.addEventListener("click", () => saveCurrentDraft(false));
-
-    const submitStudioChat = async (text) => {
-      const clean = String(text || "").trim();
-      if (!clean || state.studioBusy) return;
-      state.studioChat.push({ role: "user", text: clean });
-      state.studioChatSuggestions = [];
-      state.studioBusy = true;
-      render();
-      const { ok, data } = await apiFetch("/api/studio/chat", {
-        method: "POST",
-        body: JSON.stringify({
-          messages: state.studioChat,
-          template: state.createTemplate === "auto" ? "" : state.createTemplate || "",
-          currentDraft: state.studioDraftConfig || null,
-        }),
-      });
-      state.studioBusy = false;
-      if (!ok) {
-        state.studioChat.pop();
-        render();
-        const inp = document.getElementById("create-instruction-input");
-        if (inp) inp.value = clean;
-        showToast(data.error || "Could not process your request.", true);
-        return;
-      }
-      state.studioChat.push({ role: "assistant", text: data.reply || "Got it!" });
-      if (data.status === "clarify") {
-        state.studioChatSuggestions = data.suggestions || [];
-      } else if ((data.status === "ready" || data.status === "draft_updated") && data.config) {
-        state.studioDraftConfig = data.config;
-        state.studioDraftDesc = data.description || null;
-        state.studioSummary = data.summary || "";
-      }
-      render();
-      const logEl = document.getElementById("studio-chat-log");
-      if (logEl) logEl.scrollTop = logEl.scrollHeight;
-    };
-
-    document.querySelectorAll("[data-chat-suggest]").forEach((btn) => {
-      btn.addEventListener("click", () => submitStudioChat(btn.dataset.chatSuggest));
-    });
-
-    document.getElementById("studio-create-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const input = document.getElementById("create-instruction-input");
-      const val = (input?.value || "").trim();
-      if (!val) return;
-      if (input) input.value = "";
-      await submitStudioChat(val);
-    });
-
-    document.getElementById("studio-import-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const raw = document.getElementById("import-json-input")?.value || "";
-      let parsed;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        return showToast("Invalid JSON — check commas and quotes.", true);
-      }
-      const publishNow = Boolean(document.getElementById("import-publish-now")?.checked);
-      const { ok, data } = await apiFetch("/api/studio/create", {
-        method: "POST",
-        body: JSON.stringify({ importGame: parsed, publishNow }),
-      });
-      if (!ok) return showToast(data.error || "Import failed.", true);
-      state.studioSummary = data.summary;
-      state.selectedStudioGameId = data.game.id;
-      state.studioTab = "edit";
-      await Promise.all([loadStudioData(), loadArcadeGames()]);
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("studio-edit-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const instruction = (document.getElementById("edit-instruction-input")?.value || "").trim();
-      await applyEditInstruction(instruction);
-    });
-
-    // --- Structured Details & Content Editor ---
-    const syncEditorFormToState = () => {
-      const ed = state.editorDraft;
-      if (!ed) return;
-      const titleEl = document.getElementById("ed-title");
-      const iconEl = document.getElementById("ed-icon");
-      const themeEl = document.getElementById("ed-theme");
-      const taglineEl = document.getElementById("ed-tagline");
-      const targetEl = document.getElementById("ed-target-score");
-      const timerEl = document.getElementById("ed-timer");
-      const ptsEl = document.getElementById("ed-points");
-      const minEl = document.getElementById("ed-min-players");
-      const maxEl = document.getElementById("ed-max-players");
-      if (titleEl) ed.title = titleEl.value.trim();
-      if (iconEl) ed.icon = iconEl.value.trim() || "🎮";
-      if (themeEl) ed.theme = themeEl.value;
-      if (taglineEl) ed.tagline = taglineEl.value.trim();
-      ed.settings = ed.settings || {};
-      if (targetEl) ed.settings.targetScore = Number(targetEl.value) || 25;
-      if (timerEl) ed.settings.timerSeconds = Number(timerEl.value) || 0;
-      if (ptsEl) ed.settings.pointsCorrect = Number(ptsEl.value) || 2;
-      if (minEl) ed.minPlayers = Number(minEl.value) || 2;
-      if (maxEl) ed.maxPlayers = Number(maxEl.value) || 16;
-      const bmEl = document.getElementById("ed-build-mode");
-      if (bmEl) ed.buildMode = bmEl.value === "custom-code" ? "custom-code" : "template";
-      const tmEl = document.getElementById("ed-team-mode");
-      if (tmEl) ed.settings.teamMode = Boolean(tmEl.checked);
-      const tcEl = document.getElementById("ed-team-count");
-      if (tcEl) ed.settings.teamCount = Math.max(2, Math.min(4, Number(tcEl.value) || 2));
-      const lmEl = document.getElementById("ed-lightning-mode");
-      if (lmEl) {
-        ed.settings.lightningMode = Boolean(lmEl.checked);
-        if (ed.settings.lightningMode) ed.settings.teamMode = true;
-      }
-      const scEl = document.getElementById("ed-scribe-mode");
-      if (scEl) {
-        ed.settings.scribeMode = Boolean(scEl.checked);
-        if (ed.settings.scribeMode) ed.settings.teamMode = true;
-      }
-      const atEl = document.getElementById("ed-alternating-turns");
-      if (atEl) {
-        ed.settings.alternatingTurns = Boolean(atEl.checked);
-        if (ed.settings.alternatingTurns) ed.settings.teamMode = true;
-      }
-      const sbEl = document.getElementById("ed-speed-bonus");
-      if (sbEl) ed.settings.speedBonus = Boolean(sbEl.checked);
-      const stEl = document.getElementById("ed-streak-bonus");
-      if (stEl) ed.settings.streakBonus = Boolean(stEl.checked);
-      const amEl = document.getElementById("ed-audio-mode");
-      if (amEl) {
-        ed.settings.audioMode = Boolean(amEl.checked);
-        if (ed.settings.audioMode) ed.settings.audioHostOnly = true;
-      }
-
-      ed.content = ed.content || {};
-      if (ed.template === "blank-slate") {
-        ed.content.prompts = ed.content.prompts || [];
-        document.querySelectorAll("[data-item-blank]").forEach((sel) => {
-          const i = Number(sel.dataset.itemBlank);
-          if (ed.content.prompts[i]) {
-            ed.content.prompts[i].blank = sel.value === "before" ? "before" : "after";
-          }
-        });
-        document.querySelectorAll("[data-item-word]").forEach((inp) => {
-          const i = Number(inp.dataset.itemWord);
-          if (ed.content.prompts[i]) {
-            const w = inp.value.trim().toUpperCase();
-            ed.content.prompts[i].word = w;
-            ed.content.prompts[i].text = ed.content.prompts[i].blank === "before" ? `____ ${w}` : `${w} ____`;
-          }
-        });
-      } else if (ed.template === "prompt-vote") {
-        ed.content.prompts = ed.content.prompts || [];
-        document.querySelectorAll("[data-item-text]").forEach((inp) => {
-          const i = Number(inp.dataset.itemText);
-          if (ed.content.prompts[i]) ed.content.prompts[i].text = inp.value;
-        });
-      } else if (ed.template === "trivia") {
-        ed.content.questions = ed.content.questions || [];
-        document.querySelectorAll("[data-item-text]").forEach((inp) => {
-          const i = Number(inp.dataset.itemText);
-          if (ed.content.questions[i]) ed.content.questions[i].text = inp.value;
-        });
-        document.querySelectorAll("[data-item-opt]").forEach((inp) => {
-          const [iStr, oStr] = inp.dataset.itemOpt.split(":");
-          const i = Number(iStr);
-          const oi = Number(oStr);
-          if (ed.content.questions[i]) {
-            ed.content.questions[i].options = ed.content.questions[i].options || ["", "", "", ""];
-            ed.content.questions[i].options[oi] = inp.value;
-          }
-        });
-        document.querySelectorAll("[data-item-ans]").forEach((sel) => {
-          const i = Number(sel.dataset.itemAns);
-          if (ed.content.questions[i]) ed.content.questions[i].answerIndex = Number(sel.value) || 0;
-        });
-      } else if (ed.template === "bubble-pop") {
-        const bw = document.getElementById("ed-bubble-words");
-        if (bw) {
-          ed.content.words = bw.value
-            .split(/[\n,;]+/)
-            .map((w) => w.trim().toUpperCase())
-            .filter(Boolean);
-        }
-      }
-    };
-
-    document.getElementById("ed-audio-mode")?.addEventListener("change", () => {
-      syncEditorFormToState();
-      render();
-    });
-    document.querySelectorAll("[data-itunes-preview]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        playHostAudio(btn.dataset.itunesPreview, 15);
-      });
-    });
-    document.querySelectorAll("[data-itunes-clear]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        syncEditorFormToState();
-        const idx = Number(btn.dataset.itunesClear);
-        const q = state.editorDraft?.content?.questions?.[idx];
-        if (q) {
-          delete q.audioUrl;
-          delete q.songTitle;
-          delete q.artistName;
-          delete q.clipSeconds;
-        }
-        stopHostAudio();
-        render();
-      });
-    });
-    document.querySelectorAll("[data-itunes-search]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const idx = Number(btn.dataset.itunesSearch);
-        const inp = document.querySelector(`[data-itunes-input="${idx}"]`);
-        const box = document.querySelector(`[data-itunes-results="${idx}"]`);
-        const qText = (inp?.value || "").trim();
-        if (!qText) return showToast("Type a song or movie name to search iTunes.", true);
-        if (box) box.innerHTML = `<div style="font-size:0.78rem;color:var(--text-muted);">Searching iTunes previews…</div>`;
-        const { ok, data } = await apiFetch(`/api/studio/itunes-search?q=${encodeURIComponent(qText)}`);
-        if (!ok) {
-          if (box) box.innerHTML = "";
-          return showToast(data.error || "Song search failed.", true);
-        }
-        const results = data.results || [];
-        if (!results.length) {
-          if (box) box.innerHTML = `<div style="font-size:0.78rem;color:var(--text-muted);">No kid-safe song previews found. Try another movie or song title.</div>`;
-          return;
-        }
-        if (box) {
-          box.innerHTML = results
-            .map(
-              (r, ri) => `
-              <div style="display:flex;align-items:center;gap:8px;justify-content:space-between;padding:5px 8px;background:#fff;border:1px solid var(--border);border-radius:8px;font-size:0.78rem;">
-                <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><strong>${esc(r.trackName)}</strong> — ${esc(r.artistName)}</span>
-                <button type="button" class="btn btn-ghost btn-sm" data-res-preview="${ri}" style="padding:2px 7px;font-size:0.72rem;">▶</button>
-                <button type="button" class="btn btn-gold btn-sm" data-res-attach="${ri}" style="padding:2px 8px;font-size:0.72rem;">Attach</button>
-              </div>`
-            )
-            .join("");
-          box.querySelectorAll("[data-res-preview]").forEach((pBtn) => {
-            pBtn.addEventListener("click", () => {
-              const item = results[Number(pBtn.dataset.resPreview)];
-              if (item?.previewUrl) playHostAudio(item.previewUrl, 15);
-            });
-          });
-          box.querySelectorAll("[data-res-attach]").forEach((aBtn) => {
-            aBtn.addEventListener("click", () => {
-              syncEditorFormToState();
-              const item = results[Number(aBtn.dataset.resAttach)];
-              const q = state.editorDraft?.content?.questions?.[idx];
-              if (q && item?.previewUrl) {
-                q.audioUrl = item.previewUrl;
-                q.songTitle = item.trackName;
-                q.artistName = item.artistName;
-                q.clipSeconds = 15;
-                state.editorDraft.settings = state.editorDraft.settings || {};
-                state.editorDraft.settings.audioMode = true;
-                state.editorDraft.settings.audioHostOnly = true;
-              }
-              stopHostAudio();
-              render();
-              showToast(`Attached "${item?.trackName || "song"}" clip!`);
-            });
-          });
-        }
-      });
-    });
-
-    document.getElementById("btn-add-content-item")?.addEventListener("click", () => {
-      syncEditorFormToState();
-      const ed = state.editorDraft;
-      if (!ed) return;
-      ed.content = ed.content || {};
-      if (ed.template === "blank-slate") {
-        ed.content.prompts = ed.content.prompts || [];
-        ed.content.prompts.push({ id: `c-${Date.now()}`, blank: "before", word: "PARTY", text: "____ PARTY" });
-      } else if (ed.template === "prompt-vote") {
-        ed.content.prompts = ed.content.prompts || [];
-        ed.content.prompts.push({ id: `pv-${Date.now()}`, text: "New funny prompt..." });
-      } else if (ed.template === "trivia") {
-        ed.content.questions = ed.content.questions || [];
-        ed.content.questions.push({
-          id: `q-${Date.now()}`,
-          text: "New trivia question?",
-          options: ["Choice A", "Choice B", "Choice C", "Choice D"],
-          answerIndex: 0,
-        });
-      }
-      render();
-    });
-
-    document.querySelectorAll("[data-remove-item]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        syncEditorFormToState();
-        const ed = state.editorDraft;
-        const idx = Number(btn.dataset.removeItem);
-        if (!ed || Number.isNaN(idx)) return;
-        if (ed.template === "trivia" && Array.isArray(ed.content?.questions)) {
-          ed.content.questions.splice(idx, 1);
-        } else if (Array.isArray(ed.content?.prompts)) {
-          ed.content.prompts.splice(idx, 1);
-        }
-        render();
-      });
-    });
-
-    // --- Game-Type-Aware Question / Item Bank ---
-    const runBankGenerate = async (feedbackOverride = null) => {
-      if (!state.selectedStudioGameId || state.bankBusy) return;
-      const themeEl = document.getElementById("bank-theme-input");
-      const typeEl = document.getElementById("bank-type-select");
-      const countEl = document.getElementById("bank-count-select");
-      const fbEl = document.getElementById("bank-feedback-input");
-      if (themeEl) state.bankTheme = themeEl.value.trim();
-      if (typeEl) state.bankType = typeEl.value;
-      if (countEl) state.bankCount = Number(countEl.value) || 5;
-      if (feedbackOverride !== null) state.bankFeedback = feedbackOverride;
-      else if (fbEl) state.bankFeedback = fbEl.value.trim();
-
-      state.bankBusy = true;
-      state.bankSummary = "";
-      render();
-      const { ok, data } = await apiFetch("/api/studio/generate-questions", {
-        method: "POST",
-        body: JSON.stringify({
-          gameId: state.selectedStudioGameId,
-          theme: (state.bankTheme || "General Kids Knowledge").split(",")[0].trim() || "General Kids Knowledge",
-          questionType: state.bankType,
-          count: 5,
-          feedback: state.bankFeedback,
-        }),
-      });
-      state.bankBusy = false;
-      if (!ok) {
-        render();
-        showToast(data.error || "Could not generate samples.", true);
-        return;
-      }
-      state.bankSamples = data.items || [];
-      state.bankSummary = data.summary || "";
-      render();
-    };
-
-    document.querySelectorAll("[data-bank-theme]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const th = btn.dataset.bankTheme;
-        const parts = (state.bankTheme || "").split(",").map((x) => x.trim()).filter(Boolean);
-        if (!parts.some((p) => p.toLowerCase() === th.toLowerCase())) {
-          parts.push(th);
-          state.bankTheme = parts.join(", ");
-        }
-        const inp = document.getElementById("bank-theme-input");
-        if (inp) inp.value = state.bankTheme;
-      });
-    });
-    document.getElementById("btn-bank-skip")?.addEventListener("click", () => {
-      state.bankDismissedGameId = state.selectedStudioGameId;
-      render();
-    });
-    document.getElementById("btn-bank-generate")?.addEventListener("click", () => runBankGenerate());
-    document.getElementById("bank-feedback-form")?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      runBankGenerate();
-    });
-    document.querySelectorAll("[data-bank-remove]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.dataset.bankRemove);
-        if (!Number.isNaN(idx)) {
-          state.bankSamples.splice(idx, 1);
-          render();
-        }
-      });
-    });
-    document.getElementById("btn-bank-save-plan")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId || state.bankBusy) return;
-      const themeEl = document.getElementById("bank-theme-input");
-      const typeEl = document.getElementById("bank-type-select");
-      const countEl = document.getElementById("bank-count-select");
-      const fbEl = document.getElementById("bank-feedback-input");
-      if (themeEl) state.bankTheme = themeEl.value.trim();
-      if (typeEl) state.bankType = typeEl.value;
-      if (countEl) state.bankCount = Number(countEl.value) || 15;
-      if (fbEl) state.bankFeedback = fbEl.value.trim();
-
-      state.bankBusy = true;
-      render();
-      const { ok, data } = await apiFetch("/api/studio/save-repository-plan", {
-        method: "POST",
-        body: JSON.stringify({
-          gameId: state.selectedStudioGameId,
-          description: state.bankTheme || "",
-          themes: state.bankTheme || "General Kids Knowledge",
-          questionType: state.bankType || "Custom",
-          targetCount: state.bankCount,
-          feedback: state.bankFeedback,
-          approvedSamples: state.bankSamples || [],
-        }),
-      });
-      state.bankBusy = false;
-      if (!ok) {
-        render();
-        showToast(data.error || "Could not save repository plan.", true);
-        return;
-      }
-      state.bankSamples = [];
-      state.bankSummary = "";
-      state.editorDraft = null;
-      state.studioError = false;
-      state.studioSummary = data.summary;
-      await loadStudioData();
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-reset-editor-form")?.addEventListener("click", () => {
-      state.editorDraft = null;
-      render();
-      showToast("Form reset to saved draft.");
-    });
-
-    document.getElementById("studio-details-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!state.selectedStudioGameId || state.studioBusy) return;
-      syncEditorFormToState();
-      state.studioBusy = true;
-      render();
-      const { ok, data } = await apiFetch("/api/studio/update-draft", {
-        method: "POST",
-        body: JSON.stringify({
-          gameId: state.selectedStudioGameId,
-          config: state.editorDraft,
-          note: `Updated "${state.editorDraft?.title || "game"}" details & content`,
-        }),
-      });
-      state.studioBusy = false;
-      if (!ok) {
-        render();
-        return showToast(data.error || "Could not save draft updates.", true);
-      }
-      state.editorDraft = null;
-      state.studioSummary = data.summary;
-      await loadStudioData();
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-discard-draft")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const g = state.studioGames.find((x) => x.id === state.selectedStudioGameId);
-      const label = g?.stage === "in_staging" ? "this Staging version" : "your unpublished draft changes";
-      if (!window.confirm(`Discard ${label} and revert to Live v${g?.version || 1}?`)) return;
-      const { ok, data } = await apiFetch("/api/studio/discard-draft", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId }),
-      });
-      if (!ok) return showToast(data.error || "Could not discard draft changes.", true);
-      state.editorDraft = null;
-      state.editProposal = null;
-      state.lastVerification = null;
-      state.studioError = false;
-      state.studioSummary = data.summary;
-      await loadStudioData();
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-toggle-publish")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const g = state.studioGames.find((x) => x.id === state.selectedStudioGameId);
-      if (!g) return;
-      const { ok, data } = await apiFetch("/api/studio/set-published", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId, published: !g.published }),
-      });
-      if (!ok) return showToast(data.error || "Could not update publish status.", true);
-      state.studioSummary = data.summary;
-      await Promise.all([loadStudioData(), loadArcadeGames()]);
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-reset-builtin")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const g = state.studioGames.find((x) => x.id === state.selectedStudioGameId);
-      const targetTmpl = g?.builtinTemplate || "built-in";
-      if (!window.confirm(`Reset "${g?.title || "this game"}" back to its built-in "${targetTmpl}" multiplayer template? Your current version will be saved in rollback history.`)) return;
-      const { ok, data } = await apiFetch("/api/studio/reset-builtin", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId }),
-      });
-      if (!ok) return showToast(data.error || "Could not reset game to built-in template.", true);
-      state.editorDraft = null;
-      state.editProposal = null;
-      state.lastVerification = null;
-      state.studioError = false;
-      state.studioSummary = data.summary;
-      await Promise.all([loadStudioData(), loadArcadeGames()]);
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-delete-game")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const g = state.studioGames.find((x) => x.id === state.selectedStudioGameId);
-      if (!window.confirm(`Delete "${g?.title || "this game"}"? This cannot be undone.`)) return;
-      const { ok, data } = await apiFetch("/api/studio/delete", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId }),
-      });
-      if (!ok) return showToast(data.error || "Could not delete game.", true);
-      state.selectedStudioGameId = null;
-      state.editorDraft = null;
-      state.studioTab = "dashboard";
-      state.studioSummary = "";
-      await Promise.all([loadStudioData(), loadArcadeGames()]);
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-submit-review")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const { ok, data } = await apiFetch("/api/studio/submit-review", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId }),
-      });
-      if (!ok) return showToast(data.error || "Could not submit for review.", true);
-      state.studioError = false;
-      state.studioSummary = data.summary;
-      await loadStudioData();
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-request-changes")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const note = window.prompt("Feedback for the Author (what should be changed before publishing)?", "Please polish the starting flow and retest in Staging.");
-      if (note === null) return;
-      const { ok, data } = await apiFetch("/api/studio/request-changes", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId, note: note.trim() }),
-      });
-      if (!ok) return showToast(data.error || "Could not send feedback.", true);
-      state.studioError = false;
-      state.studioSummary = data.summary;
-      await loadStudioData();
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-publish-game")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const { ok, data } = await apiFetch("/api/studio/publish", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId }),
-      });
-      if (!ok) return showToast(data.error || "Publish failed.", true);
-      state.studioSummary = data.summary;
-      await Promise.all([loadStudioData(), loadArcadeGames()]);
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-rollback-game")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const { ok, data } = await apiFetch("/api/studio/rollback", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId }),
-      });
-      if (!ok) return showToast(data.error || "Rollback failed.", true);
-      state.studioSummary = data.summary;
-      await Promise.all([loadStudioData(), loadArcadeGames()]);
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-cancel-build")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const { ok, data } = await apiFetch("/api/studio/cancel-build", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId }),
-      });
-      if (!ok) return showToast(data.error || "Could not cancel build.", true);
-      state.buildActive = false;
-      state.studioBusy = false;
-      state.studioError = false;
-      state.studioSummary = data.summary;
-      await loadStudioData();
-      render();
-      showToast(data.summary);
-    });
-
-    document.getElementById("btn-build-with-agent")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      state.studioError = false;
-      state.studioSummary = "";
-      state.buildStartedAt = Date.now();
-      const { ok, data } = await apiFetch("/api/studio/build", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId, mode: "auto", async: true }),
-      });
-      if (!ok) {
-        state.studioError = true;
-        state.studioSummary = data.error || "Could not start build.";
-        render();
-        showToast(state.studioSummary, true);
-        return;
-      }
-      if (Array.isArray(state.editChat)) {
-        state.editChat.push({
-          role: "assistant",
-          text: "Build started in the background! You can leave this page and come back anytime — I'll show 🧪 Ready to Test once it's deployed to Staging.",
-        });
-      }
-      state.studioSummary = data.summary || "Build started in background…";
-      await loadStudioData();
-      render();
-      showToast("Build started — runs in background!");
-    });
-
-    document.getElementById("btn-preview-draft")?.addEventListener("click", async () => {
-      if (!state.selectedStudioGameId) return;
-      const g = state.studioGames.find((x) => x.id === state.selectedStudioGameId);
-      if (g && g.stage === "in_staging") {
-        await apiFetch("/api/studio/mark-tested", {
-          method: "POST",
-          body: JSON.stringify({ gameId: state.selectedStudioGameId }),
-        });
-      }
-      if (g && g.draft?.template === "custom-code" && g.draft?.content?.gameHtml) {
-        state.customFrameGame = { id: g.id, title: g.draft.title, mode: "draft", previewToken: g.draftPreviewToken || "" };
-        state.view = "custom";
-        render();
-        return;
-      }
-      const data = await sendAction({
-        type: "create_room",
-        gameId: state.selectedStudioGameId,
-        previewDraft: true,
-      });
-      if (data && data.code) {
-        state.roomCode = data.code;
-        state.role = "host";
-        connectSSE();
-      }
-    });
-
-    document.getElementById("add-editor-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const email = (document.getElementById("coeditor-email-input")?.value || "").trim();
-      if (!email || !state.selectedStudioGameId) return;
-      const { ok, data } = await apiFetch("/api/studio/add-editor", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.selectedStudioGameId, email }),
-      });
-      if (!ok) return showToast(data.error || "Could not add editor.", true);
-      await loadStudioData();
-      render();
-      showToast(data.invite ? `Added ${email} + generated invite code ${data.invite.code}!` : `Added ${email} as co-editor!`);
-    });
-
-    document.getElementById("batch-invite-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const raw = document.getElementById("batch-invite-emails")?.value || "";
-      const role = document.getElementById("batch-invite-role")?.value || "author";
-      const { ok, data } = await apiFetch("/api/admin/invites", {
-        method: "POST",
-        body: JSON.stringify({ emails: raw, role }),
-      });
-      if (!ok) return showToast(data.error || "Failed to create invites.", true);
-      state.adminInvites = data.invites || [];
-      render();
-      showToast(`Created ${data.created.length} invite link(s)!`);
-    });
-
-    document.querySelectorAll("[data-copy-invite]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(btn.dataset.copyInvite);
-          showToast("Invite link copied!");
-        } catch {
-          showToast(btn.dataset.copyInvite);
-        }
-      });
-    });
-
-    document.querySelectorAll("[data-revoke-invite]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const { ok, data } = await apiFetch("/api/admin/invites/revoke", {
-          method: "POST",
-          body: JSON.stringify({ code: btn.dataset.revokeInvite }),
-        });
-        if (ok) {
-          state.adminInvites = data.invites || [];
-          render();
-          showToast("Invite revoked.");
         }
       });
     });
@@ -5619,55 +2957,9 @@
     }
   }
 
-  function renderGoogleSignInButton() {
-    if (!state.authConfig.googleEnabled) return;
-    const slot = document.getElementById("google-signin-slot");
-    if (!slot) return;
-    if (!window.google?.accounts?.id) {
-      slot.innerHTML = `<span style="font-size:0.85rem; color:var(--text-muted);">Loading Google Sign-In...</span>`;
-      setTimeout(renderGoogleSignInButton, 250);
-      return;
-    }
-    slot.innerHTML = "";
-    window.google.accounts.id.initialize({
-      client_id: state.authConfig.googleClientId,
-      callback: async (resp) => {
-        const inviteCode = (document.getElementById("invite-code-input")?.value || "").trim();
-        const { ok, data } = await apiFetch("/api/auth/google", {
-          method: "POST",
-          body: JSON.stringify({ idToken: resp.credential, inviteCode }),
-        });
-        if (!ok) return showToast(data.error || "Sign-in denied.", true);
-        state.authToken = data.token;
-        state.user = data.user;
-        saveSession({ authToken: data.token });
-        document.getElementById("auth-modal")?.classList.add("hidden");
-        state.view = "studio";
-        await loadStudioData();
-        render();
-        showToast(`Welcome, ${data.user.name}!`);
-      },
-    });
-    window.google.accounts.id.renderButton(slot, {
-      theme: "filled_blue",
-      size: "large",
-      text: "continue_with",
-      width: 280,
-    });
-  }
-
-  function openAuthModal(prefillCode = "") {
-    const modal = document.getElementById("auth-modal");
-    const codeInput = document.getElementById("invite-code-input");
-    if (prefillCode && codeInput) codeInput.value = prefillCode;
-    modal?.classList.remove("hidden");
-    renderGoogleSignInButton();
-  }
-
   function bindGlobalEvents() {
     const rulesModal = document.getElementById("rules-modal");
     const renameModal = document.getElementById("rename-modal");
-    const authModal = document.getElementById("auth-modal");
     const renameInput = document.getElementById("rename-input");
 
     document.getElementById("btn-home")?.addEventListener("click", () => {
@@ -5684,17 +2976,14 @@
       await loadArcadeGames();
       render();
     });
-    document.getElementById("btn-global-feature-req")?.addEventListener("click", () => {
-      openFeatureModal();
-    });
-    document.getElementById("btn-nav-studio")?.addEventListener("click", async () => {
-      if (!state.user) return openAuthModal();
+    document.getElementById("btn-nav-feedback")?.addEventListener("click", () => {
+      stopBubbleGame();
       clearPendingJoin();
-      state.view = "studio";
-      state.studioTab = "dashboard";
-      state.studioSummary = "";
-      await loadStudioData();
+      state.view = "feedback";
       render();
+    });
+    document.getElementById("btn-ingame-feedback")?.addEventListener("click", () => {
+      window.ChaiFeedback?.openDrawer();
     });
 
     document.getElementById("btn-rules")?.addEventListener("click", () => rulesModal?.classList.remove("hidden"));
@@ -5720,27 +3009,6 @@
       }
     });
 
-    authModal?.querySelectorAll("[data-close-auth]").forEach((el) => el.addEventListener("click", () => authModal.classList.add("hidden")));
-    document.getElementById("claim-invite-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const code = (document.getElementById("invite-code-input")?.value || "").trim();
-      const email = (document.getElementById("invite-email-input")?.value || "").trim();
-      const name = (document.getElementById("invite-name-input")?.value || "").trim();
-      const { ok, data } = await apiFetch("/api/auth/claim-invite", {
-        method: "POST",
-        body: JSON.stringify({ code, email, name }),
-      });
-      if (!ok) return showToast(data.error || "Could not claim invite.", true);
-      state.authToken = data.token;
-      state.user = data.user;
-      saveSession({ authToken: data.token });
-      authModal?.classList.add("hidden");
-      state.view = "studio";
-      await loadStudioData();
-      render();
-      showToast(`Welcome to Creator Studio, ${data.user.name}!`);
-    });
-
     document.getElementById("btn-mute")?.addEventListener("click", () => {
       state.muted = !state.muted;
       window.soundFX.setMuted(state.muted);
@@ -5758,7 +3026,6 @@
       if (e.key === "Escape") {
         rulesModal?.classList.add("hidden");
         renameModal?.classList.add("hidden");
-        authModal?.classList.add("hidden");
       }
     });
   }
@@ -5766,7 +3033,6 @@
   async function init() {
     const saved = loadSession();
     state.clientId = saved.clientId || genId();
-    state.authToken = saved.authToken || null;
     state.muted = Boolean(saved.muted);
     window.soundFX.setMuted(state.muted);
     saveSession({ clientId: state.clientId });
@@ -5774,34 +3040,13 @@
     bindGlobalEvents();
     startTimerLoop();
 
-    const [infoRes, authCfgRes] = await Promise.all([
-      apiFetch("/api/server-info"),
-      apiFetch("/api/auth/config"),
-    ]);
+    const infoRes = await apiFetch("/api/server-info");
     if (infoRes.ok) state.serverInfo = infoRes.data;
-    if (authCfgRes.ok) {
-      state.authConfig = authCfgRes.data;
-      if (state.authConfig.googleEnabled) {
-        const script = document.createElement("script");
-        script.src = "https://accounts.google.com/gsi/client";
-        script.async = true;
-        document.head.appendChild(script);
-      }
-    }
-
-    if (state.authToken) {
-      const meRes = await apiFetch("/api/auth/me");
-      if (meRes.ok && meRes.data.user) state.user = meRes.data.user;
-      else {
-        state.authToken = null;
-        saveSession({ authToken: "" });
-      }
-    }
 
     await loadArcadeGames();
+    // Warm open GitHub issue count quietly in the background
+    window.ChaiFeedback?.loadOpenIssues(false);
 
-    const params = new URLSearchParams(window.location.search);
-    const urlInvite = (params.get("invite") || "").trim().toUpperCase();
     const urlRoom = extractRoomCodeFromLocation();
 
     window.addEventListener("popstate", async () => {
@@ -5810,12 +3055,6 @@
       render();
       applyingPopState = false;
     });
-
-    if (urlInvite && !state.user) {
-      render();
-      openAuthModal(urlInvite);
-      return;
-    }
 
     if (saved.roomCode && (!urlRoom || urlRoom === saved.roomCode)) {
       state.roomCode = saved.roomCode;

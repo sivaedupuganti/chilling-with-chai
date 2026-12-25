@@ -12,18 +12,31 @@ This file is automatically discovered by Antigravity in every conversation for t
 - **Persistent Data Bucket:** `gs://great-minds-party-8472-data/` (mounted to `ARCADE_DATA_DIR`, stores `arcade.json` and `starshot_verified.json`)
 - **macOS `gcloud` Python Override:** Always set `CLOUDSDK_PYTHON=/opt/homebrew/bin/python3.13` because macOS system Python 3.9 is unsupported by `gcloud`.
 
-### Deploy Command (Cloud Run)
+### Blue/Green Zero-Downtime Deploy (Recommended)
+
+Use `./scripts/deploy_blue_green.sh` so new builds are staged (`--no-traffic --tag green`) and smoke-tested before shifting traffic, while active rooms persist across `/data/rooms/<CODE>.json` and gracefully hand off on `SIGTERM`:
+
+```bash
+./scripts/deploy_blue_green.sh              # Test, stage Green, smoke-test, handoff & flip 100%
+./scripts/deploy_blue_green.sh --wait       # Wait until activeRooms == 0 (between games) before flipping
+./scripts/deploy_blue_green.sh --stage-only # Stage & verify Green preview URL (0% live traffic)
+./scripts/deploy_blue_green.sh --promote    # Promote staged Green to 100%
+./scripts/deploy_blue_green.sh --rollback   # Instant ~2s rollback to Blue
+```
+
+### Direct Deploy Command (Cloud Run)
 
 Run tests first (`python3 -m unittest discover -s tests -v`), then deploy from the repository root:
 
 ```bash
-CLOUDSDK_PYTHON=/opt/homebrew/bin/python3.13 gcloud run deploy great-minds --source . --region us-central1 --project great-minds-party-8472 --quiet
+CLOUDSDK_PYTHON=/opt/homebrew/bin/python3.13 gcloud run deploy great-minds --source . --region us-central1 --project great-minds-party-8472 --concurrency 400 --memory 1Gi --max-instances 1 --quiet
 ```
 
 - On container startup, `server/store.py` automatically seeds any newly added built-in games (and syncs upgraded built-in decks) into the mounted `arcade.json` without overwriting existing user/creator games.
 - To verify after deployment:
 
 ```bash
+curl -s "https://chillinwithchai.fun/api/health" | python3 -m json.tool
 curl -s "https://chillinwithchai.fun/api/arcade/games" | python3 -m json.tool | head -n 40
 ```
 

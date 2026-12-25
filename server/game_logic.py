@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Set
 
 from server.live_validator import verified_cache
 from server.prompts import create_shuffled_deck
+from server.spell_fix import US_UK_VARIANTS, are_oov_spelling_matches, fix_answer_spelling
 from server.starshot_bank import (
     STARSHOT_QUESTIONS,
     STARSHOT_TIERS,
@@ -99,26 +100,129 @@ def sort_groups(groups: List[Dict]) -> List[Dict]:
     )
 
 
-def build_initial_groups(players: List[Dict]) -> List[Dict]:
-    grouped: Dict[str, Dict] = {}
-    counter = 1
+def _pick_group_label(entries: List[Dict]) -> str:
+    """Choose the cleanest, most standard uppercase display label for a spell-grouped answer cluster."""
+    counts: Dict[str, int] = {}
+    meta: Dict[str, Dict] = {}
+    for e in entries:
+        lbl = e["fixed"]
+        counts[lbl] = counts.get(lbl, 0) + 1
+        if lbl not in meta:
+            meta[lbl] = e
+        else:
+            # Prefer non-corrected / known metadata if any player typed this exact form cleanly
+            prev = meta[lbl]
+            if (not e["spellCorrected"] and prev["spellCorrected"]) or (e["isKnown"] and not prev["isKnown"]):
+                meta[lbl] = e
+
+    def _rank(lbl: str):
+        e = meta[lbl]
+        norm = e["normalized"]
+        has_leading_article = norm.startswith(("the ", "a ", "an "))
+        is_uk = any(tok in US_UK_VARIANTS for tok in norm.split())
+        # Prefer spaced multi-word form ("ICE CREAM") when all tokens are known words over run-together ("ICECREAM")
+        has_space = " " in norm
+        return (
+            0 if e["isKnown"] else 1,
+            0 if not has_leading_article else 1,
+            0 if not is_uk else 1,
+            -counts[lbl],
+            0 if (e["isKnown"] and has_space) else 1,
+            len(lbl),
+            lbl,
+        )
+
+    best = min(counts.keys(), key=_rank)
+    return best
+
+
+def build_initial_groups(players: List[Dict], prompt: Optional[Dict] = None) -> List[Dict]:
+    extra_known: Set[str] = set()
+    if isinstance(prompt, dict):
+        for field in ("word", "text"):
+            for tok in re.findall(r"[a-z]+", str(prompt.get(field) or "").lower()):
+                if len(tok) >= 2:
+                    extra_known.add(tok)
+
+    # Pass 1: Spell-fix each answer and bucket by canonical matchKey
+    buckets: List[Dict] = []
+    by_key: Dict[str, Dict] = {}
     for p in players:
         answer = (p.get("answer") or "").strip()
         if not answer:
             continue
-        key = normalize_answer(answer)
-        if not key:
+        info = fix_answer_spelling(answer, extra_known=extra_known or None)
+        mkey = info["matchKey"]
+        if not mkey:
             continue
-        if key not in grouped:
-            grouped[key] = {
-                "id": f"g-{counter}",
-                "label": answer.upper(),
-                "key": key,
-                "playerIds": [],
+        entry = {
+            "playerId": p["id"],
+            "raw": info["raw"],
+            "fixed": info["fixed"],
+            "normalized": info["normalized"],
+            "matchKey": mkey,
+            "spellCorrected": info["spellCorrected"],
+            "isKnown": info["isKnown"],
+        }
+        bucket = by_key.get(mkey)
+        if bucket is None:
+            bucket = {
+                "matchKey": mkey,
+                "isKnown": info["isKnown"],
+                "entries": [],
+                "fuzzyMerged": False,
             }
-            counter += 1
-        grouped[key]["playerIds"].append(p["id"])
-    return sort_groups(list(grouped.values()))
+            by_key[mkey] = bucket
+            buckets.append(bucket)
+        bucket["entries"].append(entry)
+        if info["isKnown"]:
+            bucket["isKnown"] = True
+
+    # Pass 2: Guarded cross-player OOV fuzzy clustering (e.g., "Pikachu" + "Pikachuu")
+    # Never merges two distinct known English words (e.g., HOUSE vs MOUSE).
+    merged_buckets: List[Dict] = []
+    for bucket in buckets:
+        target = None
+        for existing in merged_buckets:
+            if are_oov_spelling_matches(
+                existing["matchKey"],
+                bucket["matchKey"],
+                existing["isKnown"],
+                bucket["isKnown"],
+            ):
+                target = existing
+                break
+        if target is not None:
+            target["entries"].extend(bucket["entries"])
+            target["isKnown"] = target["isKnown"] or bucket["isKnown"]
+            target["fuzzyMerged"] = True
+        else:
+            merged_buckets.append(bucket)
+
+    # Build final group payloads with clean labels & per-player correction notes
+    groups: List[Dict] = []
+    for idx, bucket in enumerate(merged_buckets, start=1):
+        entries = bucket["entries"]
+        label = _pick_group_label(entries)
+        label_norm = normalize_answer(label)
+        corrections: Dict[str, str] = {}
+        any_spell_fixed = bool(bucket["fuzzyMerged"])
+        for e in entries:
+            if e["spellCorrected"]:
+                any_spell_fixed = True
+            if normalize_answer(e["raw"]) != label_norm:
+                corrections[e["playerId"]] = e["raw"]
+        groups.append(
+            {
+                "id": f"g-{idx}",
+                "label": label,
+                "key": bucket["matchKey"],
+                "playerIds": [e["playerId"] for e in entries],
+                "corrections": corrections,
+                "spellFixed": any_spell_fixed,
+            }
+        )
+    return sort_groups(groups)
 
 
 def _build_deck_for_game(game_config: Optional[Dict], custom_prompts: Optional[List[str]] = None) -> List[Dict]:
@@ -203,6 +307,7 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
         "gameTagline": cfg.get("tagline", "Match one player's word to score +3!"),
         "template": template,
         "theme": cfg.get("theme", "midnight"),
+        "maxPlayers": int(cfg.get("maxPlayers") or 40),
         "gameConfig": cfg if cfg else None,
         "phase": Phases.LOBBY,
         "round": 0,
@@ -778,7 +883,7 @@ def enter_reveal(room: Dict) -> None:
 
     room["phase"] = Phases.REVEAL
     if template == "blank-slate":
-        room["groups"] = build_initial_groups(room["players"])
+        room["groups"] = build_initial_groups(room["players"], prompt=room.get("currentPrompt"))
     elif template == "starshot":
         prompt = room.get("currentPrompt") or {}
         prompt_id = str(prompt.get("id") or "")
@@ -886,9 +991,21 @@ def merge_groups(room: Dict, source_id: str, target_id: str) -> bool:
     target = next((g for g in room["groups"] if g["id"] == target_id), None)
     if not source or not target:
         return False
+    target_corr = target.setdefault("corrections", {})
+    source_corr = source.get("corrections") or {}
+    target_norm = normalize_answer(target.get("label", ""))
     for pid in source["playerIds"]:
         if pid not in target["playerIds"]:
             target["playerIds"].append(pid)
+        if pid in source_corr:
+            target_corr[pid] = source_corr[pid]
+        else:
+            p = next((pl for pl in room["players"] if pl["id"] == pid), None)
+            raw = (p.get("answer") or "").strip() if p else ""
+            if raw and normalize_answer(raw) != target_norm:
+                target_corr[pid] = raw
+    if source.get("spellFixed"):
+        target["spellFixed"] = True
     room["groups"] = sort_groups([g for g in room["groups"] if g["id"] != source_id])
     room["updatedAt"] = _now_ms()
     return True
@@ -902,6 +1019,10 @@ def split_player_from_group(room: Dict, group_id: str, player_id: str) -> bool:
         return False
     player = next((p for p in room["players"] if p["id"] == player_id), None)
     group["playerIds"] = [pid for pid in group["playerIds"] if pid != player_id]
+    if isinstance(group.get("corrections"), dict):
+        group["corrections"].pop(player_id, None)
+        if not group["corrections"]:
+            group["spellFixed"] = False
     new_id = f"g-{_now_ms()}-{random.randint(100, 999)}"
     label = (player.get("answer") if player else "ANSWER") or "ANSWER"
     room["groups"].append(
@@ -910,6 +1031,8 @@ def split_player_from_group(room: Dict, group_id: str, player_id: str) -> bool:
             "label": label.strip().upper(),
             "key": normalize_answer(label),
             "playerIds": [player_id],
+            "corrections": {},
+            "spellFixed": False,
         }
     )
     room["groups"] = sort_groups(room["groups"])
@@ -1279,6 +1402,8 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
                         "label": g["label"],
                         "points": score_for_group_size(len(g["playerIds"])),
                         "playerIds": list(g["playerIds"]),
+                        "corrections": dict(g.get("corrections") or {}),
+                        "spellFixed": bool(g.get("spellFixed")),
                     }
                 )
 

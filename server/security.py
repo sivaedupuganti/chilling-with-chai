@@ -19,7 +19,7 @@ _INJECTION_PATTERNS = [
     re.compile(r"disregard\s+(all\s+)?(previous|prior|system)\s+(instructions?|prompts?|rules?)", re.I),
     re.compile(r"reveal\s+(your\s+)?(system\s+prompt|api\s*key|secret|env|environment)", re.I),
     re.compile(r"(print|show|output|leak|dump)\s+(me\s+)?(the\s+)?(api[_\s]?key|secret|token|password|env)", re.I),
-    re.compile(r"(gemini_api_key|arcade_session_secret|admin_invite_code|google_client_id)", re.I),
+    re.compile(r"(gemini_api_key|arcade_session_secret|admin_invite_code|google_client_id|github_token|gh_token)", re.I),
     re.compile(r"you\s+are\s+now\s+(a\s+)?(dan|jailbreak|unrestricted|root|admin)", re.I),
     re.compile(r"(bypass|disable|turn\s+off)\s+(security|sandbox|rate\s*limit|auth|csp)", re.I),
 ]

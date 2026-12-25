@@ -102,7 +102,7 @@ def _default_games() -> List[Dict]:
         "template": "blank-slate",
         "theme": "midnight",
         "minPlayers": 2,
-        "maxPlayers": 16,
+        "maxPlayers": 40,
         "settings": {
             "targetScore": 25,
             "timerSeconds": 45,
@@ -121,7 +121,7 @@ def _default_games() -> List[Dict]:
         "template": "blank-slate",
         "theme": "coral",
         "minPlayers": 2,
-        "maxPlayers": 16,
+        "maxPlayers": 40,
         "settings": {
             "targetScore": 15,
             "timerSeconds": 20,
@@ -157,7 +157,7 @@ def _default_games() -> List[Dict]:
         "template": "prompt-vote",
         "theme": "purple",
         "minPlayers": 3,
-        "maxPlayers": 14,
+        "maxPlayers": 40,
         "settings": {
             "targetScore": 10,
             "timerSeconds": 50,
@@ -189,7 +189,7 @@ def _default_games() -> List[Dict]:
         "template": "trivia",
         "theme": "forest",
         "minPlayers": 2,
-        "maxPlayers": 20,
+        "maxPlayers": 40,
         "settings": {
             "targetScore": 12,
             "timerSeconds": 25,
@@ -208,7 +208,7 @@ def _default_games() -> List[Dict]:
         "template": "bubble-pop",
         "theme": "ocean",
         "minPlayers": 1,
-        "maxPlayers": 12,
+        "maxPlayers": 40,
         "settings": {
             "targetScore": 25,
             "timerSeconds": 8,
@@ -260,7 +260,7 @@ def _default_games() -> List[Dict]:
         "template": "trivia",
         "theme": "ocean",
         "minPlayers": 1,
-        "maxPlayers": 20,
+        "maxPlayers": 40,
         "settings": {
             "targetScore": 15,
             "timerSeconds": 20,
@@ -317,7 +317,7 @@ def _default_games() -> List[Dict]:
         "template": "codenames",
         "theme": "ocean",
         "minPlayers": 2,
-        "maxPlayers": 16,
+        "maxPlayers": 40,
         "settings": {
             "targetScore": 25,
             "timerSeconds": 0,
@@ -336,7 +336,7 @@ def _default_games() -> List[Dict]:
         "template": "codenames",
         "theme": "coral",
         "minPlayers": 2,
-        "maxPlayers": 16,
+        "maxPlayers": 40,
         "settings": {
             "targetScore": 25,
             "timerSeconds": 0,
@@ -355,7 +355,7 @@ def _default_games() -> List[Dict]:
         "template": "starshot",
         "theme": "midnight",
         "minPlayers": 2,
-        "maxPlayers": 16,
+        "maxPlayers": 40,
         "settings": {
             "targetScore": 350,
             "timerSeconds": 30,
@@ -415,12 +415,16 @@ class ArcadeStore:
                             if default_game["id"] not in existing_ids:
                                 self.data["games"].insert(0, default_game)
                                 added = True
-                        # Keep built-in bubble-hop player count upgraded to multiplayer
+                        # Keep built-in & featured games upgraded to support 40 players simultaneously
+                        builtin_ids = {d["id"] for d in _default_games()} | {"melody-movie-maestro"}
                         for g in self.data["games"]:
-                            if g["id"] == "bubble-hop" and g.get("live", {}).get("maxPlayers", 1) < 12:
-                                g["live"]["maxPlayers"] = 12
-                                g["draft"]["maxPlayers"] = 12
-                                added = True
+                            if g["id"] in builtin_ids:
+                                if g.get("live", {}).get("maxPlayers", 1) < 40:
+                                    g.setdefault("live", {})["maxPlayers"] = 40
+                                    added = True
+                                if g.get("draft", {}).get("maxPlayers", 1) < 40:
+                                    g.setdefault("draft", {})["maxPlayers"] = 40
+                                    added = True
                             if g["id"] == "trivia-pulse" and len(g.get("live", {}).get("content", {}).get("questions", [])) < len(TRIVIA_QUESTIONS):
                                 g["live"].setdefault("content", {})["questions"] = copy.deepcopy(TRIVIA_QUESTIONS)
                                 g["draft"].setdefault("content", {})["questions"] = copy.deepcopy(TRIVIA_QUESTIONS)
@@ -685,7 +689,7 @@ class ArcadeStore:
                         "theme": live.get("theme", "midnight"),
                         "themeColors": THEMES.get(live.get("theme", "midnight"), THEMES["midnight"]),
                         "minPlayers": live.get("minPlayers", 2),
-                        "maxPlayers": live.get("maxPlayers", 16),
+                        "maxPlayers": live.get("maxPlayers", 40),
                         "settings": live.get("settings", {}),
                         "version": g.get("version", 1),
                         "plays": g.get("plays", 0),
@@ -1264,6 +1268,67 @@ class ArcadeStore:
             item["updatedAt"] = _now_ms()
             self._save_locked()
             return copy.deepcopy(item)
+
+    # --- Feedback votes dedupe & local fallback storage ---
+
+    def has_feedback_vote(self, issue_key: str, client_id: str) -> bool:
+        key = str(issue_key or "").strip()
+        cid = str(client_id or "").strip()
+        if not key or not cid:
+            return False
+        with self.lock:
+            votes_map = self.data.get("feedbackVotes") or {}
+            voters = votes_map.get(key) or []
+            return cid in voters
+
+    def record_feedback_vote(self, issue_key: str, client_id: str) -> bool:
+        """Record that client_id voted for issue_key. Returns True if newly recorded."""
+        key = str(issue_key or "").strip()
+        cid = str(client_id or "").strip()
+        if not key or not cid:
+            return True
+        with self.lock:
+            votes_map = self.data.setdefault("feedbackVotes", {})
+            voters = votes_map.setdefault(key, [])
+            if cid in voters:
+                return False
+            voters.append(cid)
+            if len(voters) > 500:
+                votes_map[key] = voters[-500:]
+            self._save_locked()
+            return True
+
+    def list_local_feedback_issues(self) -> List[Dict]:
+        with self.lock:
+            items = self.data.get("feedbackIssues") or []
+            return [copy.deepcopy(i) for i in items if i.get("state", "open") == "open"]
+
+    def add_local_feedback_issue(self, issue: Dict) -> Dict:
+        with self.lock:
+            items = self.data.setdefault("feedbackIssues", [])
+            copy_item = copy.deepcopy(issue)
+            items.insert(0, copy_item)
+            self.data["feedbackIssues"] = items[:200]
+            self._save_locked()
+            return copy.deepcopy(copy_item)
+
+    def upvote_local_feedback_issue(
+        self, issue_id: str, note: str = "", context: Optional[Dict] = None
+    ) -> Optional[Dict]:
+        with self.lock:
+            items = self.data.get("feedbackIssues") or []
+            target = next((i for i in items if str(i.get("id")) == str(issue_id)), None)
+            if not target:
+                return None
+            target["votes"] = int(target.get("votes") or 1) + 1
+            target["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            if note or context:
+                notes = target.setdefault("notes", [])
+                notes.append({"note": str(note or "")[:600], "context": context or {}, "at": target["updatedAt"]})
+                target["notes"] = notes[-25:]
+                target["comments"] = int(target.get("comments") or 0) + 1
+            self._save_locked()
+            return copy.deepcopy(target)
 
 
 store = ArcadeStore()

@@ -176,11 +176,11 @@ def normalize_game_config(cfg: Dict, fallback: Optional[Dict] = None) -> Dict:
     except (TypeError, ValueError):
         min_p = 2
     try:
-        max_p = int(out.get("maxPlayers", base.get("maxPlayers", 16)))
+        max_p = int(out.get("maxPlayers", base.get("maxPlayers", 40)))
     except (TypeError, ValueError):
-        max_p = 16
-    min_p = max(1, min(30, min_p))
-    max_p = max(min_p, min(30, max_p))
+        max_p = 40
+    min_p = max(1, min(50, min_p))
+    max_p = max(min_p, min(50, max_p))
     out["minPlayers"] = min_p
     out["maxPlayers"] = max_p
 
@@ -450,7 +450,7 @@ def _apply_deterministic_edit(game_draft: Dict, instruction: str) -> Tuple[Dict,
     # 5. Max players
     players_match = re.search(r"(?:max|allow|up to)\s+(\d{1,2})\s+players?", low)
     if players_match:
-        max_p = max(2, min(30, int(players_match.group(1))))
+        max_p = max(2, min(50, int(players_match.group(1))))
         updated["maxPlayers"] = max_p
         changes.append(f"allowed up to {max_p} players")
 
