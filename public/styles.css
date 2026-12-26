@@ -118,6 +118,19 @@ html[data-theme="dark"] .topbar {
   background: rgba(15, 23, 42, 0.84);
 }
 
+html[data-theme="dark"] .icon-btn-leave {
+  background: rgba(244, 63, 94, 0.26);
+  border-color: var(--coral);
+  color: #ffe4e6;
+}
+
+html[data-theme="dark"] .icon-btn-leave:hover,
+html[data-theme="dark"] .icon-btn-leave:focus-visible {
+  background: var(--coral-deep);
+  border-color: var(--coral);
+  color: #ffffff;
+}
+
 html[data-theme="dark"] .brand-mark {
   background: #1e293b;
   color: #f8fafc;
@@ -403,6 +416,26 @@ body {
 
 .icon-btn:active {
   transform: scale(0.95);
+}
+
+.icon-btn-leave {
+  background: var(--coral-soft);
+  border: 1.5px solid var(--coral);
+  color: var(--coral-deep);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.icon-btn-leave:hover,
+.icon-btn-leave:focus-visible {
+  background: var(--coral);
+  border-color: var(--coral-deep);
+  color: #ffffff;
+}
+
+.icon-btn-leave:focus-visible {
+  box-shadow: 0 0 0 3px var(--coral-border);
 }
 
 .name-pill {
