@@ -8016,6 +8016,46 @@ html[data-theme="dark"] .admin-btn-reject:hover:not(:disabled) {
   color: var(--text-muted);
 }
 
+.admin-env-validation-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 4px;
+}
+
+.admin-rel-pr-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.admin-rel-pr-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.admin-rel-pr-check.is-selected {
+  border-color: rgba(220, 38, 38, 0.55);
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.admin-rel-impact-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
 .admin-reject-textarea {
   width: 100%;
   min-height: 112px;

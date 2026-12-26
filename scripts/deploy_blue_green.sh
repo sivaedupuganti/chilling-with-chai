@@ -12,12 +12,14 @@
 #   5. Flips 100% traffic to `green` while keeping `blue` tagged at 0% for instant rollback.
 #
 # Usage:
-#   ./scripts/deploy_blue_green.sh              # Full blue/green deploy + promote
-#   ./scripts/deploy_blue_green.sh --wait       # Wait until activeRooms == 0 before cutover
-#   ./scripts/deploy_blue_green.sh --stage-only # Deploy & verify Green without shifting traffic
-#   ./scripts/deploy_blue_green.sh --promote    # Promote already-staged Green to 100%
-#   ./scripts/deploy_blue_green.sh --rollback   # Instantly roll back 100% traffic to Blue
-#   ./scripts/deploy_blue_green.sh --clear-promotion  # Clear queued 6 PM publish approvals on Production
+#   ./scripts/deploy_blue_green.sh                       # Full blue/green deploy + Green gameplay gate + promote
+#   ./scripts/deploy_blue_green.sh --from-origin-main    # Build & test in a clean temp worktree off origin/main
+#   ./scripts/deploy_blue_green.sh --wait                # Wait until activeRooms == 0 before cutover
+#   ./scripts/deploy_blue_green.sh --stage-only          # Deploy & verify Green without shifting traffic
+#   ./scripts/deploy_blue_green.sh --promote             # Promote already-staged Green to 100%
+#   ./scripts/deploy_blue_green.sh --rollback            # Instantly roll back 100% traffic to Blue
+#   ./scripts/deploy_blue_green.sh --skip-gameplay-tests # Skip live Green multiplayer gameplay validation
+#   ./scripts/deploy_blue_green.sh --clear-promotion     # Clear queued publish approvals on Production
 
 set -euo pipefail
 
@@ -38,6 +40,8 @@ fi
 MODE="deploy"
 WAIT_FOR_IDLE="false"
 SKIP_TESTS="false"
+SKIP_GAMEPLAY_TESTS="false"
+FROM_ORIGIN_MAIN="false"
 CLEAR_PROMOTION="false"
 
 for arg in "$@"; do
@@ -47,9 +51,11 @@ for arg in "$@"; do
     --promote) MODE="promote" ;;
     --rollback) MODE="rollback" ;;
     --skip-tests) SKIP_TESTS="true" ;;
+    --skip-gameplay-tests) SKIP_GAMEPLAY_TESTS="true" ;;
+    --from-origin-main) FROM_ORIGIN_MAIN="true" ;;
     --clear-promotion) CLEAR_PROMOTION="true" ;;
     -h|--help)
-      sed -n '2,23p' "$0"
+      sed -n '2,25p' "$0"
       exit 0
       ;;
     *)
@@ -58,6 +64,14 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+WORKTREE_DIR=""
+cleanup_worktree() {
+  if [[ -n "$WORKTREE_DIR" && -d "$WORKTREE_DIR" ]]; then
+    git worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || rm -rf "$WORKTREE_DIR"
+  fi
+}
+trap cleanup_worktree EXIT
 
 get_live_revision() {
   gcloud run services describe "$SERVICE" \
@@ -103,9 +117,24 @@ if [[ "$MODE" == "rollback" ]]; then
 fi
 
 if [[ "$MODE" == "deploy" || "$MODE" == "stage" ]]; then
+  DEPLOY_SOURCE="."
+  if [[ "$FROM_ORIGIN_MAIN" == "true" ]]; then
+    echo "🔄 Fetching latest origin/main into an isolated temp worktree..."
+    git fetch origin main --prune --quiet
+    WORKTREE_DIR="$(mktemp -d "/tmp/cwc-prod-deploy.XXXXXX")"
+    rm -rf "$WORKTREE_DIR"
+    git worktree add --detach "$WORKTREE_DIR" origin/main --quiet
+    DEPLOY_SOURCE="$WORKTREE_DIR"
+    GIT_REF="main"
+    GIT_SHA="$(git -C "$WORKTREE_DIR" rev-parse HEAD)"
+  else
+    GIT_REF="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+    GIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo "")"
+  fi
+
   if [[ "$SKIP_TESTS" != "true" ]]; then
     echo "🧪 Running unit tests before staging Green..."
-    python3 -m unittest discover -s tests -v
+    (cd "$DEPLOY_SOURCE" && STAGING_URL="" python3 -m unittest discover -s tests -v)
   fi
 
   CURRENT_REV="$(get_live_revision)"
@@ -116,12 +145,9 @@ if [[ "$MODE" == "deploy" || "$MODE" == "stage" ]]; then
       --set-tags "blue=${CURRENT_REV}" --quiet
   fi
 
-  GIT_REF="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
-  GIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo "")"
-
-  echo "🟢 Building & staging new revision with --no-traffic --tag green..."
+  echo "🟢 Building & staging new revision (${GIT_REF} @ ${GIT_SHA:0:7}) with --no-traffic --tag green..."
   gcloud run deploy "$SERVICE" \
-    --source . \
+    --source "$DEPLOY_SOURCE" \
     --region "$REGION" \
     --project "$PROJECT" \
     --no-traffic \
@@ -154,6 +180,14 @@ if [[ "$MODE" == "deploy" || "$MODE" == "stage" ]]; then
     exit 1
   fi
   echo "   /api/arcade/games -> ${GAMES_COUNT} published games OK"
+
+  if [[ "$SKIP_GAMEPLAY_TESTS" != "true" ]]; then
+    echo "🎮 Running all-games live multiplayer gameplay validation against isolated Green..."
+    if ! python3 scripts/validate_gameplay.py --base-url "$GREEN_URL"; then
+      echo "❌ Green multiplayer gameplay validation FAILED! Aborting — Blue remains 100% live." >&2
+      exit 1
+    fi
+  fi
 
   if [[ "$MODE" == "stage" ]]; then
     echo ""
@@ -189,8 +223,28 @@ gcloud run services update-traffic "$SERVICE" \
   --region "$REGION" --project "$PROJECT" \
   --to-tags green=100 --quiet
 
-echo "✅ Verifying live production domain ($LIVE_DOMAIN)..."
-check_health_url "$LIVE_DOMAIN" | python3 -m json.tool
+echo "✅ Gate 4: Verifying live production domain ($LIVE_DOMAIN) with auto-rollback watchdog..."
+rollback_on_cutover_failure() {
+  echo "❌ Post-cutover verification FAILED on $LIVE_DOMAIN — auto-rolling back 100% traffic to Blue!" >&2
+  gcloud run services update-traffic "$SERVICE" \
+    --region "$REGION" --project "$PROJECT" \
+    --to-tags blue=100 --quiet || true
+  echo "⏪ Rolled back to Blue. Live health:" >&2
+  check_health_url "$LIVE_DOMAIN" || true
+  exit 1
+}
+
+LIVE_HEALTH="$(check_health_url "$LIVE_DOMAIN")" || rollback_on_cutover_failure
+LIVE_OK="$(python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); print("ok" if d.get("status")=="ok" and not d.get("draining") else "bad")' <<< "$LIVE_HEALTH" 2>/dev/null || echo bad)"
+if [[ "$LIVE_OK" != "ok" ]]; then
+  rollback_on_cutover_failure
+fi
+LIVE_GAMES="$(curl -fsS --max-time 10 "${LIVE_DOMAIN}/api/arcade/games" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d.get('games', [])))" 2>/dev/null || echo 0)"
+if [[ "${LIVE_GAMES:-0}" -lt 8 ]]; then
+  rollback_on_cutover_failure
+fi
+echo "$LIVE_HEALTH" | python3 -m json.tool
+echo "   /api/arcade/games -> ${LIVE_GAMES} published games OK"
 echo ""
 echo "🎉 Blue/Green cutover complete!"
 echo "   Instant rollback if needed: ./scripts/deploy_blue_green.sh --rollback"

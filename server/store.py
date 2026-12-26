@@ -1723,5 +1723,102 @@ class ArcadeStore:
         with self.lock:
             return self._write_promotion_approval(payload)
 
+    # --- Staging Multiplayer Gameplay Validation Receipt (/data/staging_validation.json) ---
+    @property
+    def staging_validation_path(self) -> Path:
+        return self.path.parent / "staging_validation.json"
+
+    def _empty_staging_validation(self) -> Dict:
+        return {
+            "status": "unknown",
+            "ok": False,
+            "validatedAt": 0,
+            "revision": "",
+            "gitRef": "",
+            "gitSha": "",
+            "stagedPrNumbers": [],
+            "passed": 0,
+            "failed": 0,
+            "totalGames": 0,
+            "passedGames": [],
+            "failedGames": [],
+            "games": [],
+        }
+
+    def _normalize_staging_validation(self, raw: Dict) -> Dict:
+        if not isinstance(raw, dict):
+            return self._empty_staging_validation()
+        raw_games = raw.get("games") or []
+        games: List[Dict] = []
+        for g in raw_games:
+            if not isinstance(g, dict) or not g.get("gameId"):
+                continue
+            games.append(
+                {
+                    "gameId": str(g.get("gameId") or "").strip()[:64],
+                    "template": str(g.get("template") or "").strip()[:32],
+                    "passed": bool(g.get("passed")),
+                    "checksPassed": max(0, int(g.get("checksPassed") or 0)),
+                    "checksFailed": max(0, int(g.get("checksFailed") or 0)),
+                    "durationMs": max(0, int(g.get("durationMs") or 0)),
+                    "error": str(g.get("error") or "").strip()[:240],
+                }
+            )
+        passed_games = [str(x).strip()[:64] for x in (raw.get("passedGames") or []) if str(x).strip()]
+        failed_games = [str(x).strip()[:64] for x in (raw.get("failedGames") or []) if str(x).strip()]
+        if not passed_games and not failed_games and games:
+            passed_games = [g["gameId"] for g in games if g["passed"]]
+            failed_games = [g["gameId"] for g in games if not g["passed"]]
+        staged_prs = sorted(
+            {
+                int(x)
+                for x in (raw.get("stagedPrNumbers") or [])
+                if str(x).strip().lstrip("#").isdigit() and int(str(x).strip().lstrip("#")) > 0
+            }
+        )
+        total_games = max(int(raw.get("totalGames") or 0), len(games), len(passed_games) + len(failed_games))
+        validated_at = int(raw.get("validatedAt") or 0)
+        has_result = validated_at > 0 or total_games > 0
+        return {
+            "status": "validated" if has_result else "unknown",
+            "ok": bool(raw.get("ok")) and len(failed_games) == 0 if has_result else False,
+            "validatedAt": validated_at,
+            "revision": str(raw.get("revision") or "").strip()[:120],
+            "gitRef": str(raw.get("gitRef") or "").strip()[:120],
+            "gitSha": str(raw.get("gitSha") or "").strip()[:64],
+            "stagedPrNumbers": staged_prs,
+            "passed": max(0, int(raw.get("passed") or 0)),
+            "failed": max(0, int(raw.get("failed") or 0)),
+            "totalGames": total_games,
+            "passedGames": passed_games,
+            "failedGames": failed_games,
+            "games": games,
+        }
+
+    def get_staging_validation(self) -> Dict:
+        """Read the latest Staging multiplayer gameplay validation receipt from disk."""
+        p = self.staging_validation_path
+        if not p.exists():
+            return self._empty_staging_validation()
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            return self._normalize_staging_validation(raw)
+        except Exception:
+            return self._empty_staging_validation()
+
+    def save_staging_validation(self, report: Dict) -> Dict:
+        """Atomically persist a Staging gameplay validation receipt."""
+        normalized = self._normalize_staging_validation(report)
+        if not normalized["validatedAt"]:
+            normalized["validatedAt"] = int(time.time() * 1000)
+            normalized["status"] = "validated"
+        p = self.staging_validation_path
+        with self.lock:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(normalized, indent=2), encoding="utf-8")
+            os.replace(tmp, p)
+        return dict(normalized)
+
 
 store = ArcadeStore()

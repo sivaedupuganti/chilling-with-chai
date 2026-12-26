@@ -112,14 +112,21 @@ Production hosts the single owner-only Admin dashboard (secured via Google Sign-
   - **Change Management — 6 PM Publish Queue**: Reads live staged PRs from Staging's `/api/health`, links straight to the Staging Preview app for playtesting, and lets you **Mark Publish** / **Hold** individual PRs (or **Approve All Staged**) for the automated 6:00 PM Blue/Green production rollout. Already-merged PRs automatically move to the **Done** list.
   - **Issue Triage — 9 AM Daily Fix Queue**: Confirm and label open player feedback issues (`P0`, `P1`, or `prioritized`) so the daily 9:00 AM issue-fixer picks up only owner-approved work.
 
-### Isolated Staging Previews (`great-minds-staging`)
+### Isolated Staging Previews (`great-minds-staging`) & Release Pipeline
 
-Staging runs on a dedicated Cloud Run service (`great-minds-staging`, backed by the isolated `gs://great-minds-party-8472-staging-data` bucket) so open PRs can be previewed together without touching Production:
+See [`docs/RELEASE_PROCESS.md`](./docs/RELEASE_PROCESS.md) for the complete parallel issue-fixer, Staging validation gate, surgical PR rejection, and Production promotion workflow.
+
+Staging runs on a dedicated Cloud Run service (`great-minds-staging`, backed by the isolated `gs://great-minds-party-8472-staging-data` bucket) so open PRs can be previewed and validated together across **all 8 multiplayer games** without touching Production:
 
 ```bash
-./scripts/deploy_staging.sh --all-open-prs             # Merge & preview all open PRs on isolated Staging
-./scripts/deploy_staging.sh --prs 4,7 --skip-tests     # Preview a specific subset of open PRs
-./scripts/deploy_staging.sh                            # Test & deploy the current branch to Staging
+python3 scripts/validate_gameplay.py --in-process      # Fast zero-socket multiplayer validation (all 8 games)
+python3 scripts/validate_gameplay.py --local           # Full HTTP+SSE validation on ephemeral local server
+python3 scripts/release_pipeline.py plan-fixes         # List prioritized issues ready for parallel fixing
+python3 scripts/release_pipeline.py stage              # Combine healthy open PRs -> Staging -> validate all 8 games
+python3 scripts/release_pipeline.py reject --prs 12 --reason "..." --redeploy-staging  # Reject ONLY culprit PR(s)
+python3 scripts/release_pipeline.py promote            # Staging gate -> merge approved PRs -> Green gate -> Prod
+./scripts/deploy_staging.sh --all-open-prs             # Merge, preview & validate all healthy open PRs on Staging
+./scripts/deploy_staging.sh --prs 4,7 --skip-tests     # Preview & validate a specific subset of open PRs
 ```
 
 ### Zero-Downtime Blue/Green Production Rollout (`great-minds`)

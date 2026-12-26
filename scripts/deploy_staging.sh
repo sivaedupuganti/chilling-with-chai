@@ -8,10 +8,11 @@
 #
 # Usage:
 #   ./scripts/deploy_staging.sh                       # Test & deploy current branch to Staging
-#   ./scripts/deploy_staging.sh --skip-tests          # Deploy current branch without re-running tests
+#   ./scripts/deploy_staging.sh --skip-tests          # Deploy current branch without re-running unit tests
+#   ./scripts/deploy_staging.sh --skip-gameplay-tests # Skip post-deploy all-games multiplayer gameplay validation
 #   ./scripts/deploy_staging.sh --pr 3                # Tag a single PR number on Staging
 #   ./scripts/deploy_staging.sh --prs 3,4,7           # Merge & deploy a combined preview of PRs 3, 4, 7
-#   ./scripts/deploy_staging.sh --all-open-prs        # Merge & deploy all open PRs into a Staging preview
+#   ./scripts/deploy_staging.sh --all-open-prs        # Merge & deploy all healthy open PRs into a Staging preview
 #   ./scripts/deploy_staging.sh --clear-promotion     # Clear all queued Mark Publish approvals in Staging
 #   ./scripts/deploy_staging.sh --clear-prs 3,4       # Remove specific promoted PRs from Staging's queue
 
@@ -33,6 +34,8 @@ if [[ -x "/opt/homebrew/bin/python3.13" ]]; then
 fi
 
 SKIP_TESTS="false"
+SKIP_GAMEPLAY_TESTS="false"
+VALIDATION_REPORT=""
 CLEAR_PROMOTION="false"
 CLEAR_PRS=""
 ALL_OPEN_PRS="false"
@@ -44,6 +47,18 @@ while [[ $# -gt 0 ]]; do
     --skip-tests)
       SKIP_TESTS="true"
       shift
+      ;;
+    --skip-gameplay-tests)
+      SKIP_GAMEPLAY_TESTS="true"
+      shift
+      ;;
+    --validation-report)
+      if [[ $# -lt 2 ]]; then
+        echo "Missing value for --validation-report" >&2
+        exit 2
+      fi
+      VALIDATION_REPORT="$2"
+      shift 2
       ;;
     --clear-promotion)
       CLEAR_PROMOTION="true"
@@ -142,15 +157,25 @@ if [[ "$ALL_OPEN_PRS" == "true" || -n "$PRS_LIST" ]]; then
 import json, os, subprocess, sys
 repo = os.environ["REPO"]
 raw = subprocess.check_output(
-    ["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "30", "--json", "number,headRefName,title"],
+    ["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "30", "--json", "number,headRefName,title,labels"],
     text=True,
 )
 prs = json.loads(raw or "[]")
 prs.sort(key=lambda p: int(p["number"]))
 wanted_raw = os.environ.get("PRS_LIST", "").strip()
+excluded_labels = {"release-rejected", "do-not-stage"}
 if wanted_raw:
     wanted = {int(x.strip().lstrip("#")) for x in wanted_raw.replace(" ", ",").split(",") if x.strip().lstrip("#").isdigit()}
     prs = [p for p in prs if int(p["number"]) in wanted]
+else:
+    kept = []
+    for p in prs:
+        lbls = {str(l.get("name") or "").strip().lower() for l in (p.get("labels") or []) if isinstance(l, dict)}
+        if lbls & excluded_labels:
+            print(f"   ⏭️  Excluding PR #{p[\"number\"]} ({p[\"headRefName\"]}) due to label {sorted(lbls & excluded_labels)}", file=sys.stderr)
+            continue
+        kept.append(p)
+    prs = kept
 print(json.dumps(prs))
 ')"
 
@@ -246,11 +271,37 @@ if [[ "${GAMES_COUNT:-0}" -lt 5 ]]; then
 fi
 echo "   /api/arcade/games -> ${GAMES_COUNT} published games OK"
 
+GAMEPLAY_OK="skipped"
+if [[ "$SKIP_GAMEPLAY_TESTS" != "true" ]]; then
+  REPORT_FILE="${VALIDATION_REPORT:-$(mktemp "/tmp/cwc-staging-validation.XXXXXX.json")}"
+  echo ""
+  echo "🎮 Running all-games live multiplayer gameplay validation against Staging..."
+  if python3 scripts/validate_gameplay.py --base-url "$TARGET_URL" --report "$REPORT_FILE"; then
+    GAMEPLAY_OK="passed"
+  else
+    GAMEPLAY_OK="failed"
+  fi
+  if [[ -f "$REPORT_FILE" ]]; then
+    echo "📤 Uploading staging_validation.json receipt to ${STAGING_BUCKET}..."
+    gcloud storage cp "$REPORT_FILE" "${STAGING_BUCKET}/staging_validation.json" \
+      --project "$PROJECT" --content-type "application/json" --quiet || true
+  fi
+  if [[ "$GAMEPLAY_OK" != "passed" ]]; then
+    echo ""
+    echo "❌ Staging multiplayer gameplay validation FAILED!" >&2
+    echo "   Staging URL: ${TARGET_URL}" >&2
+    echo "   Report JSON: ${REPORT_FILE}" >&2
+    echo "   Diagnose suspect PRs: python3 scripts/release_pipeline.py diagnose --report ${REPORT_FILE}" >&2
+    exit 1
+  fi
+fi
+
 echo ""
 echo "✅ Isolated Staging deployment complete!"
 echo "   Staging URL:       ${TARGET_URL}"
 echo "   Release Manager:   ${PRODUCTION_URL}/admin#releases"
 echo "   Ref / Commit:      ${GIT_REF} (${GIT_SHA:0:7})"
+echo "   Gameplay Gate:     ${GAMEPLAY_OK}"
 if [[ -n "$STAGED_PR_NUMBERS" ]]; then
   echo "   Included PR(s):    #${STAGED_PR_NUMBERS//,/, #}"
 fi

@@ -1,0 +1,203 @@
+"""Unit tests for the multiplayer gameplay validator, Staging validation receipts,
+selective release PR rejection, and release pipeline attribution/selection helpers.
+"""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import server.app as app_mod
+from scripts.release_pipeline import (
+    attribute_failures_to_prs,
+    filter_stageable_prs,
+    select_issues_for_parallel_fix,
+)
+from scripts.validate_gameplay import InProcessArcadeClient, PUBLISHED_EXPECTED_GAMES, run_validation_suite
+from server.github_feedback import GitHubFeedbackService, RELEASE_REJECTED_LABEL, REWORK_LABEL
+from server.store import ArcadeStore
+
+
+class TestReleasePipelineAndGameplayValidation(unittest.TestCase):
+    def test_in_process_all_games_multiplayer_validation(self):
+        """All 8 published games pass full multiplayer HTTP+SSE validation in-process."""
+        with InProcessArcadeClient(timeout=8.0) as client:
+            report = run_validation_suite(
+                client.base_url,
+                timeout=8.0,
+                verbose=False,
+                client_override=client,
+            )
+            payload = report.to_dict()
+            self.assertTrue(
+                report.ok,
+                f"Validation failed: {[c for c in payload['checks'] if not c['passed']]}",
+            )
+            self.assertEqual(payload["totalGames"], len(PUBLISHED_EXPECTED_GAMES))
+            self.assertEqual(set(payload["passedGames"]), set(PUBLISHED_EXPECTED_GAMES))
+            self.assertEqual(payload["failedGames"], [])
+            self.assertEqual(payload["healthAfter"]["activePlayers"], 0)
+            self.assertEqual(payload["healthAfter"]["activeSse"], 0)
+
+    def test_staging_validation_receipt_and_stale_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            st = ArcadeStore(Path(tmp) / "arcade.json")
+            empty = st.get_staging_validation()
+            self.assertEqual(empty["status"], "unknown")
+            self.assertFalse(empty["ok"])
+
+            saved = st.save_staging_validation(
+                {
+                    "ok": True,
+                    "revision": "great-minds-staging-00010",
+                    "gitRef": "staging-preview",
+                    "gitSha": "abc1234",
+                    "stagedPrNumbers": [11, 12],
+                    "passed": 21,
+                    "failed": 0,
+                    "totalGames": 8,
+                    "passedGames": list(PUBLISHED_EXPECTED_GAMES),
+                    "failedGames": [],
+                    "games": [{"gameId": "great-minds", "template": "blank-slate", "passed": True, "checksPassed": 3, "checksFailed": 0}],
+                }
+            )
+            self.assertEqual(saved["status"], "validated")
+            self.assertTrue(saved["ok"])
+            self.assertEqual(saved["stagedPrNumbers"], [11, 12])
+
+            with patch.object(app_mod, "store", st):
+                fresh = app_mod._build_staging_validation_snapshot("abc1234", "great-minds-staging-00010")
+                self.assertFalse(fresh["stale"])
+                self.assertTrue(fresh["ok"])
+
+                stale = app_mod._build_staging_validation_snapshot("def5678", "great-minds-staging-00011")
+                self.assertTrue(stale["stale"])
+
+    def test_selective_release_rejection_tags_only_culprit_prs_and_keeps_healthy_prs_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            st = ArcadeStore(Path(tmp) / "arcade.json")
+            calls = []
+
+            def fake_http(method, url, headers=None, payload=None, timeout=6.0):
+                calls.append((method, url, payload))
+                if method == "GET" and url.endswith("/pulls/12"):
+                    return 200, {
+                        "number": 12,
+                        "title": "Fix #102: Codenames hint bug",
+                        "body": "Fixes #102",
+                        "merged": False,
+                        "labels": [],
+                        "user": {"login": "dev-a"},
+                        "head": {"ref": "fix/issue-102"},
+                        "html_url": "https://github.com/org/repo/pull/12",
+                    }
+                if method == "GET" and url.endswith("/pulls/14"):
+                    return 200, {
+                        "number": 14,
+                        "title": "Fix #104: Starshot tier bug",
+                        "body": "Fixes #104",
+                        "merged": False,
+                        "labels": [],
+                        "user": {"login": "dev-b"},
+                        "head": {"ref": "fix/issue-104"},
+                        "html_url": "https://github.com/org/repo/pull/14",
+                    }
+                if method == "GET" and (url.endswith("/issues/102") or url.endswith("/issues/104")):
+                    num = int(url.rsplit("/", 1)[-1])
+                    return 200, {
+                        "number": num,
+                        "title": f"Issue #{num}",
+                        "labels": [{"name": "P1"}],
+                        "html_url": f"https://github.com/org/repo/issues/{num}",
+                    }
+                if method == "DELETE":
+                    return 204, {}
+                return 200, {"ok": True}
+
+            svc = GitHubFeedbackService(store_ref=st, http_fn=fake_http)
+            with patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_testtoken123456", "GITHUB_REPO": "org/repo"}):
+                status, res = svc.reject_release_prs(
+                    [{"prNumber": 12}, {"prNumber": 14}],
+                    admin_email="owner@example.com",
+                    shared_feedback="Staging multiplayer validation failed on Codenames and Starshot.",
+                    kept_prs=[11, 13],
+                    validation_summary="Failed games: english-codenames, starshot",
+                )
+
+            self.assertEqual(status, 200)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["rejectedPrNumbers"], [12, 14])
+            self.assertEqual(res["keptForNextRelease"], [11, 13])
+
+            all_urls = [u for _, u, _ in calls]
+            for clean_pr in ("/11", "/13"):
+                self.assertFalse(
+                    any(u.endswith(clean_pr) or f"{clean_pr}/" in u for u in all_urls),
+                    f"Healthy PR {clean_pr} should never be touched! Calls: {all_urls}",
+                )
+
+            for culprit in (12, 14):
+                label_patches = [p for m, u, p in calls if m == "PATCH" and u.endswith(f"/issues/{culprit}")]
+                self.assertTrue(label_patches, f"PR #{culprit} was not labeled")
+                self.assertIn(RELEASE_REJECTED_LABEL, label_patches[0]["labels"])
+                self.assertIn(REWORK_LABEL, label_patches[0]["labels"])
+                close_patches = [p for m, u, p in calls if m == "PATCH" and u.endswith(f"/pulls/{culprit}")]
+                self.assertTrue(close_patches and close_patches[0]["state"] == "closed")
+
+            pr12_comments = [p["body"] for m, u, p in calls if m == "POST" and u.endswith("/issues/12/comments")]
+            self.assertTrue(pr12_comments)
+            self.assertIn("#11, #13", pr12_comments[0])
+            self.assertIn("@dev-a", pr12_comments[0])
+
+    def test_select_issues_for_parallel_fix_priority_and_inflight_exclusion(self):
+        open_issues = [
+            {"number": 1, "title": "Unprioritized", "labels": [{"name": "bug"}], "body": ""},
+            {"number": 2, "title": "Prioritized high votes", "labels": [{"name": "prioritized"}], "body": "<!-- chai-votes: 8 -->"},
+            {"number": 3, "title": "P0 critical", "labels": [{"name": "P0"}], "body": ""},
+            {"number": 4, "title": "Already has open PR", "labels": [{"name": "P0"}], "body": ""},
+            {"number": 5, "title": "Rejected rework issue", "labels": [{"name": "P1"}, {"name": "needs-rework"}], "body": ""},
+            {"number": 6, "title": "Old PR rejected so eligible again", "labels": [{"name": "P1"}], "body": ""},
+            {"number": 7, "title": "Escalated after 2 failures", "labels": [{"name": "P0"}, {"name": "needs-rework"}, {"name": "needs-human"}], "body": ""},
+        ]
+        open_prs = [
+            {"number": 20, "headRefName": "fix/issue-4", "title": "Fix #4", "body": "Fixes #4", "labels": []},
+            {"number": 21, "headRefName": "fix/issue-6", "title": "Fix #6", "body": "Fixes #6", "labels": [{"name": "release-rejected"}]},
+        ]
+        selected = select_issues_for_parallel_fix(open_issues, open_prs, max_parallel=3)
+        self.assertEqual([i["number"] for i in selected], [5, 3, 6])
+
+    def test_filter_stageable_prs_excludes_rejected_and_do_not_stage(self):
+        prs = [
+            {"number": 11, "labels": []},
+            {"number": 12, "labels": [{"name": "release-rejected"}]},
+            {"number": 13, "labels": [{"name": "enhancement"}]},
+            {"number": 14, "labels": [{"name": "do-not-stage"}]},
+        ]
+        stageable, excluded = filter_stageable_prs(prs)
+        self.assertEqual([p["number"] for p in stageable], [11, 13])
+        self.assertEqual([p["number"] for p in excluded], [12, 14])
+
+    def test_attribute_failures_to_prs_ranks_culprit_above_unrelated_prs(self):
+        report = {
+            "ok": False,
+            "failedGames": ["english-codenames"],
+            "checks": [
+                {"game": "great-minds", "name": "round 1", "passed": True, "detail": "ok"},
+                {"game": "english-codenames", "name": "hints", "passed": False, "detail": "Hint hit assassin"},
+            ],
+        }
+        pr_details = [
+            {"number": 11, "title": "Fix dark mode CSS", "headRefName": "fix/issue-1", "author": {"login": "a"}, "files": [{"path": "public/styles.css"}]},
+            {"number": 12, "title": "Update English Codenames words", "headRefName": "fix/issue-2", "author": {"login": "b"}, "files": [{"path": "server/english_words.py"}, {"path": "server/game_logic.py"}]},
+            {"number": 13, "title": "Add flag", "headRefName": "fix/issue-3", "author": {"login": "c"}, "files": [{"path": "server/flag_bank.py"}]},
+        ]
+        diag = attribute_failures_to_prs(report, pr_details)
+        self.assertEqual(diag["suspectPrNumbers"], [12])
+        self.assertEqual(diag["likelyUnaffectedPrNumbers"], [11, 13])
+        self.assertEqual(diag["rankedPrs"][0]["number"], 12)
+        self.assertEqual(diag["rankedPrs"][0]["confidence"], "high")
+
+
+if __name__ == "__main__":
+    unittest.main()

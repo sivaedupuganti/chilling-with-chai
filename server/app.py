@@ -166,16 +166,31 @@ def fetch_staging_health(force_refresh: bool = False) -> Dict:
     return data
 
 
+def _build_staging_validation_snapshot(git_sha: str, current_rev: str) -> Dict:
+    val = store.get_staging_validation()
+    val_sha = str(val.get("gitSha") or "").strip()
+    val_rev = str(val.get("revision") or "").strip()
+    stale = False
+    if val.get("status") == "validated":
+        if val_sha and git_sha and val_sha != git_sha:
+            stale = True
+        elif not val_sha and val_rev and current_rev and val_rev != current_rev:
+            stale = True
+    return {**val, "stale": stale}
+
+
 def get_effective_staging_info(force_refresh: bool = False) -> Dict:
     """Return live Staging deployment info (from local env on Staging, or Staging /api/health on Production)."""
     git_info = get_deploy_git_info()
     if is_staging_env():
+        cur_rev = (os.environ.get("K_REVISION") or "local").strip()
         return {
             "stagedPrNumbers": list(git_info["stagedPrNumbers"]),
-            "revision": (os.environ.get("K_REVISION") or "local").strip(),
+            "revision": cur_rev,
             "gitRef": git_info["gitRef"],
             "gitSha": git_info["gitSha"],
             "reachable": True,
+            "gameplayValidation": _build_staging_validation_snapshot(git_info["gitSha"], cur_rev),
         }
     sh = fetch_staging_health(force_refresh=force_refresh)
     raw_prs = sh.get("stagedPrNumbers")
@@ -192,12 +207,14 @@ def get_effective_staging_info(force_refresh: bool = False) -> Dict:
         staged_prs = _parse_pr_numbers(str(sh.get("prNumber")))
     if not staged_prs and git_info["stagedPrNumbers"]:
         staged_prs = list(git_info["stagedPrNumbers"])
+    gp_val = sh.get("gameplayValidation") if isinstance(sh.get("gameplayValidation"), dict) else None
     return {
         "stagedPrNumbers": staged_prs,
         "revision": str(sh.get("revision") or "").strip(),
         "gitRef": str(sh.get("gitRef") or "").strip(),
         "gitSha": str(sh.get("gitSha") or "").strip(),
         "reachable": bool(sh.get("status")),
+        "gameplayValidation": gp_val,
     }
 ALLOWED_ORIGINS = tuple(
     o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()
@@ -267,7 +284,7 @@ def get_health_payload() -> Dict:
         if promo_pr_nums
         else ((promo.get("prNumber") or git_info["prNumber"]) if promo_pending else "")
     )
-    return {
+    payload = {
         "status": "draining" if is_draining else "ok",
         "environment": "staging" if staging_env else "production",
         "revision": current_rev,
@@ -288,6 +305,9 @@ def get_health_payload() -> Dict:
         "promotionPrNumber": promo_pr_single,
         "promotionPrNumbers": promo_pr_nums,
     }
+    if staging_env:
+        payload["gameplayValidation"] = _build_staging_validation_snapshot(git_info["gitSha"], current_rev)
+    return payload
 
 
 def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -> Dict:
@@ -518,6 +538,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "stagingGitRef": staging_info["gitRef"],
             "stagingGitSha": staging_info["gitSha"],
             "stagingReachable": staging_info["reachable"],
+            "stagingValidation": staging_info.get("gameplayValidation"),
             "openPrs": open_prs_list,
             "mergedPrs": merged_prs_list,
             "promotion": promo,
@@ -1819,11 +1840,62 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 self._send_json(200, build_admin_analytics_payload(days=30))
                 return
 
+            if action == "reject_release":
+                raw_items = body.get("rejectPrs")
+                shared_fb = str(body.get("feedback") or body.get("reason") or body.get("notes") or "").strip()
+                val_summary = str(body.get("validationSummary") or "").strip()
+                close_prs = body.get("closePrs", True) is not False
+                reject_items: List[Dict] = []
+                if isinstance(raw_items, list) and raw_items:
+                    for it in raw_items:
+                        if isinstance(it, dict):
+                            reject_items.append(it)
+                        elif str(it).strip().lstrip("#").isdigit():
+                            reject_items.append({"prNumber": int(str(it).strip().lstrip("#")), "feedback": shared_fb})
+                elif isinstance(body.get("prNumbers"), list):
+                    for n in body["prNumbers"]:
+                        if str(n).strip().lstrip("#").isdigit():
+                            reject_items.append({"prNumber": int(str(n).strip().lstrip("#")), "feedback": shared_fb})
+                if not reject_items:
+                    self._send_json(400, {"error": "Select at least one PR to reject from the Staging release."})
+                    return
+                rejected_num_set = {
+                    int(it.get("prNumber") or it.get("number") or 0)
+                    for it in reject_items
+                    if str(it.get("prNumber") or it.get("number") or "").isdigit()
+                }
+                kept_prs = [n for n in staging_info["stagedPrNumbers"] if n not in rejected_num_set]
+                st_code, rej_res = feedback_service.reject_release_prs(
+                    reject_items,
+                    admin_email=admin_email,
+                    shared_feedback=shared_fb,
+                    kept_prs=kept_prs,
+                    validation_summary=val_summary,
+                    close_prs=close_prs,
+                )
+                if st_code != 200:
+                    self._send_json(st_code, rej_res)
+                    return
+                for rej_entry in rej_res.get("rejected") or []:
+                    try:
+                        store.unapprove_pr_for_promotion(int(rej_entry["prNumber"]))
+                    except Exception:
+                        pass
+                payload = build_admin_analytics_payload(days=30, force_refresh=True)
+                payload["releaseRejection"] = rej_res
+                self._send_json(200, payload)
+                return
+
             if action == "cancel":
                 store.cancel_promotion()
                 self._send_json(200, build_admin_analytics_payload(days=30))
                 return
-            self._send_json(400, {"error": "Unsupported promotion action. Use 'approve', 'approve_all', 'approve_pr', 'unapprove_pr', 'reject_pr', or 'cancel'."})
+            self._send_json(
+                400,
+                {
+                    "error": "Unsupported promotion action. Use 'approve', 'approve_all', 'approve_pr', 'unapprove_pr', 'reject_pr', 'reject_release', or 'cancel'."
+                },
+            )
             return
 
         # --- Track solo / standalone game play for daily popularity ranking ---
