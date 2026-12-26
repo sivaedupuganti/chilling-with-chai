@@ -110,11 +110,27 @@ def is_passcode_fallback_allowed() -> bool:
     return is_staging_env()
 
 
-def get_deploy_git_info() -> Dict[str, str]:
+def _parse_pr_numbers(raw: str) -> List[int]:
+    nums = set()
+    for part in str(raw or "").replace(" ", ",").split(","):
+        clean = part.strip().lstrip("#")
+        if clean.isdigit():
+            val = int(clean)
+            if val > 0:
+                nums.add(val)
+    return sorted(nums)
+
+
+def get_deploy_git_info() -> Dict:
+    single_pr = (os.environ.get("STAGING_PR_NUMBER") or os.environ.get("DEPLOY_PR_NUMBER") or "").strip()[:20]
+    multi_prs = (os.environ.get("STAGING_PR_NUMBERS") or os.environ.get("DEPLOY_PR_NUMBERS") or "").strip()[:200]
+    staged_prs = _parse_pr_numbers(f"{multi_prs},{single_pr}")
+    resolved_single = single_pr or (str(staged_prs[0]) if len(staged_prs) == 1 else "")
     return {
         "gitRef": (os.environ.get("STAGING_GIT_REF") or os.environ.get("DEPLOY_GIT_REF") or "").strip()[:120],
         "gitSha": (os.environ.get("STAGING_GIT_SHA") or os.environ.get("DEPLOY_GIT_SHA") or "").strip()[:64],
-        "prNumber": (os.environ.get("STAGING_PR_NUMBER") or os.environ.get("DEPLOY_PR_NUMBER") or "").strip()[:20],
+        "prNumber": resolved_single,
+        "stagedPrNumbers": staged_prs,
     }
 ALLOWED_ORIGINS = tuple(
     o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()
@@ -164,6 +180,26 @@ def get_health_payload() -> Dict:
         )
     else:
         promo_pending = promo.get("status") == "approved" and bool(approved_rev)
+    promo_pr_nums = (
+        sorted(
+            {
+                int(p["number"])
+                for p in (promo.get("approvedPrs") or [])
+                if isinstance(p, dict) and str(p.get("number") or "").isdigit() and int(p["number"]) > 0
+            }
+        )
+        if promo_pending
+        else []
+    )
+    if promo_pending and not promo_pr_nums:
+        fallback_pr = promo.get("prNumber") or git_info["prNumber"]
+        if str(fallback_pr or "").isdigit() and int(fallback_pr) > 0:
+            promo_pr_nums = [int(fallback_pr)]
+    promo_pr_single = (
+        str(promo_pr_nums[0])
+        if promo_pr_nums
+        else ((promo.get("prNumber") or git_info["prNumber"]) if promo_pending else "")
+    )
     return {
         "status": "draining" if is_draining else "ok",
         "environment": "staging" if staging_env else "production",
@@ -171,6 +207,7 @@ def get_health_payload() -> Dict:
         "gitRef": git_info["gitRef"],
         "gitSha": git_info["gitSha"],
         "prNumber": git_info["prNumber"],
+        "stagedPrNumbers": git_info["stagedPrNumbers"],
         "draining": bool(is_draining),
         "activeRooms": active_rooms,
         "activePlayers": active_players,
@@ -181,7 +218,8 @@ def get_health_payload() -> Dict:
         "promotionRevision": approved_rev if promo_pending else "",
         "promotionGitRef": (promo.get("gitRef") or git_info["gitRef"]) if promo_pending else "",
         "promotionGitSha": (promo.get("gitSha") or git_info["gitSha"]) if promo_pending else "",
-        "promotionPrNumber": (promo.get("prNumber") or git_info["prNumber"]) if promo_pending else "",
+        "promotionPrNumber": promo_pr_single,
+        "promotionPrNumbers": promo_pr_nums,
     }
 
 
@@ -258,6 +296,63 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
     promo = store.get_promotion_approval()
     staging_env = is_staging_env()
     git_info = get_deploy_git_info()
+    staged_pr_nums = list(git_info["stagedPrNumbers"])
+    staged_pr_set = set(staged_pr_nums)
+    approved_pr_set = set(health.get("promotionPrNumbers") or [])
+    approved_pr_meta = {
+        int(p["number"]): p
+        for p in (promo.get("approvedPrs") or [])
+        if isinstance(p, dict) and str(p.get("number") or "").isdigit()
+    }
+
+    open_prs_list: List[Dict] = []
+    gh_repo = "sivaedupuganti/chilling-with-chai"
+    try:
+        pr_res = feedback_service.list_open_pull_requests(limit=25, force_refresh=False)
+        gh_repo = pr_res.get("repo") or gh_repo
+        seen_nums = set()
+        for pr in pr_res.get("pullRequests") or []:
+            num = int(pr["number"])
+            seen_nums.add(num)
+            open_prs_list.append(
+                {
+                    "number": num,
+                    "title": pr.get("title") or f"PR #{num}",
+                    "summary": pr.get("summary") or "",
+                    "branch": pr.get("branch") or "",
+                    "sha": pr.get("sha") or "",
+                    "draft": bool(pr.get("draft")),
+                    "url": pr.get("url") or f"https://github.com/{gh_repo}/pull/{num}",
+                    "updatedAt": pr.get("updatedAt") or "",
+                    "labels": list(pr.get("labels") or []),
+                    "onStaging": num in staged_pr_set,
+                    "approved": num in approved_pr_set,
+                }
+            )
+    except Exception:
+        seen_nums = set()
+
+    # Ensure every PR deployed on Staging appears even if GitHub API is temporarily unavailable
+    for num in staged_pr_nums:
+        if num not in seen_nums:
+            meta = approved_pr_meta.get(num) or {}
+            open_prs_list.append(
+                {
+                    "number": num,
+                    "title": meta.get("title") or f"PR #{num}",
+                    "summary": "",
+                    "branch": meta.get("branch") or (git_info["gitRef"] if len(staged_pr_nums) == 1 else ""),
+                    "sha": meta.get("sha") or (git_info["gitSha"] if len(staged_pr_nums) == 1 else ""),
+                    "draft": True,
+                    "url": f"https://github.com/{gh_repo}/pull/{num}",
+                    "updatedAt": "",
+                    "labels": [],
+                    "onStaging": True,
+                    "approved": num in approved_pr_set,
+                }
+            )
+    open_prs_list.sort(key=lambda p: (0 if p["onStaging"] else 1, -int(p["number"])))
+
     return {
         "generatedAt": now_ms,
         "health": health,
@@ -283,6 +378,8 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
             "gitRef": git_info["gitRef"],
             "gitSha": git_info["gitSha"],
             "prNumber": git_info["prNumber"],
+            "stagedPrNumbers": staged_pr_nums,
+            "openPrs": open_prs_list,
             "promotion": promo,
         },
     }
@@ -1380,33 +1477,102 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 self._send_json(401, {"error": "Admin sign-in required."})
                 return
             action = str(body.get("action") or "").strip().lower()
-            if action == "approve":
-                git_info = get_deploy_git_info()
-                server_rev = (os.environ.get("K_REVISION") or "").strip()
-                rev = server_rev if (is_staging_env() and server_rev) else str(body.get("revision") or server_rev or "local").strip()
-                git_ref = git_info["gitRef"] or str(body.get("gitRef") or "").strip()
-                git_sha = git_info["gitSha"] or str(body.get("gitSha") or "").strip()
-                pr_number = git_info["prNumber"] or str(body.get("prNumber") or "").strip()
-                notes = str(body.get("notes") or "").strip()
+            git_info = get_deploy_git_info()
+            server_rev = (os.environ.get("K_REVISION") or "").strip()
+            rev = server_rev if (is_staging_env() and server_rev) else str(body.get("revision") or server_rev or "local").strip()
+            admin_email = admin_user.get("email") or ADMIN_EMAIL
+
+            if action == "approve_pr":
                 try:
-                    store.approve_promotion(
+                    pr_num = int(body.get("prNumber") or 0)
+                except (TypeError, ValueError):
+                    pr_num = 0
+                if pr_num <= 0:
+                    self._send_json(400, {"error": "Valid prNumber is required."})
+                    return
+                staged_prs = git_info["stagedPrNumbers"]
+                if is_staging_env() and staged_prs and pr_num not in staged_prs:
+                    self._send_json(400, {"error": f"PR #{pr_num} is not deployed on Staging yet. Deploy it to Staging before approving."})
+                    return
+                pr_branch = str(body.get("branch") or "").strip()
+                pr_sha = str(body.get("sha") or "").strip()
+                pr_title = str(body.get("title") or "").strip()
+                try:
+                    store.approve_pr_for_promotion(
                         rev,
-                        admin_user.get("email") or ADMIN_EMAIL,
-                        notes=notes,
-                        git_ref=git_ref,
-                        git_sha=git_sha,
-                        pr_number=pr_number,
+                        pr_num,
+                        admin_email,
+                        branch=pr_branch,
+                        sha=pr_sha,
+                        title=pr_title,
+                        git_ref=git_info["gitRef"] or str(body.get("gitRef") or "").strip(),
+                        git_sha=git_info["gitSha"] or str(body.get("gitSha") or "").strip(),
                     )
                 except ValueError as exc:
                     self._send_json(400, {"error": str(exc)})
                     return
                 self._send_json(200, build_admin_analytics_payload(days=30))
                 return
+
+            if action == "unapprove_pr":
+                try:
+                    pr_num = int(body.get("prNumber") or 0)
+                except (TypeError, ValueError):
+                    pr_num = 0
+                if pr_num <= 0:
+                    self._send_json(400, {"error": "Valid prNumber is required."})
+                    return
+                store.unapprove_pr_for_promotion(pr_num)
+                self._send_json(200, build_admin_analytics_payload(days=30))
+                return
+
+            if action in ("approve", "approve_all"):
+                git_ref = git_info["gitRef"] or str(body.get("gitRef") or "").strip()
+                git_sha = git_info["gitSha"] or str(body.get("gitSha") or "").strip()
+                pr_number = git_info["prNumber"] or str(body.get("prNumber") or "").strip()
+                notes = str(body.get("notes") or "").strip()
+                approved_prs = body.get("approvedPrs") if isinstance(body.get("approvedPrs"), list) else None
+                if not approved_prs:
+                    target_nums = git_info["stagedPrNumbers"]
+                    if not target_nums and isinstance(body.get("prNumbers"), list):
+                        target_nums = _parse_pr_numbers(",".join(str(x) for x in body["prNumbers"]))
+                    if target_nums:
+                        pr_lookup = {}
+                        try:
+                            for pr in (feedback_service.list_open_pull_requests(limit=25).get("pullRequests") or []):
+                                pr_lookup[int(pr["number"])] = pr
+                        except Exception:
+                            pass
+                        approved_prs = [
+                            {
+                                "number": n,
+                                "branch": (pr_lookup.get(n) or {}).get("branch") or (git_ref if len(target_nums) == 1 else ""),
+                                "sha": (pr_lookup.get(n) or {}).get("sha") or (git_sha if len(target_nums) == 1 else ""),
+                                "title": (pr_lookup.get(n) or {}).get("title") or "",
+                            }
+                            for n in target_nums
+                        ]
+                try:
+                    store.approve_promotion(
+                        rev,
+                        admin_email,
+                        notes=notes,
+                        git_ref=git_ref,
+                        git_sha=git_sha,
+                        pr_number=pr_number,
+                        approved_prs=approved_prs,
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(200, build_admin_analytics_payload(days=30))
+                return
+
             if action == "cancel":
                 store.cancel_promotion()
                 self._send_json(200, build_admin_analytics_payload(days=30))
                 return
-            self._send_json(400, {"error": "Unsupported promotion action. Use 'approve' or 'cancel'."})
+            self._send_json(400, {"error": "Unsupported promotion action. Use 'approve', 'approve_all', 'approve_pr', 'unapprove_pr', or 'cancel'."})
             return
 
         # --- Track solo / standalone game play for daily popularity ranking ---

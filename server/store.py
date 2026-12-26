@@ -1524,10 +1524,34 @@ class ArcadeStore:
             "gitRef": "",
             "gitSha": "",
             "prNumber": "",
+            "approvedPrs": [],
             "approvedAt": 0,
             "approvedBy": "",
             "notes": "",
         }
+
+    def _normalize_approved_prs(self, items) -> List[Dict]:
+        if not isinstance(items, list):
+            return []
+        by_num: Dict[int, Dict] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            try:
+                num = int(item.get("number") or 0)
+            except (TypeError, ValueError):
+                continue
+            if num <= 0:
+                continue
+            by_num[num] = {
+                "number": num,
+                "branch": str(item.get("branch") or "").strip()[:120],
+                "sha": str(item.get("sha") or "").strip()[:64],
+                "title": str(item.get("title") or "").strip()[:180],
+                "approvedAt": int(item.get("approvedAt") or 0),
+                "approvedBy": str(item.get("approvedBy") or "").strip()[:120],
+            }
+        return [by_num[k] for k in sorted(by_num.keys())]
 
     def get_promotion_approval(self) -> Dict:
         """Read the latest promotion approval directly from disk."""
@@ -1537,12 +1561,17 @@ class ArcadeStore:
         try:
             raw = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
+                approved_prs = self._normalize_approved_prs(raw.get("approvedPrs"))
+                pr_num = str(raw.get("prNumber") or "").strip()[:20]
+                if not pr_num and approved_prs:
+                    pr_num = str(approved_prs[0]["number"])
                 return {
                     "status": str(raw.get("status") or "idle"),
                     "revision": str(raw.get("revision") or "").strip(),
                     "gitRef": str(raw.get("gitRef") or "").strip()[:120],
                     "gitSha": str(raw.get("gitSha") or "").strip()[:64],
-                    "prNumber": str(raw.get("prNumber") or "").strip()[:20],
+                    "prNumber": pr_num,
+                    "approvedPrs": approved_prs,
                     "approvedAt": int(raw.get("approvedAt") or 0),
                     "approvedBy": str(raw.get("approvedBy") or "").strip(),
                     "notes": str(raw.get("notes") or "").strip()[:300],
@@ -1567,21 +1596,119 @@ class ArcadeStore:
         git_ref: str = "",
         git_sha: str = "",
         pr_number: str = "",
+        approved_prs: Optional[List[Dict]] = None,
     ) -> Dict:
         rev = str(revision or "").strip()[:120]
         if not rev:
             raise ValueError("Revision is required to approve promotion.")
+        now_ms = int(time.time() * 1000)
+        by_clean = str(approved_by or "").strip()[:120]
+        norm_prs = self._normalize_approved_prs(approved_prs or [])
+        if not norm_prs and str(pr_number or "").strip().isdigit():
+            norm_prs = self._normalize_approved_prs(
+                [
+                    {
+                        "number": int(str(pr_number).strip()),
+                        "branch": str(git_ref or "").strip(),
+                        "sha": str(git_sha or "").strip(),
+                        "title": "",
+                        "approvedAt": now_ms,
+                        "approvedBy": by_clean,
+                    }
+                ]
+            )
+        for entry in norm_prs:
+            if not entry.get("approvedAt"):
+                entry["approvedAt"] = now_ms
+            if not entry.get("approvedBy"):
+                entry["approvedBy"] = by_clean
+        resolved_pr = str(pr_number or "").strip()[:20] or (str(norm_prs[0]["number"]) if norm_prs else "")
         payload = {
             "status": "approved",
             "revision": rev,
             "gitRef": str(git_ref or "").strip()[:120],
             "gitSha": str(git_sha or "").strip()[:64],
-            "prNumber": str(pr_number or "").strip()[:20],
-            "approvedAt": int(time.time() * 1000),
-            "approvedBy": str(approved_by or "").strip()[:120],
+            "prNumber": resolved_pr,
+            "approvedPrs": norm_prs,
+            "approvedAt": now_ms,
+            "approvedBy": by_clean,
             "notes": str(notes or "").strip()[:300],
         }
         with self.lock:
+            return self._write_promotion_approval(payload)
+
+    def approve_pr_for_promotion(
+        self,
+        revision: str,
+        pr_number: int,
+        approved_by: str,
+        branch: str = "",
+        sha: str = "",
+        title: str = "",
+        git_ref: str = "",
+        git_sha: str = "",
+    ) -> Dict:
+        rev = str(revision or "").strip()[:120]
+        if not rev:
+            raise ValueError("Revision is required to approve a PR.")
+        try:
+            num = int(pr_number)
+        except (TypeError, ValueError):
+            raise ValueError("Valid PR number is required.")
+        if num <= 0:
+            raise ValueError("Valid PR number is required.")
+        now_ms = int(time.time() * 1000)
+        by_clean = str(approved_by or "").strip()[:120]
+        with self.lock:
+            current = self.get_promotion_approval()
+            # Reset stale approvals when Staging moves to a new revision
+            existing_prs = (
+                list(current.get("approvedPrs") or [])
+                if current.get("status") == "approved" and current.get("revision") == rev
+                else []
+            )
+            existing_prs = [p for p in existing_prs if int(p.get("number") or 0) != num]
+            existing_prs.append(
+                {
+                    "number": num,
+                    "branch": str(branch or "").strip()[:120],
+                    "sha": str(sha or "").strip()[:64],
+                    "title": str(title or "").strip()[:180],
+                    "approvedAt": now_ms,
+                    "approvedBy": by_clean,
+                }
+            )
+            norm_prs = self._normalize_approved_prs(existing_prs)
+            payload = {
+                "status": "approved",
+                "revision": rev,
+                "gitRef": str(git_ref or current.get("gitRef") or "").strip()[:120],
+                "gitSha": str(git_sha or current.get("gitSha") or "").strip()[:64],
+                "prNumber": str(norm_prs[0]["number"]),
+                "approvedPrs": norm_prs,
+                "approvedAt": now_ms,
+                "approvedBy": by_clean,
+                "notes": current.get("notes") or "",
+            }
+            return self._write_promotion_approval(payload)
+
+    def unapprove_pr_for_promotion(self, pr_number: int) -> Dict:
+        try:
+            num = int(pr_number)
+        except (TypeError, ValueError):
+            raise ValueError("Valid PR number is required.")
+        with self.lock:
+            current = self.get_promotion_approval()
+            remaining = [
+                p for p in (current.get("approvedPrs") or []) if int(p.get("number") or 0) != num
+            ]
+            if not remaining:
+                return self._write_promotion_approval(self._idle_promotion())
+            norm_prs = self._normalize_approved_prs(remaining)
+            payload = dict(current)
+            payload["status"] = "approved"
+            payload["approvedPrs"] = norm_prs
+            payload["prNumber"] = str(norm_prs[0]["number"])
             return self._write_promotion_approval(payload)
 
     def cancel_promotion(self) -> Dict:
