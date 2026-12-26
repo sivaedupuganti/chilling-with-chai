@@ -3725,6 +3725,34 @@ code {
   box-shadow: 0 6px 14px rgba(15, 23, 42, 0.1);
 }
 
+.cn-card.cn-pending-confirm,
+.cn-card.cn-pending-confirm.cn-clickable:hover {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #0f172a;
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.35), 0 8px 18px rgba(15, 23, 42, 0.14);
+}
+
+.cn-confirm-pill {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #b45309;
+  color: #ffffff;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+}
+
+.cn-card.cn-pending-confirm .cn-confirm-pill {
+  display: inline-flex;
+}
+
 .cn-word-en {
   font-size: clamp(0.76rem, 1.5vw, 1.05rem);
   font-weight: 800;
@@ -3851,6 +3879,10 @@ code {
     min-height: 62px;
     padding: 6px 4px;
     border-radius: 9px;
+  }
+  .cn-confirm-pill {
+    font-size: 0.54rem;
+    padding: 2px 5px;
   }
   .cn-clue-input {
     width: 100%;
@@ -4101,6 +4133,20 @@ html[data-theme="dark"] .cn-card.cn-hidden {
 html[data-theme="dark"] .cn-card.cn-hidden.cn-clickable:hover {
   border-color: #818cf8;
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme="dark"] .cn-card.cn-hidden.cn-pending-confirm,
+html[data-theme="dark"] .cn-card.cn-hidden.cn-pending-confirm.cn-clickable:hover,
+html[data-theme="dark"] .cn-card.cn-pending-confirm {
+  background: #451a03;
+  border-color: #fbbf24;
+  color: #fefce8;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.45), 0 8px 18px rgba(0, 0, 0, 0.48);
+}
+
+html[data-theme="dark"] .cn-confirm-pill {
+  background: #fbbf24;
+  color: #0f172a;
 }
 
 html[data-theme="dark"] .cn-card.cn-key-red {

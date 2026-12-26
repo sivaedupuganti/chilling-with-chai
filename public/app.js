@@ -2359,6 +2359,55 @@
     `;
   }
 
+  const cnPendingGuess = {
+    index: null,
+    contextKey: "",
+    submitting: false,
+  };
+  let cnDismissListenersBound = false;
+
+  function buildCnContextKey(room) {
+    const cn = room && room.codenames;
+    if (!room || !cn) return "";
+    const revealedSig = (cn.board || []).map((c) => (c.revealed ? "1" : "0")).join("");
+    return `${room.code || ""}|${room.phase || ""}|${cn.turn || ""}|${cn.turnPhase || ""}|${revealedSig}`;
+  }
+
+  function syncCnPendingGuessUI() {
+    document.querySelectorAll(".cn-card[data-cn-idx]").forEach((cardEl) => {
+      const idx = parseInt(cardEl.dataset.cnIdx, 10);
+      const isClickable = cardEl.classList.contains("cn-clickable");
+      const isPending = isClickable && cnPendingGuess.index === idx;
+      cardEl.classList.toggle("cn-pending-confirm", isPending);
+      if (isClickable) {
+        cardEl.setAttribute("aria-pressed", isPending ? "true" : "false");
+        const baseLabel = cardEl.dataset.cnBaseLabel || cardEl.getAttribute("aria-label") || "";
+        cardEl.setAttribute("aria-label", isPending ? `${baseLabel} — Tap again to reveal` : baseLabel);
+      }
+    });
+  }
+
+  function clearCnPendingGuess() {
+    if (cnPendingGuess.index === null) return;
+    cnPendingGuess.index = null;
+    syncCnPendingGuessUI();
+  }
+
+  function ensureCnDismissListeners() {
+    if (cnDismissListenersBound) return;
+    cnDismissListenersBound = true;
+    document.addEventListener("click", (e) => {
+      if (cnPendingGuess.index === null) return;
+      if (e.target && e.target.closest && e.target.closest(".cn-card.cn-clickable")) return;
+      clearCnPendingGuess();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && cnPendingGuess.index !== null) {
+        clearCnPendingGuess();
+      }
+    });
+  }
+
   function renderCodenamesPlay(room) {
     const cn = room.codenames;
     if (!cn) return `<div class="panel-card"><p>Preparing board...</p></div>`;
@@ -2373,6 +2422,18 @@
     const canGiveClue = !isFinished && cn.turnPhase === "clue" && ((isMyTurn && isSpymaster) || (room.isPreview && room.isHost));
     const canGuess = !isFinished && cn.turnPhase === "guess" && ((isMyTurn && !isSpymaster) || (room.isHost && !isSpymaster) || (room.isPreview && room.isHost && !isSpymaster));
     const canEndTurn = !isFinished && cn.turnPhase === "guess" && ((isMyTurn && !isSpymaster) || room.isHost);
+
+    const nextContextKey = buildCnContextKey(room);
+    if (!canGuess || cnPendingGuess.contextKey !== nextContextKey) {
+      cnPendingGuess.index = null;
+      cnPendingGuess.contextKey = nextContextKey;
+      cnPendingGuess.submitting = false;
+    } else if (
+      cnPendingGuess.index !== null &&
+      !(cn.board || []).some((c) => c.index === cnPendingGuess.index && !c.revealed)
+    ) {
+      cnPendingGuess.index = null;
+    }
 
     const previewBar = room.isPreview
       ? `<div class="cn-preview-bar">
@@ -2407,7 +2468,7 @@
          </div>`
       : `<div class="cn-role-banner cn-banner-operative">
            <strong>👥 TEAM MEMBER VIEW (${myTeam === "red" ? "Red Team" : myTeam === "blue" ? "Blue Team" : "Spectator"})</strong>
-           <span>${cn.turnPhase === "clue" ? `Waiting for ${turnLabel}'s Spymaster clue…` : `${turnLabel}: Tap cards matching the clue!`}</span>
+           <span>${cn.turnPhase === "clue" ? `Waiting for ${turnLabel}'s Spymaster clue…` : `${turnLabel}: Tap a card twice to reveal!`}</span>
          </div>`;
 
     const cluePanel = isFinished
@@ -2503,18 +2564,23 @@
         const role = card.role || "hidden";
         const stateCls = revealed ? `cn-revealed cn-role-${role}` : canSeeKey ? `cn-key cn-key-${role}` : "cn-hidden";
         const clickable = !revealed && canGuess;
+        const isPending = clickable && cnPendingGuess.index === card.index;
+        const baseLabel = `${card.word}${revealed ? ` (${role})` : canSeeKey ? ` (${role})` : ""}`;
+        const ariaLabel = isPending ? `${baseLabel} — Tap again to reveal` : baseLabel;
         return `
           <button
             type="button"
-            class="cn-card ${stateCls} ${clickable ? "cn-clickable" : ""}"
+            class="cn-card ${stateCls} ${clickable ? "cn-clickable" : ""} ${isPending ? "cn-pending-confirm" : ""}"
             data-cn-idx="${card.index}"
-            ${clickable ? "" : "disabled"}
-            aria-label="${esc(card.word)}${revealed ? ` (${role})` : canSeeKey ? ` (${role})` : ""}"
+            data-cn-base-label="${esc(baseLabel)}"
+            ${clickable ? `aria-pressed="${isPending ? "true" : "false"}"` : "disabled"}
+            aria-label="${esc(ariaLabel)}"
           >
             ${revealed ? `<span class="cn-card-stamp">${role === "assassin" ? "☠" : "✓"}</span>` : ""}
             ${!revealed && canSeeKey && role === "assassin" ? `<span class="cn-card-badge">☠</span>` : ""}
             <span class="cn-word-en">${esc(card.word)}</span>
             ${card.telugu ? `<span class="cn-word-te">${esc(card.telugu)}</span>` : ""}
+            ${clickable ? `<span class="cn-confirm-pill" aria-hidden="true">Tap again to reveal</span>` : ""}
           </button>
         `;
       })
@@ -2566,7 +2632,11 @@
   }
 
   function bindCodenamesEvents(room) {
+    ensureCnDismissListeners();
     if (room && room.phase === "lobby") {
+      cnPendingGuess.index = null;
+      cnPendingGuess.contextKey = "";
+      cnPendingGuess.submitting = false;
       bindShareLinkEvents(room);
     }
     bindHostJoinForm();
@@ -2616,9 +2686,22 @@
     });
     document.querySelectorAll(".cn-card.cn-clickable").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        if (cnPendingGuess.submitting) return;
         const idx = parseInt(btn.dataset.cnIdx, 10);
-        const res = await sendAction({ type: "cn_guess", index: idx });
-        if (res?.type === "error") showToast(res.message, true);
+        if (cnPendingGuess.index !== idx) {
+          cnPendingGuess.index = idx;
+          syncCnPendingGuessUI();
+          return;
+        }
+        cnPendingGuess.index = null;
+        cnPendingGuess.submitting = true;
+        syncCnPendingGuessUI();
+        try {
+          const res = await sendAction({ type: "cn_guess", index: idx });
+          if (res?.type === "error") showToast(res.message, true);
+        } finally {
+          cnPendingGuess.submitting = false;
+        }
       });
     });
     document.getElementById("cn-end-turn-btn")?.addEventListener("click", () => {
