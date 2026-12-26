@@ -76,7 +76,13 @@ trap cleanup_worktree EXIT
 get_live_revision() {
   gcloud run services describe "$SERVICE" \
     --region "$REGION" --project "$PROJECT" \
-    --format="value(status.traffic[0].revisionName)"
+    --format="json" | python3 -c "
+import json, sys
+svc = json.load(sys.stdin)
+traffic = svc.get('status', {}).get('traffic', [])
+best = max(traffic, key=lambda t: int(t.get('percent') or 0), default={})
+print(best.get('revisionName', ''))
+"
 }
 
 get_tag_url() {
@@ -200,16 +206,23 @@ fi
 
 # --- Promote Green -> 100% traffic ---
 if [[ "$WAIT_FOR_IDLE" == "true" ]]; then
-  echo "⏳ Waiting for active live rooms on Blue to finish (--wait)..."
+  WAIT_MAX_SECONDS="${WAIT_MAX_SECONDS:-600}"
+  WAIT_STARTED_AT="$(date +%s)"
+  echo "⏳ Waiting for active live players on Blue to finish (--wait, max ${WAIT_MAX_SECONDS}s)..."
   while true; do
-    INFO="$(curl -fsS --max-time 10 "${LIVE_DOMAIN}/api/health" 2>/dev/null || echo '{"activeRooms":0,"activePlayers":0}')"
-    ACTIVE_ROOMS="$(echo "$INFO" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('activeRooms', 0))")"
-    ACTIVE_PLAYERS="$(echo "$INFO" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('activePlayers', 0))")"
-    if [[ "$ACTIVE_ROOMS" -eq 0 ]]; then
-      echo "   0 active rooms — safe window reached!"
+    INFO="$(curl -fsS --max-time 10 "${LIVE_DOMAIN}/api/health" 2>/dev/null || echo '{"activeRooms":0,"activePlayers":0,"activeSse":0}')"
+    read -r ACTIVE_ROOMS ACTIVE_PLAYERS ACTIVE_SSE <<< "$(echo "$INFO" | python3 -c "import json,sys; d=json.load(sys.stdin); print(int(d.get('activeRooms', 0) or 0), int(d.get('activePlayers', 0) or 0), int(d.get('activeSse', 0) or 0))")"
+    if [[ "$ACTIVE_ROOMS" -eq 0 ]] || [[ "$ACTIVE_PLAYERS" -eq 0 && "$ACTIVE_SSE" -eq 0 ]]; then
+      echo "   Idle window reached (${ACTIVE_ROOMS} room(s), ${ACTIVE_PLAYERS} player(s), ${ACTIVE_SSE} SSE) — safe to switch!"
       break
     fi
-    echo "   Currently active: ${ACTIVE_ROOMS} room(s), ${ACTIVE_PLAYERS} player(s)... checking again in 10s"
+    ELAPSED="$(( $(date +%s) - WAIT_STARTED_AT ))"
+    if [[ "$ELAPSED" -ge "$WAIT_MAX_SECONDS" ]]; then
+      echo "   Reached --wait cap (${ELAPSED}s); rooms persist via /data/rooms/ for seamless Green hydration — proceeding with cutover."
+      sleep 3
+      break
+    fi
+    echo "   Currently active: ${ACTIVE_ROOMS} room(s), ${ACTIVE_PLAYERS} player(s), ${ACTIVE_SSE} SSE... checking again in 10s"
     sleep 10
   done
 else

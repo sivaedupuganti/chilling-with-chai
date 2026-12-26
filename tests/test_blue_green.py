@@ -100,6 +100,31 @@ class TestBlueGreenDeployment(unittest.TestCase):
         self.assertIsNone(self.snap_store.load_room("OLD1"))
         self.assertFalse((self.snap_store.rooms_dir / "OLD1.json").exists())
 
+    def test_empty_room_cleaned_up_on_last_leave_and_excluded_from_active_rooms(self):
+        before = app_mod.get_health_payload()["activeRooms"]
+        st, created = app_mod.handle_action(
+            {"type": "create_room", "clientId": "host-empty", "gameId": "great-minds", "joinAsPlayer": True, "name": "Host"}
+        )
+        self.assertEqual(st, 200)
+        code = created["code"]
+        try:
+            self.assertEqual(app_mod.get_health_payload()["activeRooms"], before + 1)
+            # Leaving as the last player with no SSE subscribers removes the empty room immediately
+            st_leave, _ = app_mod.handle_action({"type": "leave_room", "clientId": "host-empty", "code": code})
+            self.assertEqual(st_leave, 200)
+            self.assertNotIn(code, app_mod.rooms)
+            self.assertEqual(app_mod.get_health_payload()["activeRooms"], before)
+
+            # Even if an empty room exists in memory with 0 players and 0 SSE, activeRooms must not count it
+            ghost = create_room("GHST", "host-ghost")
+            app_mod.rooms["GHST"] = ghost
+            self.assertEqual(app_mod.get_health_payload()["activeRooms"], before)
+        finally:
+            app_mod.rooms.pop(code, None)
+            app_mod.rooms.pop("GHST", None)
+            app_mod.subscribers.pop(code, None)
+            app_mod.subscribers.pop("GHST", None)
+
 
 if __name__ == "__main__":
     unittest.main()

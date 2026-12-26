@@ -249,7 +249,11 @@ def get_or_restore_room(code: str) -> Optional[Dict]:
 def get_health_payload() -> Dict:
     """Return live server health and activity metrics for Blue/Green deployment checks."""
     with state_lock:
-        active_rooms = sum(1 for r in rooms.values() if not r.get("isPreview"))
+        active_rooms = sum(
+            1
+            for code, r in rooms.items()
+            if not r.get("isPreview") and (bool(r.get("players")) or bool(subscribers.get(code)))
+        )
         active_players = sum(len(r.get("players") or []) for r in rooms.values() if not r.get("isPreview"))
         active_sse = sum(sse_ip_counts.values())
         unique_ips = len(sse_ip_counts)
@@ -862,7 +866,13 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             remove_player(room, client_id)
             if was_host:
                 ensure_room_host(room)
-            broadcast_room(room)
+            room_code = room.get("code") or code
+            if not room["players"] and not subscribers.get(room_code):
+                rooms.pop(room_code, None)
+                subscribers.pop(room_code, None)
+                room_snapshots.mark_deleted(room_code)
+            else:
+                broadcast_room(room)
             return 200, {"type": "left"}
 
         if action_type == "update_settings":
