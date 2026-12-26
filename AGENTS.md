@@ -27,6 +27,15 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
 3. **Auth & Admin Separation:** `/admin` and `/api/analytics/*` are owner-only on Production (`https://chillinwithchai.fun`); Staging (`APP_ENV=staging`) redirects `/admin` to Production.
 4. **Forbidden Commits:** Never commit runtime files (`data/arcade.json`, `data/starshot_verified.json`, `data/promotion_approval.json`, `data/staging_validation.json`, `data/rooms/`, `.env`, `.env.local`, `.worktrees/`).
 
+## Adding or Publishing a New Game (Mandatory Contract)
+Every new game must follow the same zero-dependency room/SSE/theme patterns as existing games **and** update the automated validation suite in the same PR (enforced by Gate 1 unit tests and Gate 2 live validation):
+1. **Standard Engine & UI Pattern:** Seed in `server/store.py` (`_default_games()`, `maxPlayers >= 40`), reuse or extend `server/game_logic.py` (`Phases`, host-only `403` guards, `serialize_room_for_client` viewer-scoped privacy), preserve JSON-serializable room snapshots in `server/room_persistence.py` for Blue/Green handoff, and support TV/Host + Phone views with light & dark contrast (`html[data-theme="dark"]`).
+2. **Mandatory Validation Updates:**
+   - Add an end-to-end multiplayer HTTP+SSE validator in `scripts/validate_gameplay.py` (`GAME_VALIDATORS`) covering setup, SSE sync, viewer-scoped privacy, host guards (`403`), scoring, win condition, `reset_game`, and clean `leave_room` teardown.
+   - If the game is published, add its ID to `PUBLISHED_EXPECTED_GAMES` (and any new `public/<game>.js` to `CORE_STATIC_ASSETS`) in `scripts/validate_gameplay.py`.
+   - Register its source files in `GAME_FILE_SIGNATURES` inside `scripts/release_pipeline.py` so `failure-triager` blame attribution works on Staging.
+   - Add focused unit tests in `tests/` (and confirm `test_all_builtin_games_have_multiplayer_validator_and_blame_signatures` passes).
+
 ## Release Process & Manual Human Gates
 There are **exactly 2 manual human steps** in the release lifecycle (both at `https://chillinwithchai.fun/admin#releases`):
 1. **Manual Step 1 — Issue Prioritization:** The owner selects issues from reported player issues by adding `P0`, `P1`, `urgent`, `priority:high`, or `prioritized`. Agents MUST NEVER work on unprioritized issues or issues labeled `needs-human`.

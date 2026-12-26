@@ -10,14 +10,20 @@ from unittest.mock import patch
 
 import server.app as app_mod
 from scripts.release_pipeline import (
+    GAME_FILE_SIGNATURES,
     attribute_failures_to_prs,
     compute_staging_sync_state,
     filter_stageable_prs,
     select_issues_for_parallel_fix,
 )
-from scripts.validate_gameplay import InProcessArcadeClient, PUBLISHED_EXPECTED_GAMES, run_validation_suite
+from scripts.validate_gameplay import (
+    GAME_VALIDATORS,
+    InProcessArcadeClient,
+    PUBLISHED_EXPECTED_GAMES,
+    run_validation_suite,
+)
 from server.github_feedback import GitHubFeedbackService, RELEASE_REJECTED_LABEL, REWORK_LABEL
-from server.store import ArcadeStore
+from server.store import ArcadeStore, _default_games
 
 
 class TestReleasePipelineAndGameplayValidation(unittest.TestCase):
@@ -244,6 +250,67 @@ class TestReleasePipelineAndGameplayValidation(unittest.TestCase):
         self.assertEqual(diag["likelyUnaffectedPrNumbers"], [11, 13])
         self.assertEqual(diag["rankedPrs"][0]["number"], 12)
         self.assertEqual(diag["rankedPrs"][0]["confidence"], "high")
+
+    def test_all_builtin_games_have_multiplayer_validator_and_blame_signatures(self):
+        """Every built-in game (published or unpublished) must follow standard catalog patterns
+        and register both a multiplayer validator (GAME_VALIDATORS) and blame mapping (GAME_FILE_SIGNATURES).
+        """
+        for game in _default_games():
+            gid = str(game["id"])
+            cfg = game.get("live") or game.get("draft") or {}
+            self.assertGreaterEqual(
+                int(cfg.get("maxPlayers") or 0),
+                40,
+                f"Built-in game '{gid}' must support at least 40 players/room",
+            )
+            self.assertIn(
+                gid,
+                GAME_VALIDATORS,
+                f"Built-in game '{gid}' is missing a multiplayer validator in scripts/validate_gameplay.py (GAME_VALIDATORS)",
+            )
+            self.assertIn(
+                gid,
+                GAME_FILE_SIGNATURES,
+                f"Built-in game '{gid}' is missing blame file signatures in scripts/release_pipeline.py (GAME_FILE_SIGNATURES)",
+            )
+            if game.get("published"):
+                self.assertIn(
+                    gid,
+                    PUBLISHED_EXPECTED_GAMES,
+                    f"Published game '{gid}' must be added to PUBLISHED_EXPECTED_GAMES in scripts/validate_gameplay.py",
+                )
+
+    def test_unregistered_published_game_fails_validation_suite(self):
+        """If a new game is published to /api/arcade/games without a validator in GAME_VALIDATORS,
+        validate_gameplay.py must fail loudly instead of silently skipping it.
+        """
+        with InProcessArcadeClient(timeout=8.0) as client:
+            orig_get_json = client.get_json
+
+            def fake_get_json(path, retries=2):
+                st, data = orig_get_json(path, retries=retries)
+                if path == "/api/arcade/games" and isinstance(data, dict):
+                    games = list(data.get("games") or [])
+                    games.append({"id": "untested-new-game", "template": "custom", "maxPlayers": 40})
+                    return st, {**data, "games": games}
+                if path == "/api/arcade/game?id=untested-new-game":
+                    return 200, {"game": {"id": "untested-new-game", "template": "custom", "maxPlayers": 40}}
+                return st, data
+
+            with patch.object(client, "get_json", side_effect=fake_get_json):
+                report = run_validation_suite(
+                    client.base_url,
+                    skip_games=set(PUBLISHED_EXPECTED_GAMES),
+                    timeout=8.0,
+                    verbose=False,
+                    client_override=client,
+                )
+            payload = report.to_dict()
+            self.assertFalse(report.ok)
+            self.assertIn("untested-new-game", payload["failedGames"])
+            self.assertTrue(
+                any(c["game"] == "untested-new-game" and not c["passed"] for c in payload["checks"])
+            )
 
 
 if __name__ == "__main__":

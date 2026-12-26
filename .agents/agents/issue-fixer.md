@@ -25,6 +25,7 @@ You are an **Issue Fixer** for Chilling with Chai (`sivaedupuganti/chilling-with
    - Preserve light + dark theme contrast (`html[data-theme="dark"]`).
    - Preserve every SSE privacy invariant (Spymaster key, `audioHostOnly`, anonymous voting, hidden writing answers).
    - Never commit runtime files (`data/*.json`, `.env`, `.worktrees/`).
+   - **If creating or publishing a new game:** Follow the New Game Blueprint in `.agents/skills/arcade-game-architecture/SKILL.md` (`maxPlayers >= 40`, standard room/SSE/privacy/persistence/theme patterns) AND update `scripts/validate_gameplay.py` (`GAME_VALIDATORS`, `PUBLISHED_EXPECTED_GAMES` if published, `CORE_STATIC_ASSETS` if adding JS) and `scripts/release_pipeline.py` (`GAME_FILE_SIGNATURES`) in the same PR.
    - Add or update focused unit tests in `tests/`.
 5. **Gate 1 (mandatory before committing/pushing):**
    - `python3 -m unittest discover -s tests -q`

@@ -603,8 +603,7 @@ def verify_preflight(
                 catalog[str(g["id"])] = g
         missing = [gid for gid in PUBLISHED_EXPECTED_GAMES if gid not in catalog]
         require(not missing, f"Missing published games in /api/arcade/games: {missing}")
-        for gid in PUBLISHED_EXPECTED_GAMES:
-            g = catalog[gid]
+        for gid, g in sorted(catalog.items()):
             require(int(g.get("maxPlayers") or 0) >= 40, f"{gid} maxPlayers={g.get('maxPlayers')} < 40")
             st2, detail_data = client.get_json(f"/api/arcade/game?id={urllib.parse.quote(gid)}")
             require(st2 == 200 and isinstance(detail_data.get("game"), dict), f"/api/arcade/game?id={gid} failed: {st2}")
@@ -1809,13 +1808,24 @@ def run_validation_suite(
         target_games = [g for g in selected_games if g not in skip_set]
     else:
         target_games = [g for g in PUBLISHED_EXPECTED_GAMES if g not in skip_set]
-        if "bubble-hop" in catalog and "bubble-hop" not in skip_set:
-            target_games.append("bubble-hop")
+        # Auto-discover EVERY published game returned by /api/arcade/games so no new game can ship unvalidated
+        for gid in sorted(catalog.keys()):
+            if gid not in target_games and gid not in skip_set:
+                target_games.append(gid)
 
     for gid in target_games:
         if gid not in GAME_VALIDATORS:
-            report.games[gid] = GameSummary(game_id=gid, template="unknown", passed=False, error=f"No validator registered for '{gid}'")
-            report.add(gid, "validator registration", False, f"No validator registered for '{gid}'")
+            tpl = str((catalog.get(gid) or {}).get("template") or "unknown")
+            msg = (
+                f"Published game '{gid}' (template='{tpl}') has no multiplayer validator in "
+                "scripts/validate_gameplay.py (GAME_VALIDATORS). Register a validator covering "
+                "setup, SSE privacy, host guards, scoring, win & reset, and add file signatures "
+                "in scripts/release_pipeline.py (GAME_FILE_SIGNATURES)."
+            )
+            report.games[gid] = GameSummary(game_id=gid, template=tpl, passed=False, error=msg)
+            report.add(gid, "validator registration", False, msg)
+            if verbose:
+                print(f"  [FAIL] [{gid}] validator registration (0ms) — {msg}")
             continue
         template, validator_fn = GAME_VALIDATORS[gid]
         report.games[gid] = GameSummary(game_id=gid, template=template)

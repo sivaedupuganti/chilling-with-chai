@@ -49,3 +49,15 @@ When a combined Staging deploy fails Gate 2 and multiple PRs touched shared file
    throwaway git worktree (`git worktree add --detach /tmp/cwc-bisect-<N> origin/<branch>`)
    using `python3 scripts/validate_gameplay.py --in-process --games <failed_games>` to prove
    which exact PR introduced the regression before calling `release_pipeline.py reject`.
+
+## 4. Adding a Validator for Every New Game (Enforced Automatically)
+
+`scripts/validate_gameplay.py` dynamically inspects `/api/arcade/games` and **fails loudly** if any published game lacks a validator in `GAME_VALIDATORS`. `tests/test_release_pipeline.py` also fails Gate 1 if any built-in game in `server/store.py` (`_default_games()`) is missing from `GAME_VALIDATORS` or `GAME_FILE_SIGNATURES`.
+
+Every new game validator in `scripts/validate_gameplay.py` MUST use `RoomSession` and assert:
+1. **Setup & SSE Sync:** `create_room`, multi-player `join_room` (+ TV display if applicable), and live concurrent SSE updates.
+2. **Host Authorization Guards:** Non-host attempts at host-only actions return `403`.
+3. **Viewer-Scoped Privacy:** Secret answers, roles, tiers, votes, or host-only media are never leaked during hidden phases.
+4. **Core Gameplay & Scoring:** Deterministic round progression, scoring math, and special-case rules.
+5. **Win Condition & Reset:** Reaching `finished` with expected winner(s) and `reset_game` returning cleanly to `lobby`.
+6. **Guaranteed Cleanup:** `session.cleanup()` in `finally` leaving `activeRooms == 0`, `activePlayers == 0`, and `activeSse == 0`.

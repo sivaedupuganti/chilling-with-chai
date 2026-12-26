@@ -66,7 +66,7 @@ python3 scripts/release_pipeline.py stage
 
 ## Stage 4 — Mandatory All-Games Multiplayer Gameplay Validation Gate
 
-Every Staging deploy (and every Production Green build before cutover) runs **[`scripts/validate_gameplay.py`](../scripts/validate_gameplay.py)** across all 8 published games (`great-minds`, `starshot`, `melody-movie-maestro`, `trivia-showdown` Solo Sprint + Team Blitz, `flag-quest`, `quick-bluff`, `english-codenames`, `telugu-codenames`, plus `bubble-hop` whenever published) over real HTTP + concurrent SSE streams, then uploads `staging_validation.json` to Staging's GCS bucket so `/admin#releases` shows a live status badge.
+Every Staging deploy (and every Production Green build before cutover) runs **[`scripts/validate_gameplay.py`](../scripts/validate_gameplay.py)** across **every** published game returned by `/api/arcade/games` (currently all 8 core games plus any newly published game—failing loudly if a new game lacks a registered validator in `GAME_VALIDATORS`) over real HTTP + concurrent SSE streams, then uploads `staging_validation.json` to Staging's GCS bucket so `/admin#releases` shows a live status badge.
 
 ```bash
 python3 scripts/release_pipeline.py validate --target staging --upload-receipt
