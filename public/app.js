@@ -3176,6 +3176,194 @@
     }
   }
 
+  const GAME_RULES_CATALOG = [
+    {
+      key: "starshot",
+      match: (id, tpl) => id === "starshot" || tpl === "starshot",
+      icon: "🌠",
+      badgeClass: "badge-card",
+      title: "Shooting Stars",
+      summary: "Think obscure! Type the rarest valid answer you know (auto spell-checked) to launch your rocket farthest.",
+      details: [
+        "<strong>How rounds work:</strong> Everyone secretly submits an answer to the prompt before the timer runs out.",
+        "<strong>Scoring:</strong> Niche, rarer answers blast farther into deep space for up to <strong>+100 pts (1,000 km)</strong>; common answers score less.",
+        "<strong>Host controls:</strong> The host can adjust an answer's rarity tier during reveal if needed.",
+      ],
+    },
+    {
+      key: "codenames",
+      match: (id, tpl) => id === "english-codenames" || id === "telugu-codenames" || tpl === "codenames",
+      icon: "🕵️",
+      badgeClass: "badge-teal",
+      title: "Codenames (English & తెలుగు)",
+      summary: "Split into Red & Blue teams. One Spymaster sees the color key and gives clues while Operatives tap matching words on the board.",
+      details: [
+        "<strong>Spymaster role:</strong> Sees the full 5×5 color key (keep your screen hidden!) and gives a <strong>one-word clue + number</strong>.",
+        "<strong>Operative role:</strong> Discusses and taps words matching the clue (up to clue count + 1 guesses, or End Turn anytime).",
+        "<strong>Win / Loss:</strong> First team to reveal all of their team's words wins. Tapping the <strong>☠ Assassin</strong> card ends the game immediately!",
+      ],
+    },
+    {
+      key: "trivia-showdown",
+      match: (id) => id === "trivia-showdown",
+      icon: "🎯",
+      badgeClass: "badge-gold",
+      title: "Trivia Showdown",
+      summary: "555 questions across two modes: Solo Sprint (speed bonus race) or Team Blitz (rapid-fire team turns with Scribes).",
+      details: [
+        "<strong>Solo Sprint:</strong> Everyone answers at once. Fast correct answers earn a speed bonus — first player to reach the target score wins.",
+        "<strong>Team Blitz:</strong> Teams take alternating timed lightning turns across 1–5 equal rounds. Each team's <strong>Scribe</strong> submits answers for the squad; most points wins!",
+      ],
+    },
+    {
+      key: "flag-quest",
+      match: (id) => id === "flag-quest",
+      icon: "🏁",
+      badgeClass: "badge-gold",
+      title: "Flag Quest",
+      summary: "Guess from 155 world flags! Fast, friendly geography rounds for the whole room.",
+      details: [
+        "<strong>How rounds work:</strong> A world flag appears on every screen — pick the matching country before time runs out.",
+        "<strong>Scoring:</strong> Correct answers score <strong>+3 pts</strong>; wrong answers earn <strong>0</strong> (no penalty).",
+      ],
+    },
+    {
+      key: "melody-movie-maestro",
+      match: (id) => id === "melody-movie-maestro",
+      icon: "🎵",
+      badgeClass: "badge-card",
+      title: "Melody Maestro",
+      summary: "Hear a 15-second Hollywood, Bollywood, or Telugu movie song clip on the host screen and guess the film fast on your phone!",
+      details: [
+        "<strong>Host audio:</strong> Music plays on the <strong>Host screen</strong> (TV/laptop) so everyone listens together.",
+        "<strong>Scoring:</strong> Tap the right movie on your phone — faster answers earn <strong>speed bonuses</strong> and consecutive hits build <strong>streak bonuses</strong>.",
+      ],
+    },
+    {
+      key: "great-minds",
+      match: (id, tpl) => id === "great-minds" || id === "word-blitz" || tpl === "blank-slate",
+      icon: "🧠",
+      badgeClass: "badge-card",
+      title: "Great Minds",
+      summary: "Complete the blank with one word. Match exactly 1 friend for +3, or 3+ players for +1.",
+      details: [
+        "<strong>How rounds work:</strong> Fill in the blank secretly with one word (auto spell-check groups minor typos).",
+        "<strong>Scoring:</strong> Match <strong>exactly 1 friend</strong> for <strong>+3 pts</strong>; match <strong>2+ friends</strong> (group of 3+) for <strong>+1 pt</strong>; unique answers earn <strong>0</strong>.",
+        "<strong>Host reveal:</strong> The host can tap two word cards to merge close answers before awarding points.",
+      ],
+    },
+    {
+      key: "quick-bluff",
+      match: (id, tpl) => id === "quick-bluff" || tpl === "prompt-vote",
+      icon: "🎭",
+      badgeClass: "badge-gold",
+      title: "Quick Bluff",
+      summary: "Write the funniest answer secretly, then vote anonymously. Each vote you win earns +2.",
+      details: [
+        "<strong>Write & Vote:</strong> Everyone submits a witty answer to the prompt, then votes anonymously for their favorite (no voting for yourself).",
+        "<strong>Scoring:</strong> Every vote your answer receives earns <strong>+2 pts</strong>.",
+      ],
+    },
+    {
+      key: "bubble-hop",
+      match: (id, tpl) => id === "bubble-hop" || tpl === "bubble-pop",
+      icon: "🫧",
+      badgeClass: "badge-teal",
+      title: "Bubble Hop",
+      summary: "Keep your stick figure standing! Type the word inside each bubble before it pops.",
+      details: [
+        "<strong>How to play:</strong> Words float up inside bubbles — type the matching word cleanly before the bubble bursts.",
+        "<strong>Scoring:</strong> Pop bubbles quickly to chain combos and stay alive longest.",
+      ],
+    },
+  ];
+
+  function renderRulesModal() {
+    const titleEl = document.getElementById("rules-title");
+    const bodyEl = document.getElementById("rules-modal-body");
+    if (!bodyEl) return;
+
+    let activeEntry = null;
+    let activeTitle = "";
+    let modeNote = "";
+
+    if (state.room) {
+      const gid = state.room.gameId || "";
+      const tpl = state.room.template || "";
+      activeEntry = GAME_RULES_CATALOG.find((g) => g.match(gid, tpl)) || null;
+      activeTitle = state.room.gameTitle || activeEntry?.title || "Current Game";
+      if (activeEntry?.key === "trivia-showdown") {
+        const isTeams = state.room.triviaMode === "teams" || state.room.settings?.triviaMode === "teams";
+        modeNote = isTeams
+          ? "Active mode: <strong>Team Blitz</strong> — alternate timed rounds with your team's Scribe."
+          : "Active mode: <strong>Solo Sprint</strong> — race to the target score with speed bonuses.";
+      } else if (activeEntry?.key === "codenames" && state.room.codenames) {
+        const cn = state.room.codenames;
+        if (cn.viewerIsSpymaster) {
+          modeNote = "Your role: <strong>🔑 Spymaster</strong> — give one-word clues and keep your key screen hidden.";
+        } else if (cn.viewerTeam) {
+          modeNote = `Your role: <strong>👥 ${cn.viewerTeam === "red" ? "Red" : "Blue"} Operative</strong> — tap words matching your Spymaster's clue.`;
+        }
+      }
+    } else if (state.view === "bubble") {
+      activeEntry = GAME_RULES_CATALOG.find((g) => g.key === "bubble-hop") || null;
+      activeTitle = activeEntry?.title || "Bubble Hop";
+    } else if (state.view === "custom" && state.customFrameGame) {
+      const gid = state.customFrameGame.id || "";
+      activeEntry = GAME_RULES_CATALOG.find((g) => g.match(gid, "")) || null;
+      activeTitle = state.customFrameGame.title || activeEntry?.title || "Current Game";
+    }
+
+    const renderRow = (g) => `
+      <div class="rule-row">
+        <span class="rule-badge ${g.badgeClass}" aria-hidden="true">${g.icon}</span>
+        <div>
+          <strong>${esc(g.title)}</strong>
+          <p>${g.summary}</p>
+        </div>
+      </div>`;
+
+    const tipHtml = `<p class="rule-tip"><strong>Have an idea or spotted a bug?</strong> Tap <strong>Help improve</strong> in the top bar anytime mid-game — similar asks get upvoted automatically without interrupting your round.</p>`;
+
+    if (activeEntry) {
+      if (titleEl) titleEl.textContent = `How to Play — ${activeTitle}`;
+      const others = GAME_RULES_CATALOG.filter((g) => g.key !== activeEntry.key);
+      bodyEl.innerHTML = `
+        <div class="rule-active-card">
+          <div class="rule-active-head">
+            <span class="rule-badge ${activeEntry.badgeClass}" aria-hidden="true">${activeEntry.icon}</span>
+            <div>
+              <span class="rule-active-kicker">Current Game</span>
+              <h3>${esc(activeTitle)}</h3>
+            </div>
+          </div>
+          <p class="rule-active-summary">${activeEntry.summary}</p>
+          ${modeNote ? `<div class="rule-mode-callout">${modeNote}</div>` : ""}
+          <ul class="rule-detail-list">
+            ${activeEntry.details.map((d) => `<li>${d}</li>`).join("")}
+          </ul>
+        </div>
+        <details class="rule-others">
+          <summary>Other Arcade Games (${others.length})</summary>
+          <div class="rule-others-list">
+            ${others.map(renderRow).join("")}
+          </div>
+        </details>
+        ${tipHtml}
+      `;
+      return;
+    }
+
+    if (titleEl) titleEl.textContent = "How to Play";
+    bodyEl.innerHTML = `
+      <p class="rule-intro">
+        Pick any game in the arcade to start a room — no accounts needed. Friends join instantly by scanning the <strong>QR code</strong> or entering the <strong>4-letter room code</strong> on any phone, tablet, or laptop.
+      </p>
+      ${GAME_RULES_CATALOG.map(renderRow).join("")}
+      ${tipHtml}
+    `;
+  }
+
   function bindGlobalEvents() {
     const rulesModal = document.getElementById("rules-modal");
     const renameModal = document.getElementById("rename-modal");
@@ -3221,7 +3409,10 @@
       window.ChaiFeedback?.openDrawer();
     });
 
-    document.getElementById("btn-rules")?.addEventListener("click", () => rulesModal?.classList.remove("hidden"));
+    document.getElementById("btn-rules")?.addEventListener("click", () => {
+      renderRulesModal();
+      rulesModal?.classList.remove("hidden");
+    });
     rulesModal?.querySelectorAll("[data-close-modal]").forEach((el) => el.addEventListener("click", () => rulesModal.classList.add("hidden")));
 
     document.getElementById("btn-edit-name")?.addEventListener("click", () => {
