@@ -285,6 +285,27 @@ def attribute_failures_to_prs(
     }
 
 
+def compute_staging_sync_state(
+    stageable_pr_nums: Sequence[int],
+    staged_pr_nums: Sequence[int],
+    gameplay_validation: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Determine whether Staging needs a rebuild to include new PRs or roll back rejected/closed PRs."""
+    stageable_set = {int(n) for n in stageable_pr_nums if int(n) > 0}
+    staged_set = {int(n) for n in staged_pr_nums if int(n) > 0}
+    missing_from_staging = sorted(stageable_set - staged_set)
+    removed_from_staging = sorted(staged_set - stageable_set)
+    gp = gameplay_validation if isinstance(gameplay_validation, dict) else {}
+    validation_ok = gp.get("status") == "validated" and bool(gp.get("ok")) and not bool(gp.get("stale"))
+    needs_sync = bool(missing_from_staging or removed_from_staging or (stageable_set and not validation_ok))
+    return {
+        "needsSync": needs_sync,
+        "missingFromStaging": missing_from_staging,
+        "removedFromStaging": removed_from_staging,
+        "validationOk": validation_ok,
+    }
+
+
 def filter_stageable_prs(open_prs: Sequence[Dict[str, Any]], wanted_prs: Optional[Sequence[int]] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     wanted_set = set(wanted_prs or [])
     stageable: List[Dict[str, Any]] = []
@@ -800,14 +821,21 @@ def cmd_status(args: argparse.Namespace) -> int:
     except Exception:
         pass
 
+    stageable_nums = [int(p["number"]) for p in stageable_prs]
+    staged_nums = [int(n) for n in (staging_health.get("stagedPrNumbers") or []) if str(n).isdigit()]
+    sync_state = compute_staging_sync_state(stageable_nums, staged_nums, staging_health.get("gameplayValidation"))
+
     out = {
         "readyIssues": ready_issues,
         "readyIssueCount": len(ready_issues),
-        "stageablePrNumbers": [int(p["number"]) for p in stageable_prs],
+        "stageablePrNumbers": stageable_nums,
         "excludedPrNumbers": [int(p["number"]) for p in excluded_prs],
+        "stagingNeedsSync": sync_state["needsSync"],
+        "missingFromStaging": sync_state["missingFromStaging"],
+        "removedFromStaging": sync_state["removedFromStaging"],
         "staging": {
             "revision": staging_health.get("revision", ""),
-            "stagedPrNumbers": staging_health.get("stagedPrNumbers") or [],
+            "stagedPrNumbers": staged_nums,
             "gameplayValidation": staging_health.get("gameplayValidation"),
         },
         "production": {
@@ -823,8 +851,13 @@ def cmd_status(args: argparse.Namespace) -> int:
         gp = out["staging"]["gameplayValidation"] or {}
         print(f"Ready prioritized issues: {out['readyIssueCount']} ({[i['number'] for i in ready_issues]})")
         print(f"Stageable open PRs:       {out['stageablePrNumbers']} (excluded: {out['excludedPrNumbers']})")
-        print(f"Staging:                  rev={out['staging']['revision']} staged={out['staging']['stagedPrNumbers']} val_ok={gp.get('ok')} stale={gp.get('stale')}")
-        print(f"Production:               rev={out['production']['revision']} promotionPending={out['production']['promotionPending']} queued={out['production']['promotionPrNumbers']}")
+        print(
+            f"Staging:                  rev={out['staging']['revision']} staged={out['staging']['stagedPrNumbers']} "
+            f"needsSync={out['stagingNeedsSync']} val_ok={gp.get('ok')} stale={gp.get('stale')}"
+        )
+        if out["removedFromStaging"]:
+            print(f"  Rolling back from Staging on next sync: {out['removedFromStaging']}")
+        print(f"Production:               rev={out['production']['revision']} promotionPending={out['production']['promotionPending']} approvedPrs={out['production']['promotionPrNumbers']}")
     return 0
 
 

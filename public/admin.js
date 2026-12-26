@@ -734,7 +734,7 @@
               ${renderValidationBadge()}
               ${
                 stagedOpenPrs.length > 0 && fb.githubConfigured
-                  ? `<button type="button" class="btn btn-xs admin-btn-reject" data-open-release-reject="true" ${isPromoBusy ? "disabled" : ""}>Reject Release…</button>`
+                  ? `<button type="button" class="btn btn-xs admin-btn-reject" data-open-release-reject="true" ${isPromoBusy ? "disabled" : ""}>Reject PRs…</button>`
                   : ""
               }
             </div>
@@ -1425,13 +1425,13 @@
         <div class="modal-backdrop" data-close-release-reject="true"></div>
         <div class="modal-card admin-reject-modal-card">
           <div class="modal-header">
-            <h2 id="admin-rel-reject-title">Reject Staging Release (Select PRs)</h2>
+            <h2 id="admin-rel-reject-title">Reject &amp; Roll Back Selected PRs</h2>
             <button type="button" class="icon-btn" data-close-release-reject="true" aria-label="Close" ${isBusy ? "disabled" : ""}>✕</button>
           </div>
           <form id="admin-release-reject-form" class="modal-body">
             <div class="admin-reject-context">
               <p class="admin-reject-hint" style="margin-top:0;">
-                Check <strong>only</strong> the PR(s) causing the issue. Only checked PRs will be tagged <code>release-rejected</code>, commented, closed, and re-queued for rework. Unchecked PRs stay clean and proceed to the next release.
+                Select <strong>only</strong> the PR(s) to reject and roll back from Staging. Only selected PRs will be tagged <code>release-rejected</code>, commented, closed, and re-queued for rework. Unselected PRs stay clean and are automatically included in the next Staging rollout.
               </p>
               <div class="admin-rel-pr-checklist">
                 ${stagedPrs
@@ -1450,10 +1450,10 @@
                   .join("")}
               </div>
               <div class="admin-rel-impact-row">
-                <span class="admin-prio-pill is-p0">Reject &amp; notify: ${
+                <span class="admin-prio-pill is-p0">Reject &amp; roll back: ${
                   selectedSet.size > 0 ? [...selectedSet].sort((a, b) => a - b).map((n) => `#${n}`).join(", ") : "None"
                 }</span>
-                <span class="admin-safe-deploy-pill">Untouched for next release: ${
+                <span class="admin-safe-deploy-pill">Included in next Staging rollout: ${
                   keptPrs.length > 0 ? keptPrs.map((p) => `#${p.number}`).join(", ") : "None"
                 }</span>
               </div>

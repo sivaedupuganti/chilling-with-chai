@@ -11,6 +11,7 @@ from unittest.mock import patch
 import server.app as app_mod
 from scripts.release_pipeline import (
     attribute_failures_to_prs,
+    compute_staging_sync_state,
     filter_stageable_prs,
     select_issues_for_parallel_fix,
 )
@@ -177,6 +178,26 @@ class TestReleasePipelineAndGameplayValidation(unittest.TestCase):
         stageable, excluded = filter_stageable_prs(prs)
         self.assertEqual([p["number"] for p in stageable], [11, 13])
         self.assertEqual([p["number"] for p in excluded], [12, 14])
+
+    def test_compute_staging_sync_state_detects_rejected_pr_needing_staging_rollback(self):
+        # PR #42 was rejected by owner -> stageable is [41, 43], but Staging still has [41, 42, 43]
+        state = compute_staging_sync_state(
+            stageable_pr_nums=[41, 43],
+            staged_pr_nums=[41, 42, 43],
+            gameplay_validation={"status": "validated", "ok": True, "stale": False},
+        )
+        self.assertTrue(state["needsSync"])
+        self.assertEqual(state["removedFromStaging"], [42])
+        self.assertEqual(state["missingFromStaging"], [])
+
+        # Once Staging rebuilds with [41, 43] and passes validation -> needsSync becomes False
+        synced = compute_staging_sync_state(
+            stageable_pr_nums=[41, 43],
+            staged_pr_nums=[41, 43],
+            gameplay_validation={"status": "validated", "ok": True, "stale": False},
+        )
+        self.assertFalse(synced["needsSync"])
+        self.assertEqual(synced["removedFromStaging"], [])
 
     def test_attribute_failures_to_prs_ranks_culprit_above_unrelated_prs(self):
         report = {
