@@ -9,6 +9,7 @@
     error: "",
     metric: "players", // players | rooms | rounds
     rangeDays: 14, // 14 | 30
+    activeTab: "", // "analytics" | "releases" (defaults by env on first load)
     sortBy: "rank", // rank | plays | p7 | r7 | rd7 | p30 | pop | live
     sortDir: "asc",
     autoRefresh: true,
@@ -380,14 +381,149 @@
     const gitSha = dep.gitSha || h.gitSha || "";
     const shortSha = gitSha ? gitSha.slice(0, 7) : "";
     const prNumber = dep.prNumber || h.prNumber || "";
+    const stagedPrNumbers = Array.isArray(dep.stagedPrNumbers) ? dep.stagedPrNumbers : [];
+    const openPrs = Array.isArray(dep.openPrs) ? dep.openPrs : [];
+    const approvedPrNumbers = Array.isArray(h.promotionPrNumbers) ? h.promotionPrNumbers : [];
     const prUrl = prNumber ? `https://github.com/sivaedupuganti/chilling-with-chai/pull/${encodeURIComponent(prNumber)}` : "";
     const isApprovedHere = promo.status === "approved" && promo.revision === currentRev;
     const isPendingProd = Boolean(h.promotionPending) || (onStaging && isApprovedHere);
     const promoTimeStr = promo.approvedAt ? new Date(promo.approvedAt).toLocaleString() : "";
     const stagingAdminUrl = dep.stagingUrl ? `${dep.stagingUrl}/admin` : "";
+    const stagedOpenPrs = openPrs.filter((p) => p.onStaging);
+    const allStagedApproved =
+      stagedOpenPrs.length > 0 && stagedOpenPrs.every((p) => p.approved);
+    const approvedSummaryLabel =
+      approvedPrNumbers.length > 0
+        ? approvedPrNumbers.map((n) => `#${n}`).join(", ")
+        : promo.gitRef || promo.revision || "";
+
+    if (!adminState.activeTab) {
+      const hash = (window.location.hash || "").replace(/^#/, "").toLowerCase();
+      const qTab = new URLSearchParams(window.location.search).get("tab")?.toLowerCase() || "";
+      if (hash === "releases" || qTab === "releases" || hash === "changes" || qTab === "changes") {
+        adminState.activeTab = "releases";
+      } else if (hash === "analytics" || qTab === "analytics") {
+        adminState.activeTab = "analytics";
+      } else {
+        adminState.activeTab = onStaging ? "releases" : "analytics";
+      }
+    }
+    const isReleasesTab = adminState.activeTab === "releases";
 
     const sortIcon = (col) =>
       adminState.sortBy === col ? (adminState.sortDir === "asc" ? " ▲" : " ▼") : "";
+
+    const renderReleasesView = () => `
+        <div class="admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <h2>${onStaging ? "Staging Change Management — 6 PM Publish Queue" : "Open Changes & Staging Queue"}</h2>
+              <p class="admin-panel-sub">${
+                onStaging
+                  ? `Review each change deployed on Staging and mark only the PRs you want promoted to Production at 6:00 PM. (${approvedPrNumbers.length} of ${stagedOpenPrs.length} staged PR${stagedOpenPrs.length === 1 ? "" : "s"} approved)`
+                  : "Approvals happen on isolated Staging after testing. Open Staging Change Management to approve PRs for the 6:00 PM Blue/Green rollout."
+              }</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              ${
+                onStaging
+                  ? `
+                    ${
+                      stagedOpenPrs.length > 0 && !allStagedApproved
+                        ? `<button type="button" class="btn btn-teal btn-sm" data-admin-publish="true" ${adminState.loading ? "disabled" : ""}>✅ Approve All Staged (${stagedOpenPrs.length})</button>`
+                        : ""
+                    }
+                    ${
+                      isPendingProd
+                        ? `<button type="button" class="btn btn-ghost btn-sm" data-admin-cancel-publish="true" ${adminState.loading ? "disabled" : ""}>Clear Queue</button>`
+                        : ""
+                    }
+                  `
+                  : stagingAdminUrl
+                  ? `<a class="btn btn-teal btn-sm" href="${esc(stagingAdminUrl)}#releases" target="_blank" rel="noopener">🧪 Open Staging Change Management ↗</a>`
+                  : ""
+              }
+            </div>
+          </div>
+
+          <div class="admin-cap-list" style="margin-bottom:16px;">
+            <div class="admin-cap-kv"><span>Current Environment</span><strong>${onStaging ? "🧪 Isolated Staging" : "🚀 Production"} · <code>${esc(currentRev)}</code></strong></div>
+            ${
+              gitRef || shortSha
+                ? `<div class="admin-cap-kv"><span>Deployed Ref / Commit</span><span>${gitRef ? `<code>${esc(gitRef)}</code>` : ""}${shortSha ? ` · <code>${esc(shortSha)}</code>` : ""}</span></div>`
+                : ""
+            }
+            ${
+              onStaging
+                ? `<div class="admin-cap-kv">
+                     <span>6 PM Prod Rollout Queue</span>
+                     <span>${
+                       isPendingProd
+                         ? `<strong>✅ Approved: <code>${esc(approvedSummaryLabel)}</code></strong>${promoTimeStr ? ` <span class="admin-muted">(${esc(promoTimeStr)})</span>` : ""}`
+                         : `<span class="admin-muted">Nothing marked for publish yet — mark individual PRs below.</span>`
+                     }</span>
+                   </div>`
+                : ""
+            }
+          </div>
+
+          ${
+            openPrs.length === 0
+              ? `<div class="admin-empty">No open pull requests found on GitHub.${
+                  onStaging
+                    ? ` Deploy PR branches via <code>./scripts/deploy_staging.sh --all-open-prs</code> to verify and approve them here.`
+                    : ""
+                }</div>`
+              : `<div class="admin-fb-list">
+                   ${openPrs
+                     .map((pr) => {
+                       const prShortSha = pr.sha ? pr.sha.slice(0, 7) : "";
+                       return `
+                     <div class="admin-fb-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;padding:14px 16px;">
+                       <div style="flex:1;min-width:260px;">
+                         <div class="admin-fb-top" style="margin-bottom:6px;gap:8px;flex-wrap:wrap;">
+                           <a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a>
+                           ${
+                             pr.onStaging
+                               ? `<span class="admin-safe-deploy-pill">✓ On Staging</span>`
+                               : `<span class="admin-meta-chip">Not on Staging</span>`
+                           }
+                           ${pr.draft ? `<span class="admin-meta-chip">Draft</span>` : `<span class="admin-meta-chip">Ready</span>`}
+                           <span class="admin-muted"><code>${esc(pr.branch || "—")}</code>${prShortSha ? ` · <code>${esc(prShortSha)}</code>` : ""}</span>
+                         </div>
+                         <div class="admin-fb-title" style="font-size:1rem;font-weight:700;margin-bottom:4px;">
+                           ${esc(pr.title)}
+                         </div>
+                         <div class="admin-muted" style="font-size:0.86rem;line-height:1.45;">
+                           ${
+                             pr.summary
+                               ? esc(pr.summary)
+                               : "No summary provided in PR description — click the PR link to inspect the diff."
+                           }
+                         </div>
+                       </div>
+                       <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;padding-top:2px;">
+                         ${
+                           onStaging
+                             ? pr.approved
+                               ? `<span class="admin-safe-deploy-pill">✅ Queued for 6 PM</span>
+                                  <button type="button" class="btn btn-ghost btn-sm" data-unapprove-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>Hold</button>`
+                               : pr.onStaging
+                               ? `<button type="button" class="btn btn-teal btn-sm" data-approve-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>✅ Mark Publish</button>`
+                               : `<span class="admin-muted" style="font-size:0.82rem;">Deploy to Staging first</span>`
+                             : stagingAdminUrl
+                             ? `<a class="btn btn-ghost btn-sm" href="${esc(stagingAdminUrl)}#releases" target="_blank" rel="noopener">Review on Staging ↗</a>`
+                             : ""
+                         }
+                       </div>
+                     </div>
+                   `;
+                     })
+                     .join("")}
+                 </div>`
+          }
+        </div>
+    `;
 
     return `
       <section class="admin-wrap">
@@ -400,7 +536,9 @@
               </span>
               ${gitRef ? `<span class="admin-meta-chip">Branch: <code>${esc(gitRef)}</code></span>` : ""}
               ${
-                prNumber
+                stagedPrNumbers.length > 1
+                  ? `<span class="admin-meta-chip">Staged PRs: ${stagedPrNumbers.map((n) => `#${n}`).join(", ")}</span>`
+                  : prNumber
                   ? `<a class="admin-meta-chip" href="${esc(prUrl)}" target="_blank" rel="noopener">PR #${esc(prNumber)} ↗</a>`
                   : ""
               }
@@ -408,22 +546,23 @@
               <span class="admin-meta-chip">Uptime: ${esc(fmtUptime(h.uptimeSeconds))}</span>
               ${updatedStr ? `<span class="admin-meta-chip">Updated ${esc(updatedStr)}</span>` : ""}
             </div>
-            <h1>${onStaging ? "Staging Analytics & Publish Gate" : "Arcade Analytics"}</h1>
+            <h1>${isReleasesTab ? "Change Management" : "Arcade Analytics"}</h1>
             <p class="admin-sub">Signed in as <strong>${esc(adminState.config?.user?.email || "Admin")}</strong></p>
           </div>
           <div class="admin-actions">
-            ${
-              onStaging
-                ? isApprovedHere
-                  ? `<button id="btn-admin-cancel-publish" class="btn btn-ghost btn-sm" ${adminState.loading ? "disabled" : ""} title="Cancel queued 6 PM production rollout">✓ Queued for 6 PM Prod (Cancel)</button>`
-                  : `<button id="btn-admin-publish" class="btn btn-teal btn-sm" ${adminState.loading ? "disabled" : ""} title="Approve this verified Staging branch/PR for the 6 PM Blue/Green production rollout">✅ Mark Publish</button>`
-                : ""
-            }
+            <div class="admin-seg" role="tablist" aria-label="Admin sections">
+              <button class="admin-seg-btn ${isReleasesTab ? "active" : ""}" data-admin-tab="releases" role="tab" aria-selected="${isReleasesTab}">
+                🚀 Releases &amp; PRs${onStaging && approvedPrNumbers.length > 0 ? ` (${approvedPrNumbers.length})` : openPrs.length > 0 ? ` (${openPrs.length})` : ""}
+              </button>
+              <button class="admin-seg-btn ${!isReleasesTab ? "active" : ""}" data-admin-tab="analytics" role="tab" aria-selected="${!isReleasesTab}">
+                📊 Analytics
+              </button>
+            </div>
             ${
               onStaging && dep.productionUrl
-                ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.productionUrl)}" target="_blank" rel="noopener" title="Open Production site">🚀 Prod ↗</a>`
+                ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.productionUrl)}/admin" target="_blank" rel="noopener" title="Open Production Admin">🚀 Prod ↗</a>`
                 : dep.stagingUrl
-                ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.stagingUrl)}" target="_blank" rel="noopener" title="Verify isolated Staging service before marking publish">🧪 Staging ↗</a>`
+                ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.stagingUrl)}/admin#releases" target="_blank" rel="noopener" title="Verify & approve staged changes on Staging">🧪 Staging ↗</a>`
                 : ""
             }
             <button id="btn-admin-autorefresh" class="btn btn-ghost btn-sm">
@@ -432,15 +571,18 @@
             <button id="btn-admin-refresh" class="btn btn-ghost btn-sm" ${adminState.loading ? "disabled" : ""}>
               ${adminState.loading ? "Refreshing..." : "↻ Refresh"}
             </button>
-            <button id="btn-admin-recalc" class="btn btn-ghost btn-sm" title="Recompute daily Arcade Hub ranking now">
-              🏆 Recalc Ranks
-            </button>
+            ${
+              !isReleasesTab
+                ? `<button id="btn-admin-recalc" class="btn btn-ghost btn-sm" title="Recompute daily Arcade Hub ranking now">🏆 Recalc Ranks</button>`
+                : ""
+            }
             <button id="btn-admin-logout" class="btn btn-ghost btn-sm">Sign Out</button>
           </div>
         </div>
 
         ${adminState.error ? `<div class="admin-alert-err">${esc(adminState.error)}</div>` : ""}
 
+        ${isReleasesTab ? renderReleasesView() : `
         <!-- KPI Cards -->
         <div class="admin-kpi-grid">
           <div class="admin-kpi-card is-highlight">
@@ -674,7 +816,7 @@
                          ${
                            onStaging
                              ? isPendingProd
-                               ? `<strong>✅ Approved: <code>${esc(promo.gitRef || promo.revision)}</code>${promo.prNumber ? ` (PR #${esc(promo.prNumber)})` : ""}</strong>${promoTimeStr ? ` <span class="admin-muted">(${esc(promoTimeStr)})</span>` : ""} <button type="button" class="btn btn-ghost btn-sm" data-admin-cancel-publish="true" ${adminState.loading ? "disabled" : ""} style="margin-left:6px;">Cancel</button>`
+                               ? `<strong>✅ Approved: <code>${esc(approvedSummaryLabel)}</code></strong>${promoTimeStr ? ` <span class="admin-muted">(${esc(promoTimeStr)})</span>` : ""} <button type="button" class="btn btn-ghost btn-sm" data-admin-cancel-publish="true" ${adminState.loading ? "disabled" : ""} style="margin-left:6px;">Clear</button>`
                                : `<button type="button" class="btn btn-teal btn-sm" data-admin-publish="true" ${adminState.loading ? "disabled" : ""}>✅ Mark Publish for Prod</button>`
                              : `<span class="admin-muted">Managed on Staging · <a href="${esc(stagingAdminUrl)}" target="_blank" rel="noopener">Open Staging /admin ↗</a></span>`
                          }
@@ -685,6 +827,7 @@
             </div>
           </div>
         </div>
+        `}
       </section>
     `;
   }
@@ -769,16 +912,19 @@
     const handleApprovePublish = async () => {
       const rev = adminState.data?.health?.revision || "local";
       const dep = adminState.data?.deployment || {};
-      const refLabel = dep.gitRef || rev;
-      const prLabel = dep.prNumber ? ` (PR #${dep.prNumber})` : "";
-      if (!confirm(`Mark Staging build "${refLabel}"${prLabel} [${rev}] as verified and ready to publish to Production at 6:00 PM?`)) return;
+      const stagedPrs = (dep.openPrs || []).filter((p) => p.onStaging);
+      const refLabel =
+        stagedPrs.length > 0
+          ? stagedPrs.map((p) => `#${p.number}`).join(", ")
+          : dep.gitRef || rev;
+      if (!confirm(`Approve Staging build (${refLabel}) [${rev}] for the 6:00 PM Production Blue/Green rollout?`)) return;
       adminState.loading = true;
       adminState.error = "";
       repaint();
       const res = await apiJson("/api/analytics/promotion", {
         method: "POST",
         body: JSON.stringify({
-          action: "approve",
+          action: "approve_all",
           revision: rev,
           gitRef: dep.gitRef || "",
           gitSha: dep.gitSha || "",
@@ -790,6 +936,55 @@
         adminState.data = res.data;
       } else {
         adminState.error = res.data?.error || "Could not mark revision for publish.";
+      }
+      repaint();
+    };
+
+    const handleApproveSinglePr = async (prNum) => {
+      const rev = adminState.data?.health?.revision || "local";
+      const dep = adminState.data?.deployment || {};
+      const pr = (dep.openPrs || []).find((p) => Number(p.number) === Number(prNum));
+      adminState.loading = true;
+      adminState.error = "";
+      repaint();
+      const res = await apiJson("/api/analytics/promotion", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "approve_pr",
+          revision: rev,
+          prNumber: Number(prNum),
+          branch: pr?.branch || "",
+          sha: pr?.sha || "",
+          title: pr?.title || "",
+          gitRef: dep.gitRef || "",
+          gitSha: dep.gitSha || "",
+        }),
+      });
+      adminState.loading = false;
+      if (res.ok) {
+        adminState.data = res.data;
+      } else {
+        adminState.error = res.data?.error || `Could not approve PR #${prNum}.`;
+      }
+      repaint();
+    };
+
+    const handleUnapproveSinglePr = async (prNum) => {
+      adminState.loading = true;
+      adminState.error = "";
+      repaint();
+      const res = await apiJson("/api/analytics/promotion", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "unapprove_pr",
+          prNumber: Number(prNum),
+        }),
+      });
+      adminState.loading = false;
+      if (res.ok) {
+        adminState.data = res.data;
+      } else {
+        adminState.error = res.data?.error || `Could not hold PR #${prNum}.`;
       }
       repaint();
     };
@@ -811,10 +1006,27 @@
       repaint();
     };
 
+    document.querySelectorAll("[data-admin-tab]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const nextTab = el.dataset.adminTab || "analytics";
+        adminState.activeTab = nextTab;
+        try {
+          window.history.replaceState(null, "", `${window.location.pathname}#${nextTab}`);
+        } catch {}
+        repaint();
+      })
+    );
+
     document.getElementById("btn-admin-publish")?.addEventListener("click", handleApprovePublish);
     document.querySelectorAll("[data-admin-publish]").forEach((el) => el.addEventListener("click", handleApprovePublish));
     document.getElementById("btn-admin-cancel-publish")?.addEventListener("click", handleCancelPublish);
     document.querySelectorAll("[data-admin-cancel-publish]").forEach((el) => el.addEventListener("click", handleCancelPublish));
+    document.querySelectorAll("[data-approve-pr]").forEach((el) =>
+      el.addEventListener("click", () => handleApproveSinglePr(el.dataset.approvePr))
+    );
+    document.querySelectorAll("[data-unapprove-pr]").forEach((el) =>
+      el.addEventListener("click", () => handleUnapproveSinglePr(el.dataset.unapprovePr))
+    );
 
     document.getElementById("btn-admin-logout")?.addEventListener("click", async () => {
       stopAutoRefresh();

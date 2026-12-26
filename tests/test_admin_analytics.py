@@ -146,15 +146,15 @@ class TestAdminAnalytics(unittest.TestCase):
             )
             self.assertEqual(st_ref, 200)
 
-            # 7. Staging -> Production publish approval workflow
+            # 7. Staging -> Production multi-PR subset publish approval workflow
             with mock.patch.dict(
                 os.environ,
                 {
                     "APP_ENV": "staging",
-                    "K_REVISION": "great-minds-staging-00002-abc",
-                    "STAGING_GIT_REF": "fix/issue-1",
-                    "STAGING_GIT_SHA": "3ce752328ebda7cd42db57cf4b8ad81d1b122440",
-                    "STAGING_PR_NUMBER": "3",
+                    "K_REVISION": "great-minds-staging-00004-multi",
+                    "STAGING_GIT_REF": "staging-preview",
+                    "STAGING_GIT_SHA": "abcdef1234567890",
+                    "STAGING_PR_NUMBERS": "3,4,7",
                 },
                 clear=False,
             ):
@@ -162,54 +162,79 @@ class TestAdminAnalytics(unittest.TestCase):
                 st_unauth_p, _, _ = self._invoke(
                     "POST",
                     "/api/analytics/promotion",
-                    body={"action": "approve", "revision": "great-minds-staging-00002-abc"},
+                    body={"action": "approve_pr", "prNumber": 3},
                 )
                 self.assertEqual(st_unauth_p, 401)
 
-                # Authenticated admin marks staging revision for publish
-                st_app, app_raw, _ = self._invoke(
+                # Reject approving a PR not currently deployed on Staging
+                st_unstaged, _, _ = self._invoke(
                     "POST",
                     "/api/analytics/promotion",
-                    body={"action": "approve"},
+                    body={"action": "approve_pr", "prNumber": 99},
                     headers={"Authorization": f"Bearer {token}"},
                 )
-                self.assertEqual(st_app, 200)
+                self.assertEqual(st_unstaged, 400)
+
+                # Approve only a subset of staged PRs (#3 and #7, leaving #4 held)
+                st_p3, _, _ = self._invoke(
+                    "POST",
+                    "/api/analytics/promotion",
+                    body={"action": "approve_pr", "prNumber": 3, "branch": "fix/issue-1", "title": "Dark mode"},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(st_p3, 200)
+
+                st_p7, app_raw, _ = self._invoke(
+                    "POST",
+                    "/api/analytics/promotion",
+                    body={"action": "approve_pr", "prNumber": 7, "branch": "fix/issue-7", "title": "Fix timer"},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(st_p7, 200)
                 app_ov = json.loads(app_raw)
                 self.assertTrue(app_ov["deployment"]["isStaging"])
-                self.assertEqual(app_ov["deployment"]["gitRef"], "fix/issue-1")
-                self.assertEqual(app_ov["deployment"]["prNumber"], "3")
-                self.assertEqual(app_ov["deployment"]["promotion"]["status"], "approved")
-                self.assertEqual(app_ov["deployment"]["promotion"]["revision"], "great-minds-staging-00002-abc")
-                self.assertEqual(app_ov["deployment"]["promotion"]["gitRef"], "fix/issue-1")
-                self.assertEqual(app_ov["deployment"]["promotion"]["prNumber"], "3")
+                self.assertEqual(app_ov["deployment"]["stagedPrNumbers"], [3, 4, 7])
+                self.assertEqual(app_ov["health"]["promotionPrNumbers"], [3, 7])
                 self.assertTrue(app_ov["health"]["promotionPending"])
-                self.assertEqual(app_ov["health"]["promotionRevision"], "great-minds-staging-00002-abc")
-                self.assertEqual(app_ov["health"]["promotionGitRef"], "fix/issue-1")
-                self.assertEqual(app_ov["health"]["promotionPrNumber"], "3")
+                pr_rows = {p["number"]: p for p in app_ov["deployment"]["openPrs"]}
+                self.assertTrue(pr_rows[3]["onStaging"] and pr_rows[3]["approved"])
+                self.assertTrue(pr_rows[4]["onStaging"] and not pr_rows[4]["approved"])
+                self.assertTrue(pr_rows[7]["onStaging"] and pr_rows[7]["approved"])
 
-                # Public /api/health exposes non-sensitive pending metadata without PII
+                # Public /api/health exposes non-sensitive subset PR numbers without PII
                 st_h, h_raw, _ = self._invoke("GET", "/api/health")
                 self.assertEqual(st_h, 200)
                 h_data = json.loads(h_raw)
                 self.assertEqual(h_data["environment"], "staging")
+                self.assertEqual(h_data["stagedPrNumbers"], [3, 4, 7])
                 self.assertTrue(h_data["promotionPending"])
-                self.assertEqual(h_data["promotionRevision"], "great-minds-staging-00002-abc")
-                self.assertEqual(h_data["promotionGitRef"], "fix/issue-1")
-                self.assertEqual(h_data["promotionGitSha"], "3ce752328ebda7cd42db57cf4b8ad81d1b122440")
+                self.assertEqual(h_data["promotionRevision"], "great-minds-staging-00004-multi")
+                self.assertEqual(h_data["promotionPrNumbers"], [3, 7])
                 self.assertEqual(h_data["promotionPrNumber"], "3")
                 self.assertNotIn("approvedBy", h_data)
 
+                # Hold (unapprove) PR #3 -> only PR #7 remains queued
+                st_hold, hold_raw, _ = self._invoke(
+                    "POST",
+                    "/api/analytics/promotion",
+                    body={"action": "unapprove_pr", "prNumber": 3},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(st_hold, 200)
+                hold_ov = json.loads(hold_raw)
+                self.assertTrue(hold_ov["health"]["promotionPending"])
+                self.assertEqual(hold_ov["health"]["promotionPrNumbers"], [7])
+
                 # Deploying a newer Staging revision automatically invalidates stale approvals
-                with mock.patch.dict(os.environ, {"K_REVISION": "great-minds-staging-00003-new"}, clear=False):
+                with mock.patch.dict(os.environ, {"K_REVISION": "great-minds-staging-00005-new"}, clear=False):
                     st_stale, stale_raw, _ = self._invoke("GET", "/api/health")
                     self.assertEqual(st_stale, 200)
                     stale_data = json.loads(stale_raw)
                     self.assertFalse(stale_data["promotionPending"])
                     self.assertEqual(stale_data["promotionRevision"], "")
-                    self.assertEqual(stale_data["promotionGitRef"], "")
-                    self.assertEqual(stale_data["promotionPrNumber"], "")
+                    self.assertEqual(stale_data["promotionPrNumbers"], [])
 
-                # Cancel clears the pending approval
+                # Cancel clears the entire pending queue
                 st_can, can_raw, _ = self._invoke(
                     "POST",
                     "/api/analytics/promotion",
@@ -220,6 +245,7 @@ class TestAdminAnalytics(unittest.TestCase):
                 can_ov = json.loads(can_raw)
                 self.assertEqual(can_ov["deployment"]["promotion"]["status"], "idle")
                 self.assertFalse(can_ov["health"]["promotionPending"])
+                self.assertEqual(can_ov["health"]["promotionPrNumbers"], [])
         finally:
             app_mod.rooms.pop(code, None)
 
