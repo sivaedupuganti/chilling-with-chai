@@ -58,6 +58,189 @@
   --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --bg-deep: #070b16;
+  --surface: #111827;
+  --surface-elevated: #172033;
+  --surface-inset: #1e293b;
+  --border: #273449;
+  --border-strong: #3b4c68;
+
+  --cream: #111827;
+  --cream-edge: #273449;
+  --ink: #f8fafc;
+  --ink-soft: #cbd5e1;
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+
+  --primary: #818cf8;
+  --primary-hover: #6366f1;
+  --primary-soft: rgba(99, 102, 241, 0.16);
+  --primary-border: rgba(129, 140, 248, 0.38);
+
+  --gold: #f59e0b;
+  --gold-deep: #d97706;
+  --gold-soft: rgba(245, 158, 11, 0.16);
+  --gold-border: rgba(251, 191, 36, 0.36);
+
+  --teal: #14b8a6;
+  --teal-deep: #0d9488;
+  --teal-soft: rgba(20, 184, 166, 0.15);
+  --teal-border: rgba(45, 212, 191, 0.34);
+
+  --coral: #fb7185;
+  --coral-deep: #e11d48;
+  --coral-soft: rgba(244, 63, 94, 0.16);
+  --coral-border: rgba(251, 113, 133, 0.36);
+
+  --success: #34d399;
+  --success-soft: rgba(16, 185, 129, 0.16);
+  --success-border: rgba(52, 211, 153, 0.36);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.38), 0 6px 16px -6px rgba(0, 0, 0, 0.48);
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.36), 0 14px 32px -12px rgba(0, 0, 0, 0.58);
+  --shadow-hover: 0 6px 12px rgba(0, 0, 0, 0.42), 0 20px 40px -12px rgba(0, 0, 0, 0.68);
+  --shadow-btn: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+  background:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(99, 102, 241, 0.16), transparent 60%),
+    radial-gradient(ellipse 70% 45% at 88% 0%, rgba(245, 158, 11, 0.12), transparent 55%),
+    var(--bg);
+}
+
+html[data-theme="dark"] .topbar {
+  background: rgba(15, 23, 42, 0.84);
+}
+
+html[data-theme="dark"] .brand-mark {
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid var(--border-strong);
+}
+
+html[data-theme="dark"] .pill-code {
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid var(--border-strong);
+}
+
+html[data-theme="dark"] .nav-pill-accent:hover {
+  background: rgba(99, 102, 241, 0.28);
+  border-color: rgba(129, 140, 248, 0.55);
+  color: #c7d2fe;
+}
+
+html[data-theme="dark"] .toast {
+  background: #1e293b;
+  color: #f8fafc;
+  border-color: var(--border-strong);
+}
+
+html[data-theme="dark"] .modal-backdrop,
+html[data-theme="dark"] .fb-drawer-backdrop {
+  background: rgba(2, 6, 23, 0.72);
+}
+
+html[data-theme="dark"] .qr-box,
+html[data-theme="dark"] .qr-wrap,
+html[data-theme="dark"] .qr-card {
+  background: #ffffff;
+  color: #111827;
+}
+
+html[data-theme="dark"] .btn-gold {
+  background: #4f46e5;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .btn-gold:hover:not(:disabled) {
+  background: #6366f1;
+}
+
+html[data-theme="dark"] .btn-teal {
+  background: #0d9488;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .btn-teal:hover:not(:disabled) {
+  background: #14b8a6;
+}
+
+html[data-theme="dark"] .btn-coral {
+  background: #e11d48;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .btn-coral:hover:not(:disabled) {
+  background: #f43f5e;
+}
+
+html[data-theme="dark"] .text-input,
+html[data-theme="dark"] input,
+html[data-theme="dark"] textarea,
+html[data-theme="dark"] select {
+  background-color: var(--surface-inset);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+html[data-theme="dark"] .inline-join-form .text-input,
+html[data-theme="dark"] .quick-join-card .text-input {
+  background: var(--surface-inset);
+  color: var(--text);
+}
+
+html[data-theme="dark"] .ss-tier-pill.tier-supernova {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+html[data-theme="dark"] .ss-tier-pill.tier-interplanetary {
+  background: rgba(168, 85, 247, 0.22);
+  color: #e9d5ff;
+  border-color: rgba(192, 132, 252, 0.45);
+}
+
+html[data-theme="dark"] .ss-tier-pill.tier-stratosphere {
+  background: rgba(249, 115, 22, 0.22);
+  color: #fed7aa;
+  border-color: rgba(251, 146, 60, 0.45);
+}
+
+html[data-theme="dark"] .ss-tier-pill.tier-scrubbed {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+html[data-theme="dark"] .mini-chip,
+html[data-theme="dark"] .proposal-diff-row,
+html[data-theme="dark"] .fb-similar-row {
+  background: var(--surface-inset);
+  border-color: var(--border);
+}
+
+html[data-theme="dark"] .bubble-overlay {
+  background: rgba(11, 17, 32, 0.84);
+}
+
+html[data-theme="dark"] .arena-card,
+html[data-theme="dark"] .admin-kpi-card.is-highlight {
+  background: linear-gradient(180deg, rgba(99, 102, 241, 0.2) 0%, var(--surface) 75%);
+  border-color: var(--primary-border);
+}
+
+html[data-theme="dark"] .ss-result-card.is-farthest {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.2) 0%, var(--surface) 50%);
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
