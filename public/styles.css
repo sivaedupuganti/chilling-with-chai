@@ -5768,7 +5768,7 @@ code {
 .fb-pill-filter.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: #fff;
+  color: var(--surface);
 }
 
 .fb-board-search-row {
