@@ -481,6 +481,7 @@ class TestAdminAnalytics(unittest.TestCase):
                 st_red, _, hdrs_red = self._invoke("GET", admin_path)
                 self.assertEqual(st_red, 302)
                 self.assertEqual(hdrs_red.get("Location"), f"{app_mod.PRODUCTION_URL}/admin#releases")
+                self.assertEqual(hdrs_red.get("Content-Length"), "0")
 
             for get_ep in ("/api/analytics/config", "/api/analytics/overview"):
                 st_get, _, _ = self._invoke("GET", get_ep)

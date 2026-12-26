@@ -1487,6 +1487,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         if pathname in ("/admin", "/analytics") and is_staging_env() and PRODUCTION_URL:
             self.send_response(302)
             self.send_header("Location", f"{PRODUCTION_URL}/admin#releases")
+            self.send_header("Content-Length", "0")
+            self._send_security_headers()
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             return
