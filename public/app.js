@@ -2114,6 +2114,34 @@
     `;
   }
 
+  window.addEventListener("keydown", (e) => {
+    if (!state.room || !state.room.isHost) return;
+    const modalOpen =
+      !document.getElementById("rules-modal")?.classList.contains("hidden") ||
+      !document.getElementById("rename-modal")?.classList.contains("hidden") ||
+      window.ChaiFeedback?.isDrawerOpen?.();
+    if (modalOpen) return;
+
+    if (e.key === "Escape" && state.room.phase === "reveal" && state.selectedGroupId) {
+      e.preventDefault();
+      state.selectedGroupId = null;
+      render();
+      return;
+    }
+
+    if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      const tag = (document.activeElement?.tagName || "").toUpperCase();
+      if (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(tag) || document.activeElement?.isContentEditable) {
+        return;
+      }
+      if (state.room.phase === "reveal" && !state.selectedGroupId) {
+        document.getElementById("btn-lock-scores")?.click();
+      } else if (state.room.phase === "scored") {
+        document.getElementById("btn-next-round")?.click();
+      }
+    }
+  });
+
   function renderScored(room) {
     const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
     let badgeText = `Round ${room.round} Complete`;
@@ -3195,34 +3223,6 @@
       document.getElementById("btn-play-again")?.addEventListener("click", () => sendAction({ type: "reset_game" }));
     }
   }
-
-  window.addEventListener("keydown", (e) => {
-    if (!state.room || !state.room.isHost) return;
-    const modalOpen =
-      !document.getElementById("rules-modal")?.classList.contains("hidden") ||
-      !document.getElementById("rename-modal")?.classList.contains("hidden") ||
-      window.ChaiFeedback?.isDrawerOpen?.();
-    if (modalOpen) return;
-
-    if (e.key === "Escape" && state.room.phase === "reveal" && state.selectedGroupId) {
-      e.preventDefault();
-      state.selectedGroupId = null;
-      render();
-      return;
-    }
-
-    if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-      const tag = (document.activeElement?.tagName || "").toUpperCase();
-      if (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(tag) || document.activeElement?.isContentEditable) {
-        return;
-      }
-      if (state.room.phase === "reveal" && !state.selectedGroupId) {
-        document.getElementById("btn-lock-scores")?.click();
-      } else if (state.room.phase === "scored") {
-        document.getElementById("btn-next-round")?.click();
-      }
-    }
-  });
 
   function bindGlobalEvents() {
     const rulesModal = document.getElementById("rules-modal");
