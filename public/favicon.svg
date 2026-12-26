@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Chilling with Chai">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E1B4B" />
+      <stop offset="100%" stop-color="#312E81" />
+    </linearGradient>
+    <linearGradient id="chai" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)" />
+  <path d="M23 19c0-3 2.5-4.5 2.5-7.5M32 18c0-3 2.5-4.5 2.5-7.5M41 19c0-3 2.5-4.5 2.5-7.5" fill="none" stroke="#FDE68A" stroke-width="2.6" stroke-linecap="round" />
+  <path d="M16 25h26v14a13 13 0 0 1-26 0V25z" fill="#FFFBEB" />
+  <ellipse cx="29" cy="25" rx="13" ry="3.4" fill="url(#chai)" />
+  <path d="M42 28h4.5a5.5 5.5 0 0 1 0 11H42" fill="none" stroke="#FFFBEB" stroke-width="3.6" stroke-linecap="round" />
+  <rect x="13" y="51" width="32" height="4" rx="2" fill="#F59E0B" />
+</svg>

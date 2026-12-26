@@ -1,9 +1,11 @@
 """Zero-dependency Python 3 server for the Community Game Arcade (HTTP + SSE)."""
 
+import html
 import json
 import mimetypes
 import os
 import queue
+import re
 import signal
 import socket
 import sys
@@ -1175,6 +1177,182 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
     return 400, {"type": "error", "message": f"Unknown action: {action_type}"}
 
 
+def build_robots_txt(base_url: Optional[str] = None) -> str:
+    """Generate robots.txt blocking private/ephemeral routes while exposing the hub & game pages."""
+    origin = (base_url or PRODUCTION_URL or "https://chillinwithchai.fun").strip().rstrip("/")
+    lines = [
+        "User-agent: *",
+        "Allow: /",
+        "Disallow: /admin",
+        "Disallow: /analytics",
+        "Disallow: /releases",
+        "Disallow: /issues",
+        "Disallow: /studio",
+        "Disallow: /studio/",
+        "Disallow: /room/",
+        "Disallow: /api/",
+        "",
+        f"Sitemap: {origin}/sitemap.xml",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def build_sitemap_xml(base_url: Optional[str] = None) -> str:
+    """Dynamically generate sitemap.xml covering the Arcade Hub and all published public game pages."""
+    origin = (base_url or PRODUCTION_URL or "https://chillinwithchai.fun").strip().rstrip("/")
+    entries: List[Tuple[str, str, str]] = [
+        (f"{origin}/", "weekly", "1.0"),
+    ]
+    for game in store.list_public_games():
+        gid = str(game.get("id") or "").strip()
+        if gid:
+            entries.append((f"{origin}/game/{gid}", "weekly", "0.8"))
+    entries.append((f"{origin}/feedback", "monthly", "0.5"))
+    url_nodes = []
+    for loc, changefreq, priority in entries:
+        safe_loc = html.escape(loc, quote=True)
+        url_nodes.append(
+            "  <url>\n"
+            f"    <loc>{safe_loc}</loc>\n"
+            f"    <changefreq>{changefreq}</changefreq>\n"
+            f"    <priority>{priority}</priority>\n"
+            "  </url>"
+        )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(url_nodes)
+        + "\n</urlset>\n"
+    )
+
+
+def _replace_head_meta(html_text: str, pattern: str, replacement: str) -> str:
+    return re.sub(pattern, lambda _m: replacement, html_text, count=1, flags=re.IGNORECASE | re.DOTALL)
+
+
+def render_seo_index_html(
+    base_html: str,
+    pathname: str,
+    query: str = "",
+    base_url: Optional[str] = None,
+) -> str:
+    """Inject dynamic Open Graph, Twitter Card, canonical, and robots meta tags for room/game URLs."""
+    origin = (base_url or PRODUCTION_URL or "https://chillinwithchai.fun").strip().rstrip("/")
+    raw_room = ""
+    if pathname.startswith("/room/"):
+        raw_room = pathname[len("/room/"):].split("/", 1)[0]
+    else:
+        qs = parse_qs(query or "")
+        raw_room = (qs.get("room", [""])[0] or "").strip()
+    clean_code = "".join(ch for ch in raw_room if ch.isalnum()).upper()[:6]
+
+    title: Optional[str] = None
+    description: Optional[str] = None
+    canonical_url: Optional[str] = None
+    noindex = False
+
+    if clean_code:
+        with state_lock:
+            room = get_or_restore_room(clean_code)
+            room_game_title = str(room.get("gameTitle") or "").strip() if room else ""
+            player_count = len(room.get("players") or []) if room else 0
+        if room_game_title:
+            title = f"Join {room_game_title} (Room {clean_code}) — Chilling with Chai"
+            if player_count > 0:
+                p_word = "player" if player_count == 1 else "players"
+                description = (
+                    f"Join our family game of {room_game_title} on Chilling with Chai "
+                    f"({player_count} {p_word} in room {clean_code}) — tap to play free on your phone!"
+                )
+            else:
+                description = (
+                    f"Join our family game of {room_game_title} on Chilling with Chai "
+                    "— tap to play free on your phone!"
+                )
+        else:
+            title = f"Join Room {clean_code} — Chilling with Chai"
+            description = (
+                f"Join our family party game in Room {clean_code} on Chilling with Chai "
+                "— tap to play free on your phone!"
+            )
+        canonical_url = (
+            f"{origin}/room/{clean_code}"
+            if pathname.startswith("/room/")
+            else f"{origin}/?room={clean_code}"
+        )
+        noindex = True
+    elif pathname.startswith("/game/"):
+        gid = pathname[len("/game/"):].split("/", 1)[0].strip()
+        game = store.get_game(gid) if gid else None
+        if game and game.get("published"):
+            live = game.get("live") or {}
+            g_title = str(live.get("title") or gid).strip()
+            g_tagline = str(live.get("tagline") or "").strip()
+            title = f"{g_title} — Chilling with Chai"
+            description = (
+                g_tagline
+                or f"Play {g_title} free with family & friends on Chilling with Chai — phones + TV, no downloads!"
+            )
+            canonical_url = f"{origin}/game/{gid}"
+    elif pathname in ("/admin", "/analytics", "/releases", "/issues", "/studio", "/invites") or pathname.startswith("/studio/"):
+        noindex = True
+
+    if not title and not description and not canonical_url and not noindex:
+        return base_html
+
+    out = base_html
+    if title:
+        esc_title = html.escape(title, quote=True)
+        out = _replace_head_meta(out, r"<title>.*?</title>", f"<title>{esc_title}</title>")
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+property="og:title"\s+content="[^"]*"\s*/?>',
+            f'<meta property="og:title" content="{esc_title}" />',
+        )
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+name="twitter:title"\s+content="[^"]*"\s*/?>',
+            f'<meta name="twitter:title" content="{esc_title}" />',
+        )
+    if description:
+        esc_desc = html.escape(description, quote=True)
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+name="description"\s+content="[^"]*"\s*/?>',
+            f'<meta name="description" content="{esc_desc}" />',
+        )
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+property="og:description"\s+content="[^"]*"\s*/?>',
+            f'<meta property="og:description" content="{esc_desc}" />',
+        )
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+name="twitter:description"\s+content="[^"]*"\s*/?>',
+            f'<meta name="twitter:description" content="{esc_desc}" />',
+        )
+    if canonical_url:
+        esc_url = html.escape(canonical_url, quote=True)
+        out = _replace_head_meta(
+            out,
+            r'<link\s+rel="canonical"\s+href="[^"]*"\s*/?>',
+            f'<link rel="canonical" href="{esc_url}" />',
+        )
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+property="og:url"\s+content="[^"]*"\s*/?>',
+            f'<meta property="og:url" content="{esc_url}" />',
+        )
+    if noindex and 'name="robots"' not in out:
+        out = _replace_head_meta(
+            out,
+            r"</head>",
+            '    <meta name="robots" content="noindex, nofollow" />\n  </head>',
+        )
+    return out
+
+
 class GreatMindsHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -1310,8 +1488,20 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             mime = "application/javascript"
         elif path.suffix == ".css":
             mime = "text/css"
+        elif path.suffix == ".json":
+            mime = "application/json"
+        elif path.suffix == ".svg":
+            mime = "image/svg+xml"
+        mime = mime or "application/octet-stream"
+        is_text_mime = mime.startswith("text/") or mime in (
+            "application/javascript",
+            "application/json",
+            "application/xml",
+            "image/svg+xml",
+        )
+        content_type = f"{mime}; charset=utf-8" if is_text_mime else mime
         self.send_response(200)
-        self.send_header("Content-Type", f"{mime or 'application/octet-stream'}; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
         self._send_security_headers()
         cache_hdr = "no-store, must-revalidate" if path.suffix == ".html" else "no-cache"
@@ -1610,8 +1800,45 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        if pathname == "/robots.txt":
+            raw = build_robots_txt().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self._send_security_headers()
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+
+        if pathname == "/sitemap.xml":
+            raw = build_sitemap_xml().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self._send_security_headers()
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+
         if pathname in ("/", "/tv", "/play", "/host", "/feedback", "/report", "/bugs", "/ideas", "/studio", "/invites", "/admin", "/analytics", "/releases", "/issues") or pathname.startswith(("/studio/", "/game/", "/room/", "/play/")):
-            self._serve_file(PUBLIC_DIR / "index.html")
+            index_path = PUBLIC_DIR / "index.html"
+            if not index_path.is_file():
+                self.send_error(404, "Not found")
+                return
+            rendered = render_seo_index_html(
+                index_path.read_text(encoding="utf-8"),
+                pathname=pathname,
+                query=parsed.query,
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(rendered)))
+            self._send_security_headers()
+            self.send_header("Cache-Control", "no-store, must-revalidate")
+            self.end_headers()
+            self.wfile.write(rendered)
             return
 
         safe_rel = pathname.lstrip("/")
