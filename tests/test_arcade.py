@@ -32,8 +32,8 @@ class TestArcadePlatform(unittest.TestCase):
     def test_default_games_loaded(self):
         games = self.store.list_public_games()
         ids = {g["id"] for g in games}
-        self.assertEqual(len(games), 8)
-        self.assertTrue({"flag-quest", "great-minds", "quick-bluff", "trivia-showdown"}.issubset(ids))
+        self.assertEqual(len(games), 9)
+        self.assertTrue({"flag-quest", "great-minds", "imposter-word", "quick-bluff", "trivia-showdown"}.issubset(ids))
         self.assertNotIn("word-blitz", ids)
         self.assertNotIn("bubble-hop", ids)
         bh = self.store.get_game("bubble-hop")

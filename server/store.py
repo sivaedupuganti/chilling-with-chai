@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Tuple
 
 from server.english_words import ENGLISH_CODENAMES_WORDS
 from server.flag_bank import FLAG_QUESTIONS
+from server.imposter_bank import get_all_imposter_words
 from server.melody_bank import MELODY_QUESTIONS
 from server.prompts import RAW_PROMPTS
 from server.starshot_bank import STARSHOT_QUESTIONS
@@ -33,7 +34,7 @@ THEMES: Dict[str, Dict[str, str]] = {
     "ocean": {"name": "Sky Teal", "accent": "#0284c7", "secondary": "#4f46e5", "cardBg": "#f0f9ff"},
 }
 
-TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "custom-code")
+TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "custom-code")
 
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
 
@@ -369,7 +370,31 @@ def _default_games() -> List[Dict]:
         },
     }
 
+    imposter_word_live = {
+        "id": "imposter-word",
+        "slug": "imposter-word",
+        "title": "Imposter Word",
+        "tagline": "Everyone gets the secret word except the Imposter! Give 1-word clues, vote out the faker, and watch out for the last-chance steal.",
+        "icon": "🤫",
+        "template": "imposter",
+        "theme": "coral",
+        "minPlayers": 3,
+        "maxPlayers": 40,
+        "settings": {
+            "targetScore": 10,
+            "timerSeconds": 120,
+            "imposterPack": "mix",
+            "imposterCount": 1,
+            "imposterHint": True,
+            "passAndPlay": False,
+        },
+        "content": {
+            "words": get_all_imposter_words(),
+        },
+    }
+
     return [
+        wrap(imposter_word_live, featured=True),
         wrap(starshot_live, featured=True),
         wrap(english_codenames_live, featured=True),
         wrap(telugu_codenames_live, featured=True),
@@ -442,6 +467,18 @@ class ArcadeStore:
                                     added = True
                                 if g.get("draft", {}).get("minPlayers", 0) < 4:
                                     g.setdefault("draft", {})["minPlayers"] = 4
+                                    added = True
+                            if gid == "imposter-word":
+                                fresh_imp = defaults_by_id.get("imposter-word")
+                                if fresh_imp and len(g.get("live", {}).get("content", {}).get("words", [])) < len(
+                                    fresh_imp["live"]["content"]["words"]
+                                ):
+                                    g["live"].setdefault("content", {})["words"] = copy.deepcopy(
+                                        fresh_imp["live"]["content"]["words"]
+                                    )
+                                    g["draft"].setdefault("content", {})["words"] = copy.deepcopy(
+                                        fresh_imp["draft"]["content"]["words"]
+                                    )
                                     added = True
                             if gid in upgraded_question_banks:
                                 bank = upgraded_question_banks[gid]

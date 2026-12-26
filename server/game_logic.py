@@ -22,6 +22,7 @@ from server.starshot_bank import (
     normalize_starshot_text,
 )
 from server.english_words import ENGLISH_CLUE_THEMES, ENGLISH_CODENAMES_WORDS
+from server.imposter_bank import get_imposter_packs, get_words_for_pack
 from server.telugu_clues import CLUE_THEMES
 from server.telugu_words import TELUGU_CODENAMES_WORDS
 
@@ -331,6 +332,10 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
             "audioMode": bool(cfg_settings.get("audioMode", False)),
             "audioHostOnly": bool(cfg_settings.get("audioHostOnly", True)),
             "liveValidation": bool(cfg_settings.get("liveValidation", True)),
+            "imposterPack": str(cfg_settings.get("imposterPack", "mix") or "mix"),
+            "imposterCount": max(1, min(2, int(cfg_settings.get("imposterCount", 1) or 1))),
+            "imposterHint": bool(cfg_settings.get("imposterHint", True)),
+            "passAndPlay": bool(cfg_settings.get("passAndPlay", False)),
             "customPrompts": [],
         },
         "deck": _build_deck_for_game(cfg if cfg else None),
@@ -349,6 +354,9 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
         "starshotInFlight": set(),  # In-flight background validation keys
         "voteEntries": [],  # For prompt-vote: [{ id, playerId, text, votes: [voterIds] }]
         "codenames": None,  # For codenames: { board, turn, turnPhase, clue, ... }
+        "imposter": None,  # For imposter: { secretWord, imposterIds, subPhase, speakingOrder, ... }
+        "imposterUsedWords": [],
+        "imposterLastIds": [],
         "history": [],
         "winners": [],
         "createdAt": now,
@@ -584,6 +592,10 @@ def start_round(room: Dict) -> None:
         room["roundEndsAt"] = None
         room["winners"] = []
         room["updatedAt"] = _now_ms()
+        return
+
+    if template == "imposter":
+        init_imposter_round(room)
         return
 
     for p in room["players"]:
@@ -1297,6 +1309,7 @@ def reset_game(room: Dict) -> None:
     room["starshotInFlight"] = set()
     room["voteEntries"] = []
     room["codenames"] = None
+    room["imposter"] = None
     room["winners"] = []
     room["history"] = []
     # Only reshuffle when near the end of the deck so Play Again won't repeat questions!
@@ -1516,6 +1529,7 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         "starshotTiers": STARSHOT_TIERS if template == "starshot" else None,
         "voteEntries": vote_entries_out,
         "codenames": codenames_out,
+        "imposter": _serialize_imposter_for_client(room, viewer_id) if template == "imposter" else None,
     }
 
 
@@ -2091,3 +2105,568 @@ def codenames_end_turn(room: Dict, player_id: str) -> bool:
     _codenames_switch_turn(cn)
     room["updatedAt"] = _now_ms()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Imposter Word (Secret Word Social Deduction + 1-Phone Pass-and-Play) helpers
+# ---------------------------------------------------------------------------
+
+def _normalize_imposter_guess(text: str) -> str:
+    clean = re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+    return re.sub(r"\s+", " ", clean)
+
+
+def _imposter_guess_matches(guess: str, secret_word: str) -> bool:
+    g = _normalize_imposter_guess(guess)
+    s = _normalize_imposter_guess(secret_word)
+    if not g or not s:
+        return False
+    if g == s:
+        return True
+    # Allow simple singular/plural variance (e.g. "pizzas" vs "pizza", "mangoes" vs "mango")
+    if g.rstrip("s") == s.rstrip("s") and len(s) >= 4:
+        return True
+    if g.endswith("es") and g[:-2] == s:
+        return True
+    if s.endswith("es") and s[:-2] == g:
+        return True
+    # Allow compact form without spaces (e.g. "icecream" vs "ice cream", "spiderman" vs "spider-man")
+    if g.replace(" ", "") == s.replace(" ", ""):
+        return True
+    return False
+
+
+def imposter_validate_start(room: Dict) -> Tuple[bool, str]:
+    if room.get("template") != "imposter":
+        return True, ""
+    if room.get("isPreview"):
+        if len(room["players"]) < 3:
+            add_bot_players(room, count=3 - len(room["players"]))
+        return True, ""
+    if len(room["players"]) < 3:
+        return False, f"Need at least 3 players to start Imposter Word ({len(room['players'])}/3)."
+    return True, ""
+
+
+def imposter_update_settings(
+    room: Dict,
+    pack: Optional[str] = None,
+    imposter_count: Optional[int] = None,
+    imposter_hint: Optional[bool] = None,
+    pass_and_play: Optional[bool] = None,
+    timer_seconds: Optional[int] = None,
+) -> bool:
+    if room.get("template") != "imposter":
+        return False
+    settings = room.setdefault("settings", {})
+    valid_pack_ids = {p["id"] for p in get_imposter_packs()}
+    if isinstance(pack, str) and pack.strip().lower() in valid_pack_ids:
+        settings["imposterPack"] = pack.strip().lower()
+    if isinstance(imposter_count, int) and imposter_count in (1, 2):
+        settings["imposterCount"] = imposter_count
+    if isinstance(imposter_hint, bool):
+        settings["imposterHint"] = imposter_hint
+    if isinstance(pass_and_play, bool):
+        settings["passAndPlay"] = pass_and_play
+    if isinstance(timer_seconds, int) and timer_seconds in (0, 60, 90, 120, 180, 240):
+        settings["timerSeconds"] = timer_seconds
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def imposter_add_local_player(room: Dict, raw_name: str) -> Optional[Dict]:
+    if room.get("template") != "imposter" or room["phase"] != Phases.LOBBY:
+        return None
+    clean_name = sanitize_name(raw_name)
+    if not clean_name:
+        return None
+    local_num = 1
+    existing_ids = {p["id"] for p in room["players"]}
+    while f"local-{local_num}" in existing_ids:
+        local_num += 1
+    player_id = f"local-{local_num}"
+    player = add_or_reconnect_player(room, player_id, clean_name)
+    player["isLocal"] = True
+    return player
+
+
+def init_imposter_round(room: Dict) -> Dict:
+    settings = room.get("settings") or {}
+    pack_id = str(settings.get("imposterPack", "mix") or "mix")
+    pool = get_words_for_pack(pack_id)
+    used = set(room.get("imposterUsedWords") or [])
+    available = [w for w in pool if w["word"].lower() not in used]
+    if not available:
+        room["imposterUsedWords"] = []
+        available = list(pool)
+    chosen = random.choice(available)
+    room.setdefault("imposterUsedWords", []).append(chosen["word"].lower())
+
+    players = list(room["players"])
+    for p in players:
+        p["answer"] = ""
+        p["vote"] = ""
+        p["locked"] = False
+        p["lastDelta"] = 0
+
+    requested_count = int(settings.get("imposterCount", 1) or 1)
+    # Keep at least 2 crewmates whenever possible (3 players -> 1 imposter, 4+ -> up to 2)
+    max_imposters = 2 if len(players) >= 4 else 1
+    imp_count = max(1, min(requested_count, max_imposters))
+
+    last_ids = set(room.get("imposterLastIds") or [])
+    candidates = [p["id"] for p in players]
+    if len(candidates) >= imp_count + 2 and last_ids:
+        fresh_candidates = [pid for pid in candidates if pid not in last_ids]
+        if len(fresh_candidates) >= imp_count:
+            imposter_ids = random.sample(fresh_candidates, imp_count)
+        else:
+            imposter_ids = random.sample(candidates, imp_count)
+    else:
+        imposter_ids = random.sample(candidates, min(imp_count, len(candidates)))
+    room["imposterLastIds"] = list(imposter_ids)
+
+    speaking_order = [p["id"] for p in players]
+    random.shuffle(speaking_order)
+
+    pass_and_play = bool(settings.get("passAndPlay", False))
+    timer = int(settings.get("timerSeconds", 120) or 0)
+
+    imp_state = {
+        "secretWord": chosen["word"],
+        "categoryId": chosen["packId"],
+        "categoryName": chosen["packName"],
+        "categoryIcon": chosen["packIcon"],
+        "packId": pack_id,
+        "imposterIds": imposter_ids,
+        "imposterCount": len(imposter_ids),
+        "imposterHint": bool(settings.get("imposterHint", True)),
+        "passAndPlay": pass_and_play,
+        "subPhase": "pass_reveal" if pass_and_play else "clues",
+        "passIndex": 0,
+        "passRevealed": False,
+        "speakingOrder": speaking_order,
+        "startPlayerId": speaking_order[0] if speaking_order else "",
+        "speakerIndex": 0,
+        "clues": {},
+        "votes": {},
+        "passVoteIndex": 0,
+        "accusedId": "",
+        "voteCounts": {},
+        "imposterCaught": False,
+        "caughtImposterId": "",
+        "lastChanceGuess": "",
+        "lastChanceCorrect": False,
+        "winnerSide": "",
+        "winReason": "",
+    }
+    room["imposter"] = imp_state
+    room["phase"] = Phases.WRITING
+    room["currentPrompt"] = None
+    room["winners"] = []
+    # Start discussion timer immediately in multi-phone mode; wait until pass-and-play reveal completes
+    room["roundEndsAt"] = (_now_ms() + timer * 1000) if (not pass_and_play and timer > 0) else None
+    room["updatedAt"] = _now_ms()
+    return imp_state
+
+
+def imposter_pass_peek(room: Dict, viewer_id: str) -> bool:
+    if room.get("template") != "imposter" or room["phase"] != Phases.WRITING:
+        return False
+    imp = room.get("imposter")
+    if not imp or not imp.get("passAndPlay") or imp.get("subPhase") != "pass_reveal":
+        return False
+    if viewer_id != room["hostId"]:
+        return False
+    imp["passRevealed"] = True
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def imposter_pass_next(room: Dict, viewer_id: str) -> bool:
+    if room.get("template") != "imposter" or room["phase"] != Phases.WRITING:
+        return False
+    imp = room.get("imposter")
+    if not imp or not imp.get("passAndPlay") or imp.get("subPhase") != "pass_reveal":
+        return False
+    if viewer_id != room["hostId"]:
+        return False
+    imp["passRevealed"] = False
+    imp["passIndex"] = int(imp.get("passIndex", 0)) + 1
+    if imp["passIndex"] >= len(imp.get("speakingOrder") or []):
+        imp["subPhase"] = "clues"
+        timer = int(room.get("settings", {}).get("timerSeconds", 120) or 0)
+        room["roundEndsAt"] = (_now_ms() + timer * 1000) if timer > 0 else None
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def imposter_submit_clue(room: Dict, player_id: str, raw_clue: str) -> bool:
+    if room.get("template") != "imposter" or room["phase"] != Phases.WRITING:
+        return False
+    imp = room.get("imposter")
+    if not imp or imp.get("subPhase") != "clues":
+        return False
+    if not any(p["id"] == player_id for p in room["players"]):
+        return False
+    clean = sanitize_display_answer(raw_clue, max_len=28)
+    # Keep to first word (1-word clue)
+    first_word = clean.split()[0] if clean.split() else ""
+    if not first_word:
+        return False
+    imp.setdefault("clues", {})[player_id] = first_word
+    for p in room["players"]:
+        if p["id"] == player_id:
+            p["locked"] = True
+            break
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def imposter_advance_speaker(room: Dict, viewer_id: str) -> bool:
+    if room.get("template") != "imposter" or room["phase"] != Phases.WRITING:
+        return False
+    imp = room.get("imposter")
+    if not imp or imp.get("subPhase") != "clues":
+        return False
+    if viewer_id != room["hostId"]:
+        return False
+    order = imp.get("speakingOrder") or []
+    if not order:
+        return False
+    imp["speakerIndex"] = (int(imp.get("speakerIndex", 0)) + 1) % len(order)
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def imposter_start_voting(room: Dict, viewer_id: str) -> bool:
+    if room.get("template") != "imposter" or room["phase"] != Phases.WRITING:
+        return False
+    if viewer_id != room["hostId"]:
+        return False
+    imp = room.get("imposter")
+    if not imp:
+        return False
+    imp["subPhase"] = "voting"
+    imp["passRevealed"] = False
+    imp["votes"] = {}
+    imp["passVoteIndex"] = 0
+    for p in room["players"]:
+        p["vote"] = ""
+    room["phase"] = Phases.VOTING
+    room["roundEndsAt"] = None
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def imposter_cast_vote(room: Dict, voter_id: str, target_id: str) -> bool:
+    if room.get("template") != "imposter" or room["phase"] != Phases.VOTING:
+        return False
+    imp = room.get("imposter")
+    if not imp or imp.get("subPhase") != "voting":
+        return False
+    voter = next((p for p in room["players"] if p["id"] == voter_id), None)
+    target = next((p for p in room["players"] if p["id"] == target_id), None)
+    if not voter or not target or voter_id == target_id:
+        return False
+    imp.setdefault("votes", {})[voter_id] = target_id
+    voter["vote"] = target_id
+    room["updatedAt"] = _now_ms()
+    # Auto-tally once every player has voted
+    if len(imp["votes"]) >= len(room["players"]):
+        _imposter_tally_votes(room)
+    return True
+
+
+def imposter_pass_vote(room: Dict, viewer_id: str, target_id: str) -> bool:
+    """In 1-Phone Pass-and-Play mode, record the current voter's private vote and advance."""
+    if room.get("template") != "imposter" or room["phase"] != Phases.VOTING:
+        return False
+    imp = room.get("imposter")
+    if not imp or not imp.get("passAndPlay") or imp.get("subPhase") != "voting":
+        return False
+    if viewer_id != room["hostId"]:
+        return False
+    order = imp.get("speakingOrder") or []
+    idx = int(imp.get("passVoteIndex", 0))
+    if idx >= len(order):
+        return False
+    voter_id = order[idx]
+    if target_id == voter_id or not any(p["id"] == target_id for p in room["players"]):
+        return False
+    imp.setdefault("votes", {})[voter_id] = target_id
+    for p in room["players"]:
+        if p["id"] == voter_id:
+            p["vote"] = target_id
+            break
+    imp["passVoteIndex"] = idx + 1
+    room["updatedAt"] = _now_ms()
+    if imp["passVoteIndex"] >= len(order):
+        _imposter_tally_votes(room)
+    return True
+
+
+def imposter_group_accuse(room: Dict, viewer_id: str, target_id: str) -> bool:
+    """In 1-Phone Pass-and-Play mode, allow the host to enter the room's group vote directly."""
+    if room.get("template") != "imposter" or room["phase"] != Phases.VOTING:
+        return False
+    imp = room.get("imposter")
+    if not imp or not imp.get("passAndPlay") or imp.get("subPhase") != "voting":
+        return False
+    if viewer_id != room["hostId"]:
+        return False
+    if not any(p["id"] == target_id for p in room["players"]):
+        return False
+    imp["votes"] = {p["id"]: target_id for p in room["players"] if p["id"] != target_id}
+    _imposter_tally_votes(room)
+    return True
+
+
+def imposter_finish_voting(room: Dict, viewer_id: str) -> bool:
+    if room.get("template") != "imposter" or room["phase"] != Phases.VOTING:
+        return False
+    if viewer_id != room["hostId"]:
+        return False
+    imp = room.get("imposter")
+    if not imp or imp.get("subPhase") != "voting":
+        return False
+    _imposter_tally_votes(room)
+    return True
+
+
+def _imposter_tally_votes(room: Dict) -> None:
+    imp = room.get("imposter")
+    if not imp:
+        return
+    counts: Dict[str, int] = {}
+    for target_id in (imp.get("votes") or {}).values():
+        counts[target_id] = counts.get(target_id, 0) + 1
+    imp["voteCounts"] = counts
+
+    if not counts:
+        imp["accusedId"] = ""
+        imp["imposterCaught"] = False
+        _imposter_finalize_round(room, "imposter", "vote_tie")
+        return
+
+    max_votes = max(counts.values())
+    top_targets = [pid for pid, c in counts.items() if c == max_votes]
+    if len(top_targets) != 1:
+        imp["accusedId"] = ""
+        imp["imposterCaught"] = False
+        _imposter_finalize_round(room, "imposter", "vote_tie")
+        return
+
+    accused_id = top_targets[0]
+    imp["accusedId"] = accused_id
+    if accused_id in (imp.get("imposterIds") or []):
+        imp["imposterCaught"] = True
+        imp["caughtImposterId"] = accused_id
+        imp["subPhase"] = "last_chance"
+        room["phase"] = Phases.VOTING
+        room["updatedAt"] = _now_ms()
+    else:
+        imp["imposterCaught"] = False
+        _imposter_finalize_round(room, "imposter", "imposter_escaped")
+
+
+def imposter_last_chance_guess(room: Dict, viewer_id: str, raw_guess: str) -> bool:
+    if room.get("template") != "imposter" or room["phase"] != Phases.VOTING:
+        return False
+    imp = room.get("imposter")
+    if not imp or imp.get("subPhase") != "last_chance":
+        return False
+    caught_id = imp.get("caughtImposterId", "")
+    is_allowed = (viewer_id == caught_id) or (imp.get("passAndPlay") and viewer_id == room["hostId"])
+    if not is_allowed:
+        return False
+    clean_guess = sanitize_display_answer(raw_guess, max_len=60)
+    if not clean_guess:
+        return False
+    imp["lastChanceGuess"] = clean_guess
+    correct = _imposter_guess_matches(clean_guess, imp.get("secretWord", ""))
+    imp["lastChanceCorrect"] = correct
+    if correct:
+        _imposter_finalize_round(room, "imposter", "imposter_stole_win")
+    else:
+        _imposter_finalize_round(room, "crew", "imposter_caught")
+    return True
+
+
+def imposter_skip_guess(room: Dict, viewer_id: str) -> bool:
+    if room.get("template") != "imposter" or room["phase"] != Phases.VOTING:
+        return False
+    imp = room.get("imposter")
+    if not imp or imp.get("subPhase") != "last_chance":
+        return False
+    caught_id = imp.get("caughtImposterId", "")
+    is_allowed = (viewer_id == caught_id) or (viewer_id == room["hostId"])
+    if not is_allowed:
+        return False
+    imp["lastChanceGuess"] = ""
+    imp["lastChanceCorrect"] = False
+    _imposter_finalize_round(room, "crew", "imposter_caught")
+    return True
+
+
+def _imposter_finalize_round(room: Dict, winner_side: str, win_reason: str) -> None:
+    imp = room.get("imposter")
+    if not imp:
+        return
+    imp["subPhase"] = "result"
+    imp["winnerSide"] = winner_side
+    imp["winReason"] = win_reason
+    imposter_ids = set(imp.get("imposterIds") or [])
+    votes = imp.get("votes") or {}
+
+    for p in room["players"]:
+        pid = p["id"]
+        is_imp = pid in imposter_ids
+        delta = 0
+        if winner_side == "crew":
+            if not is_imp:
+                delta = 3 if votes.get(pid) in imposter_ids else 1
+        else:
+            if is_imp:
+                delta = 4 if win_reason == "imposter_stole_win" else 3
+        p["lastDelta"] = delta
+        p["score"] += delta
+
+    room["history"].append(
+        {
+            "round": room["round"],
+            "prompt": f"{imp.get('categoryIcon', '')} {imp.get('secretWord', '')}".strip(),
+            "winnerSide": winner_side,
+            "winReason": win_reason,
+        }
+    )
+
+    target = int(room.get("settings", {}).get("targetScore", 10) or 10)
+    top_score = max((p["score"] for p in room["players"]), default=0)
+    if top_score >= target and target > 0:
+        room["winners"] = [
+            {"id": p["id"], "name": p["name"], "score": p["score"], "color": p["color"]}
+            for p in room["players"]
+            if p["score"] == top_score
+        ]
+        room["phase"] = Phases.FINISHED
+    else:
+        room["phase"] = Phases.REVEAL
+    room["roundEndsAt"] = None
+    room["updatedAt"] = _now_ms()
+
+
+def _serialize_imposter_for_client(room: Dict, viewer_id: str) -> Dict:
+    """Strictly viewer-scoped Imposter Word state.
+
+    Privacy invariants:
+    - TV / non-playing Host NEVER receives secretWord or imposterIds before round result.
+    - Imposter NEVER receives secretWord or other players' roles before round result.
+    - Crewmate receives secretWord + category, NEVER imposterIds before round result.
+    - In 1-Phone Pass-and-Play, passCard is ONLY sent to the host during pass_reveal
+      when passRevealed is True, and NEVER during clues/voting.
+    """
+    imp = room.get("imposter")
+    packs = get_imposter_packs()
+    if not imp:
+        return {
+            "packs": packs,
+            "subPhase": "lobby",
+        }
+
+    is_host_viewer = viewer_id == room["hostId"]
+    viewer_player = next((p for p in room["players"] if p["id"] == viewer_id), None)
+    sub_phase = imp.get("subPhase", "clues")
+    is_round_over = (
+        room["phase"] in (Phases.REVEAL, Phases.SCORED, Phases.FINISHED) and sub_phase == "result"
+    )
+    imposter_ids = list(imp.get("imposterIds") or [])
+    pass_and_play = bool(imp.get("passAndPlay", False))
+
+    viewer_role = "spectator"
+    viewer_word = ""
+    viewer_category = ""
+    viewer_category_icon = ""
+
+    if not pass_and_play and viewer_player is not None:
+        if viewer_id in imposter_ids:
+            viewer_role = "imposter"
+            # Imposter NEVER sees secretWord until round is over!
+            viewer_word = imp["secretWord"] if is_round_over else ""
+            if imp.get("imposterHint") or is_round_over:
+                viewer_category = imp.get("categoryName", "")
+                viewer_category_icon = imp.get("categoryIcon", "")
+        else:
+            viewer_role = "crew"
+            viewer_word = imp.get("secretWord", "")
+            viewer_category = imp.get("categoryName", "")
+            viewer_category_icon = imp.get("categoryIcon", "")
+    elif is_round_over:
+        viewer_word = imp.get("secretWord", "")
+        viewer_category = imp.get("categoryName", "")
+        viewer_category_icon = imp.get("categoryIcon", "")
+
+    # 1-Phone Pass-and-Play privacy curtain card: ONLY sent to Host when actively peeking in pass_reveal
+    pass_card = None
+    pass_current_player_id = ""
+    speaking_order = list(imp.get("speakingOrder") or [])
+    pass_index = int(imp.get("passIndex", 0))
+    if pass_and_play and sub_phase == "pass_reveal" and 0 <= pass_index < len(speaking_order):
+        pass_current_player_id = speaking_order[pass_index]
+        if is_host_viewer and imp.get("passRevealed"):
+            is_cur_imp = pass_current_player_id in imposter_ids
+            pass_card = {
+                "playerId": pass_current_player_id,
+                "role": "imposter" if is_cur_imp else "crew",
+                "secretWord": "" if is_cur_imp else imp.get("secretWord", ""),
+                "categoryName": imp.get("categoryName", "") if (not is_cur_imp or imp.get("imposterHint")) else "",
+                "categoryIcon": imp.get("categoryIcon", "") if (not is_cur_imp or imp.get("imposterHint")) else "",
+            }
+
+    pass_vote_player_id = ""
+    pass_vote_index = int(imp.get("passVoteIndex", 0))
+    if pass_and_play and sub_phase == "voting" and 0 <= pass_vote_index < len(speaking_order):
+        pass_vote_player_id = speaking_order[pass_vote_index]
+
+    votes_raw = imp.get("votes") or {}
+    my_vote = votes_raw.get(viewer_id, "") if not pass_and_play else ""
+
+    return {
+        "packs": packs,
+        "packId": imp.get("packId", "mix"),
+        "subPhase": sub_phase,
+        "passAndPlay": pass_and_play,
+        "imposterCount": int(imp.get("imposterCount", 1)),
+        "imposterHint": bool(imp.get("imposterHint", True)),
+        "speakingOrder": speaking_order,
+        "startPlayerId": imp.get("startPlayerId", ""),
+        "speakerIndex": int(imp.get("speakerIndex", 0)),
+        "clues": dict(imp.get("clues") or {}),
+        "votedCount": len(votes_raw),
+        "totalVoters": len(room["players"]),
+        "myVote": my_vote,
+        # Strictly scoped private viewer fields
+        "viewerRole": viewer_role,
+        "secretWord": imp.get("secretWord", "") if is_round_over else viewer_word,
+        "categoryName": imp.get("categoryName", "") if is_round_over else viewer_category,
+        "categoryIcon": imp.get("categoryIcon", "") if is_round_over else viewer_category_icon,
+        # Pass-and-play fields
+        "passIndex": pass_index,
+        "passTotal": len(speaking_order),
+        "passRevealed": bool(imp.get("passRevealed", False)) if (pass_and_play and sub_phase == "pass_reveal") else False,
+        "passCurrentPlayerId": pass_current_player_id,
+        "passCard": pass_card,
+        "passVoteIndex": pass_vote_index,
+        "passVotePlayerId": pass_vote_player_id,
+        # Revealed only after voting / round end
+        "caughtImposterId": imp.get("caughtImposterId", "") if sub_phase in ("last_chance", "result") else "",
+        "imposterCaught": bool(imp.get("imposterCaught", False)) if sub_phase in ("last_chance", "result") else False,
+        "accusedId": imp.get("accusedId", "") if sub_phase in ("last_chance", "result") else "",
+        "imposterIds": imposter_ids if is_round_over else [],
+        "votes": dict(votes_raw) if is_round_over else {},
+        "voteCounts": dict(imp.get("voteCounts") or {}) if sub_phase in ("last_chance", "result") else {},
+        "lastChanceGuess": imp.get("lastChanceGuess", "") if is_round_over else "",
+        "lastChanceCorrect": bool(imp.get("lastChanceCorrect", False)) if is_round_over else False,
+        "winnerSide": imp.get("winnerSide", "") if is_round_over else "",
+        "winReason": imp.get("winReason", "") if is_round_over else "",
+    }

@@ -49,6 +49,20 @@ from server.game_logic import (
     enter_reveal,
     finalize_round_scores,
     generate_room_code,
+    imposter_add_local_player,
+    imposter_advance_speaker,
+    imposter_cast_vote,
+    imposter_finish_voting,
+    imposter_group_accuse,
+    imposter_last_chance_guess,
+    imposter_pass_next,
+    imposter_pass_peek,
+    imposter_pass_vote,
+    imposter_skip_guess,
+    imposter_start_voting,
+    imposter_submit_clue,
+    imposter_update_settings,
+    imposter_validate_start,
     merge_groups,
     remove_player,
     rename_player,
@@ -905,6 +919,10 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 ok_start, start_err = codenames_validate_start(room)
                 if not ok_start:
                     return 400, {"type": "error", "message": start_err}
+            elif room.get("template") == "imposter":
+                ok_start, start_err = imposter_validate_start(room)
+                if not ok_start:
+                    return 400, {"type": "error", "message": start_err}
             elif len(room["players"]) < 2:
                 add_bot_players(room, count=2 - len(room["players"]))
             if action_type == "start_game" and room["phase"] != Phases.LOBBY:
@@ -1045,6 +1063,105 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                     "message": "No safe clue hints found for the remaining words — your hint charge wasn't used.",
                 }
             return 400, {"type": "error", "message": "Hints are limited to 2 per game on your Spymaster clue turn."}
+
+        if action_type == "imp_update_settings":
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can change Imposter Word settings."}
+            if imposter_update_settings(
+                room,
+                pack=data.get("pack"),
+                imposter_count=data.get("imposterCount") if isinstance(data.get("imposterCount"), int) else None,
+                imposter_hint=data.get("imposterHint") if isinstance(data.get("imposterHint"), bool) else None,
+                pass_and_play=data.get("passAndPlay") if isinstance(data.get("passAndPlay"), bool) else None,
+                timer_seconds=data.get("timerSeconds") if isinstance(data.get("timerSeconds"), int) else None,
+            ):
+                broadcast_room(room, event="imp_updated")
+            return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
+
+        if action_type == "imp_add_local_player":
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can add Pass-and-Play players."}
+            raw_max = room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or DEFAULT_MAX_PLAYERS
+            max_players = max(3, min(MAX_PLAYERS_PER_ROOM, int(raw_max)))
+            if len(room["players"]) >= max_players:
+                return 409, {"type": "error", "message": f"This room is full ({max_players} players max)."}
+            player = imposter_add_local_player(room, data.get("name", ""))
+            if not player:
+                return 400, {"type": "error", "message": "Enter a valid player name."}
+            broadcast_room(room, event="player_joined", payload={"name": player["name"]})
+            return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
+
+        if action_type == "imp_pass_peek":
+            if imposter_pass_peek(room, client_id):
+                broadcast_room(room, event="imp_updated")
+                return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
+            return 403, {"type": "error", "message": "Only the host device can reveal the Pass-and-Play card."}
+
+        if action_type == "imp_pass_next":
+            if imposter_pass_next(room, client_id):
+                broadcast_room(room, event="imp_updated")
+                return 200, {"ok": True}
+            return 403, {"type": "error", "message": "Only the host device can advance Pass-and-Play."}
+
+        if action_type == "imp_submit_clue":
+            if imposter_submit_clue(room, client_id, data.get("clue", "")):
+                broadcast_room(room, event="imp_clue")
+                return 200, {"ok": True}
+            return 400, {"type": "error", "message": "Enter a one-word clue during the clue round."}
+
+        if action_type == "imp_advance_speaker":
+            if imposter_advance_speaker(room, client_id):
+                broadcast_room(room, event="imp_updated")
+                return 200, {"ok": True}
+            return 403, {"type": "error", "message": "Only the host can advance the speaking spotlight."}
+
+        if action_type == "imp_start_voting":
+            if imposter_start_voting(room, client_id):
+                broadcast_room(room, event="voting_started")
+                return 200, {"ok": True}
+            return 403, {"type": "error", "message": "Only the host can start voting."}
+
+        if action_type == "imp_cast_vote":
+            if imposter_cast_vote(room, client_id, str(data.get("targetId") or "")):
+                ev = "game_finished" if room["phase"] == Phases.FINISHED else ("reveal" if room["phase"] == Phases.REVEAL else "imp_vote")
+                broadcast_room(room, event=ev)
+                return 200, {"ok": True}
+            return 400, {"type": "error", "message": "Pick another player to vote for (you cannot vote for yourself)."}
+
+        if action_type == "imp_pass_vote":
+            if imposter_pass_vote(room, client_id, str(data.get("targetId") or "")):
+                ev = "game_finished" if room["phase"] == Phases.FINISHED else ("reveal" if room["phase"] == Phases.REVEAL else "imp_vote")
+                broadcast_room(room, event=ev)
+                return 200, {"ok": True}
+            return 400, {"type": "error", "message": "Select another player for this voter."}
+
+        if action_type == "imp_group_accuse":
+            if imposter_group_accuse(room, client_id, str(data.get("targetId") or "")):
+                ev = "game_finished" if room["phase"] == Phases.FINISHED else ("reveal" if room["phase"] == Phases.REVEAL else "imp_vote")
+                broadcast_room(room, event=ev)
+                return 200, {"ok": True}
+            return 400, {"type": "error", "message": "Select a valid player to accuse."}
+
+        if action_type == "imp_finish_voting":
+            if imposter_finish_voting(room, client_id):
+                ev = "game_finished" if room["phase"] == Phases.FINISHED else ("reveal" if room["phase"] == Phases.REVEAL else "imp_vote")
+                broadcast_room(room, event=ev)
+                return 200, {"ok": True}
+            return 403, {"type": "error", "message": "Only the host can close voting."}
+
+        if action_type == "imp_last_chance_guess":
+            if imposter_last_chance_guess(room, client_id, data.get("guess", "")):
+                ev = "game_finished" if room["phase"] == Phases.FINISHED else "reveal"
+                broadcast_room(room, event=ev)
+                return 200, {"ok": True}
+            return 400, {"type": "error", "message": "Only the caught Imposter can submit the last-chance word guess."}
+
+        if action_type == "imp_skip_guess":
+            if imposter_skip_guess(room, client_id):
+                ev = "game_finished" if room["phase"] == Phases.FINISHED else "reveal"
+                broadcast_room(room, event=ev)
+                return 200, {"ok": True}
+            return 403, {"type": "error", "message": "Only the caught Imposter or host can skip the guess."}
 
         if action_type == "reveal_now":
             if room["phase"] == Phases.WRITING:

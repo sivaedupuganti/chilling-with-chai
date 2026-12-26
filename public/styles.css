@@ -6714,6 +6714,717 @@ html[data-theme="dark"] .host-playing-badge {
   line-height: 1.35;
 }
 
+/* --- Imposter Word (.imp-*) --- */
+.imp-lobby,
+.imp-stage {
+  max-width: 1080px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.imp-lobby-top {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.imp-join-card {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.imp-pass-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--coral-soft);
+  color: var(--coral-deep);
+  border: 1px solid var(--coral-border);
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.imp-pass-desc {
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.imp-setup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.imp-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.imp-emoji {
+  font-size: 2.3rem;
+  line-height: 1;
+}
+
+.imp-brand-row h2 {
+  margin: 0 0 4px;
+  font-size: 1.4rem;
+  color: var(--ink);
+}
+
+.imp-brand-row p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.imp-settings-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.imp-setting-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.imp-setting-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.imp-setting-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+}
+
+.imp-seg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.imp-seg-btn {
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.imp-seg-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.imp-seg-btn.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.imp-seg-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.imp-pack-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.imp-pack-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.83rem;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.imp-pack-chip.is-active {
+  background: var(--coral);
+  border-color: var(--coral);
+  color: #ffffff;
+}
+
+.imp-pack-chip.is-active .imp-pack-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.imp-pack-count {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-inset);
+  color: var(--ink-soft);
+}
+
+.imp-local-add-form,
+.imp-clue-form,
+.imp-guess-form {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.imp-local-add-form .input,
+.imp-clue-form .input,
+.imp-guess-form .input {
+  flex: 1 1 220px;
+}
+
+.imp-lobby-actions,
+.imp-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.imp-roster-head,
+.imp-order-head,
+.imp-vote-head,
+.imp-private-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.imp-roster-head h3,
+.imp-order-head h3 {
+  margin: 0;
+  color: var(--ink);
+}
+
+.imp-order-head p,
+.imp-roster-sub,
+.imp-pass-sub,
+.imp-tv-sub {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+
+.imp-top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.imp-round-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid var(--primary-border);
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+
+.imp-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--coral-soft);
+  color: var(--coral-deep);
+  border: 1px solid var(--coral-border);
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+
+.imp-private-card {
+  border: 2px solid var(--border-strong);
+  text-align: center;
+}
+
+.imp-private-card.is-crew {
+  border-color: var(--teal-border);
+  background: var(--teal-soft);
+}
+
+.imp-private-card.is-imposter {
+  border-color: var(--coral-border);
+  background: var(--coral-soft);
+}
+
+.imp-private-card.is-veiled {
+  background: var(--surface-inset);
+}
+
+.imp-private-head {
+  font-weight: 800;
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+.imp-role-big {
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 4.5vw, 2.5rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin: 6px 0 8px;
+}
+
+.imp-role-big.is-imposter-text,
+.imp-reveal-val.is-imposter-text {
+  color: var(--coral-deep);
+}
+
+.imp-cat-hint,
+.imp-veiled-msg {
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}
+
+.imp-tv-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1.5px solid var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--ink);
+}
+
+.imp-tv-icon {
+  font-size: 1.8rem;
+  line-height: 1;
+}
+
+.imp-order-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.imp-speaker-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.imp-speaker-chip.is-speaking {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.imp-order-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface-inset);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 0.78rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.imp-speaker-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.imp-speaker-name {
+  font-weight: 800;
+  font-size: 0.92rem;
+  color: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.imp-speaker-sub {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+.imp-start-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: var(--gold-deep);
+  border: 1px solid var(--gold-border);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.imp-clue-pill {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+  border: 1px solid var(--teal-border);
+  font-weight: 800;
+  font-size: 0.8rem;
+}
+
+.imp-host-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.imp-pass-stage,
+.imp-lastchance-card,
+.imp-result-card {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.imp-pass-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 3.8vw, 1.9rem);
+  color: var(--ink);
+}
+
+.imp-highlight {
+  color: var(--primary);
+}
+
+.imp-curtain-box {
+  width: 100%;
+  max-width: 440px;
+  padding: 28px 20px;
+  border-radius: var(--radius-lg);
+  border: 2px dashed var(--border-strong);
+  background: var(--surface-inset);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.imp-curtain-icon {
+  font-size: 2.4rem;
+}
+
+.imp-curtain-msg {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.imp-role-reveal-card {
+  width: 100%;
+  max-width: 480px;
+  padding: 24px 20px;
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--border-strong);
+}
+
+.imp-role-reveal-card.is-crew {
+  background: var(--teal-soft);
+  border-color: var(--teal-border);
+}
+
+.imp-role-reveal-card.is-imposter {
+  background: var(--coral-soft);
+  border-color: var(--coral-border);
+}
+
+.imp-role-tag {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+}
+
+.imp-pass-done-row {
+  margin-top: 18px;
+}
+
+.imp-vote-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.imp-vote-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, transform 0.12s ease, background 0.14s ease;
+}
+
+.imp-vote-btn:hover:not(:disabled) {
+  border-color: var(--coral);
+  transform: translateY(-1px);
+}
+
+.imp-vote-btn.is-picked {
+  border-color: var(--coral);
+  background: var(--coral-soft);
+}
+
+.imp-vote-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.imp-vote-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.imp-vote-name {
+  font-weight: 800;
+  font-size: 0.94rem;
+  color: var(--ink);
+}
+
+.imp-vote-clue {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+.imp-voted-check {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--coral-deep);
+}
+
+.imp-vote-footer,
+.imp-skip-row {
+  margin-top: 12px;
+}
+
+.imp-tv-vote-status {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.imp-caught-badge,
+.imp-result-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-weight: 900;
+  font-size: 0.88rem;
+  letter-spacing: 0.04em;
+  background: var(--coral-soft);
+  color: var(--coral-deep);
+  border: 1.5px solid var(--coral-border);
+}
+
+.imp-result-card.is-crew-win .imp-result-badge {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: var(--success-border);
+}
+
+.imp-reveal-grid {
+  width: 100%;
+  max-width: 640px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.imp-reveal-box {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.imp-reveal-label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  margin-bottom: 4px;
+}
+
+.imp-reveal-val {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.imp-reveal-sub {
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+  margin-top: 4px;
+}
+
+.imp-vote-breakdown {
+  width: 100%;
+  max-width: 640px;
+}
+
+.imp-tally-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.imp-tally-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--surface-inset);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  font-size: 0.84rem;
+}
+
+.imp-tally-chip.is-imp {
+  background: var(--coral-soft);
+  color: var(--coral-deep);
+  border-color: var(--coral-border);
+}
+
+.imp-match-winner {
+  padding: 10px 18px;
+  border-radius: var(--radius-md);
+  background: var(--gold-soft);
+  color: var(--gold-deep);
+  border: 1.5px solid var(--gold-border);
+  font-size: 1rem;
+}
+
+.imp-wait-note {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+html[data-theme="dark"] .imp-private-card.is-crew,
+html[data-theme="dark"] .imp-role-reveal-card.is-crew {
+  background: rgba(13, 148, 136, 0.18);
+  border-color: rgba(45, 212, 191, 0.45);
+}
+
+html[data-theme="dark"] .imp-private-card.is-imposter,
+html[data-theme="dark"] .imp-role-reveal-card.is-imposter,
+html[data-theme="dark"] .imp-vote-btn.is-picked {
+  background: rgba(225, 29, 72, 0.2);
+  border-color: rgba(251, 113, 133, 0.5);
+}
+
+html[data-theme="dark"] .imp-role-big.is-imposter-text,
+html[data-theme="dark"] .imp-reveal-val.is-imposter-text,
+html[data-theme="dark"] .imp-voted-check,
+html[data-theme="dark"] .imp-meta-pill,
+html[data-theme="dark"] .imp-pass-badge,
+html[data-theme="dark"] .imp-caught-badge,
+html[data-theme="dark"] .imp-result-badge,
+html[data-theme="dark"] .imp-tally-chip.is-imp {
+  color: #fda4af;
+}
+
+html[data-theme="dark"] .imp-result-card.is-crew-win .imp-result-badge {
+  background: rgba(5, 150, 105, 0.22);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+html[data-theme="dark"] .imp-tv-banner {
+  background: rgba(79, 70, 229, 0.18);
+  border-color: rgba(129, 140, 248, 0.45);
+}
+
+html[data-theme="dark"] .imp-speaker-chip.is-speaking,
+html[data-theme="dark"] .imp-match-winner {
+  background: rgba(217, 119, 6, 0.2);
+  border-color: rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+}
+
+html[data-theme="dark"] .imp-start-badge {
+  background: rgba(217, 119, 6, 0.22);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+html[data-theme="dark"] .imp-clue-pill {
+  background: rgba(13, 148, 136, 0.22);
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.45);
+}
+
+html[data-theme="dark"] .imp-round-pill {
+  background: rgba(79, 70, 229, 0.22);
+  color: #c7d2fe;
+  border-color: rgba(129, 140, 248, 0.45);
+}
+
+@media (max-width: 780px) {
+  .imp-lobby-top,
+  .imp-setting-row-2,
+  .imp-reveal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* --- Admin Analytics Dashboard (/admin) --- */
 .admin-auth-wrap {
   max-width: 440px;
