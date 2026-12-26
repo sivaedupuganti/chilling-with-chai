@@ -759,18 +759,69 @@
     }
   }
 
+  function trackShareEvent(channel, context, room) {
+    const payload = {
+      event: "share_click",
+      channel: String(channel || "unknown"),
+      context: String(context || "lobby"),
+      gameId: room?.gameId || "",
+      roomCode: room?.code || "",
+      ts: Date.now(),
+    };
+    try {
+      if (typeof window.ChaiTrackEvent === "function") {
+        window.ChaiTrackEvent("share_click", {
+          gameId: payload.gameId,
+          channel: payload.channel,
+          context: payload.context,
+        });
+      }
+      if (Array.isArray(window.dataLayer)) {
+        window.dataLayer.push({
+          event: "cwc_share_click",
+          share_channel: payload.channel,
+          share_context: payload.context,
+          game_id: payload.gameId,
+        });
+      }
+      if (typeof window.gtag === "function") {
+        window.gtag("event", "share", {
+          method: payload.channel,
+          content_type: payload.context,
+          item_id: payload.gameId,
+        });
+      }
+      if (typeof window.ChaiAnalytics?.track === "function") {
+        window.ChaiAnalytics.track("share_click", payload);
+      }
+      window.dispatchEvent(new CustomEvent("cwc:share", { detail: payload }));
+    } catch {}
+  }
+
+  function buildInviteMessage(room) {
+    const gameName = room?.gameTitle || "Chilling with Chai";
+    const code = room?.code || "";
+    const joinUrl = buildJoinUrl(code);
+    return `We're playing ${gameName} on Chilling with Chai! Tap to join our room ${code} on your phone — free, no app needed: ${joinUrl}`;
+  }
+
   function renderShareLinkBlock(room) {
     const joinUrl = buildJoinUrl(room.code);
     const shortUrl = displayJoinUrl(joinUrl);
+    const inviteText = buildInviteMessage(room);
+    const whatsappHref = `https://wa.me/?text=${encodeURIComponent(inviteText)}`;
+    const smsHref = `sms:?&body=${encodeURIComponent(inviteText)}`;
     const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
     return `
       <div class="share-link-box">
-        <div class="share-link-label">Or invite friends with a direct link</div>
+        <div class="share-link-label">Invite friends &amp; family in 1 tap</div>
         <button type="button" class="join-url-pill join-url-pill-btn" data-copy-join-link="true" title="Click to copy join link">
           <span class="join-url-text">${esc(shortUrl)}</span>
           <span class="join-url-copy-hint" aria-hidden="true">Copy</span>
         </button>
         <div class="share-link-actions">
+          <a id="btn-share-whatsapp" class="btn btn-whatsapp btn-sm" href="${esc(whatsappHref)}" target="_blank" rel="noopener noreferrer">💬 WhatsApp</a>
+          <a id="btn-share-sms" class="btn btn-sms btn-sm" href="${esc(smsHref)}">📱 SMS</a>
           <button id="btn-copy-link" type="button" class="btn btn-teal btn-sm" data-copy-join-link="true">🔗 Copy Join Link</button>
           ${canShare ? `<button id="btn-share-link" type="button" class="btn btn-ghost btn-sm">↗ Share</button>` : ""}
         </div>
@@ -832,6 +883,14 @@
       } catch (err) {
         if (err && err.name !== "AbortError") copyAction();
       }
+    });
+
+    document.getElementById("btn-share-whatsapp")?.addEventListener("click", () => {
+      trackShareEvent("whatsapp", "lobby", room);
+    });
+
+    document.getElementById("btn-share-sms")?.addEventListener("click", () => {
+      trackShareEvent("sms", "lobby", room);
     });
   }
 
@@ -2187,10 +2246,16 @@
     `;
   }
 
-  function renderFinished(room) {
+  function getWinnerCardSummary(room) {
     const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
-    let winnerHeading = "";
-    let winnerSub = "";
+    const isStarshot = room.template === "starshot";
+    const players = Array.isArray(room.players) ? [...room.players] : [];
+    players.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+
+    let winnerHeading = "Game Complete!";
+    let funStat = "";
+    let podium = [];
+
     if (isLightning) {
       const rpt = Math.max(1, Math.min(5, Number(room.settings?.roundsPerTeam || 2)));
       const winningTeamIds =
@@ -2209,20 +2274,262 @@
           ? `${teamLabels[0]} Wins!`
           : "Game Complete!";
       const memberNames = (room.winners || []).map((w) => w.name).join(", ");
-      winnerSub = `Most points (${topScore} pts) after ${rpt} ${rpt === 1 ? "round" : "rounds"} per team${memberNames ? ` • ${memberNames}` : ""}`;
+      funStat = `Most points (${topScore} pts) after ${rpt} ${rpt === 1 ? "round" : "rounds"} per team${memberNames ? ` • ${memberNames}` : ""}`;
+
+      if (room.teamScores && typeof room.teamScores === "object") {
+        podium = Object.entries(room.teamScores)
+          .map(([teamKey, score]) => {
+            const m = TEAM_META[teamKey];
+            return {
+              name: m ? `${m.label} Team` : `${teamKey} Team`,
+              score: Number(score) || 0,
+              color: m?.color || "#f59e0b",
+            };
+          })
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 3);
+      }
     } else {
-      const names = room.winners.map((w) => w.name).join(" & ");
-      winnerHeading = `${names} ${room.winners.length > 1 ? "Win!" : "Wins!"}`;
-      winnerSub = `Reached ${room.winners[0]?.score || room.settings.targetScore} points${
-        room.template === "starshot" ? ` (${((room.winners[0]?.score || room.settings.targetScore) * 10).toLocaleString()} km altitude)` : ""
-      } in ${room.round} rounds!`;
+      const winners = Array.isArray(room.winners) && room.winners.length ? room.winners : players.slice(0, 1);
+      const names = winners.map((w) => w.name).filter(Boolean).join(" & ") || "Champion";
+      winnerHeading = `${names} ${winners.length > 1 ? "Win!" : "Wins!"}`;
+      const topScore = winners[0]?.score ?? room.settings?.targetScore ?? 0;
+      const rounds = Number(room.round || 1);
+      funStat = `Reached ${topScore} points${
+        isStarshot ? ` (${(topScore * 10).toLocaleString()} km altitude)` : ""
+      } in ${rounds} ${rounds === 1 ? "round" : "rounds"}!`;
     }
+
+    if (!podium.length) {
+      podium = players.slice(0, 3).map((p) => ({
+        name: p.name || "Player",
+        score: Number(p.score) || 0,
+        color: p.color || "#818cf8",
+      }));
+    }
+
+    const roundStatLine = isLightning
+      ? `⚡ Team Blitz • ${players.length} ${players.length === 1 ? "player" : "players"}`
+      : isStarshot
+      ? `🚀 ${Number(room.round || 1)} ${Number(room.round || 1) === 1 ? "round" : "rounds"} • ${players.length} ${players.length === 1 ? "player" : "players"} • ${((podium[0]?.score || 0) * 10).toLocaleString()} km`
+      : `🏆 ${Number(room.round || 1)} ${Number(room.round || 1) === 1 ? "round" : "rounds"} • ${players.length} ${players.length === 1 ? "player" : "players"}`;
+
+    return {
+      gameTitle: room.gameTitle || "Chilling with Chai",
+      winnerHeading,
+      funStat,
+      roundStatLine,
+      podium,
+      isStarshot,
+    };
+  }
+
+  function buildWinnerRecapText(room) {
+    const info = getWinnerCardSummary(room);
+    const medals = ["🥇", "🥈", "🥉"];
+    const maxScore = Math.max(1, info.podium[0]?.score || 1);
+    const barColors = ["🟨", "🟧", "🟪"];
+    const podiumLines = info.podium.map((entry, idx) => {
+      const blocks = Math.max(1, Math.min(5, Math.round((entry.score / maxScore) * 5)));
+      const bar = barColors[idx].repeat(blocks) + "⬛".repeat(5 - blocks);
+      const scoreText = info.isStarshot
+        ? `${entry.score} pts (${(entry.score * 10).toLocaleString()} km)`
+        : `${entry.score} pts`;
+      return `${medals[idx]} ${entry.name} ${bar} ${scoreText}`;
+    });
+    const baseUrl = (state.serverInfo && state.serverInfo.baseUrl) || "https://chillinwithchai.fun";
+    return [
+      `☕ Chilling with Chai — ${info.gameTitle}`,
+      `👑 ${info.winnerHeading}`,
+      info.roundStatLine,
+      ...podiumLines,
+      `Play free (no app): ${baseUrl}`,
+    ].join("\n");
+  }
+
+  function drawRoundedRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
+  function fitCanvasText(ctx, text, maxWidth) {
+    const raw = String(text || "");
+    if (ctx.measureText(raw).width <= maxWidth) return raw;
+    let out = raw;
+    while (out.length > 1 && ctx.measureText(out + "…").width > maxWidth) {
+      out = out.slice(0, -1);
+    }
+    return out + "…";
+  }
+
+  function drawWinnerCardCanvas(canvas, room) {
+    if (!canvas || typeof canvas.getContext !== "function") return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const W = 1200;
+    const H = 630;
+    canvas.width = W;
+    canvas.height = H;
+
+    const info = getWinnerCardSummary(room);
+
+    // Rich dark celebration gradient background
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#0f172a");
+    bg.addColorStop(0.55, "#1e1b4b");
+    bg.addColorStop(1, "#312e81");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Warm golden ambient glow behind crown/podium
+    const glow = ctx.createRadialGradient(W / 2, 165, 20, W / 2, 165, 420);
+    glow.addColorStop(0, "rgba(245, 158, 11, 0.28)");
+    glow.addColorStop(1, "rgba(245, 158, 11, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle deterministic confetti accents
+    const confettiColors = ["#fbbf24", "#34d399", "#818cf8", "#fb7185", "#38bdf8"];
+    const dots = [
+      [96, 115, 7], [175, 78, 5], [260, 148, 6], [1040, 108, 7], [1110, 175, 5],
+      [955, 84, 6], [128, 495, 6], [1072, 480, 7], [84, 310, 5], [1124, 330, 6],
+    ];
+    dots.forEach(([x, y, r], i) => {
+      ctx.fillStyle = confettiColors[i % confettiColors.length];
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    // Outer frame border
+    drawRoundedRectPath(ctx, 24, 24, W - 48, H - 48, 28);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Top bar: brand pill + game badge
+    ctx.textBaseline = "middle";
+    ctx.font = '700 22px "Inter", system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = "#fde68a";
+    ctx.textAlign = "left";
+    ctx.fillText("☕ CHILLING WITH CHAI", 64, 72);
+
+    ctx.font = '700 20px "Inter", system-ui, -apple-system, sans-serif';
+    const gameLabel = fitCanvasText(ctx, info.gameTitle.toUpperCase(), 420);
+    const pillW = Math.min(460, ctx.measureText(gameLabel).width + 44);
+    drawRoundedRectPath(ctx, W - 64 - pillW, 50, pillW, 44, 22);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = "#f8fafc";
+    ctx.textAlign = "center";
+    ctx.fillText(gameLabel, W - 64 - pillW / 2, 72);
+
+    // Crown & Winner Title
+    ctx.font = '48px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText("👑", W / 2, 138);
+
+    ctx.font = '800 50px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(fitCanvasText(ctx, info.winnerHeading, W - 160), W / 2, 202);
+
+    ctx.font = '600 23px "Inter", system-ui, sans-serif';
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(fitCanvasText(ctx, info.roundStatLine, W - 160), W / 2, 248);
+
+    // Top-3 Podium Columns (2nd | 1st | 3rd)
+    const podiumSlots = [
+      { rankIdx: 1, medal: "🥈", x: 140, w: 280, h: 185, accent: "#cbd5e1", bg: "rgba(255, 255, 255, 0.08)" },
+      { rankIdx: 0, medal: "🥇", x: 445, w: 310, h: 225, accent: "#fbbf24", bg: "rgba(245, 158, 11, 0.18)" },
+      { rankIdx: 2, medal: "🥉", x: 780, w: 280, h: 165, accent: "#f59e0b", bg: "rgba(255, 255, 255, 0.06)" },
+    ];
+    const baseY = 534;
+
+    podiumSlots.forEach((slot) => {
+      const entry = info.podium[slot.rankIdx];
+      if (!entry) return;
+      const topY = baseY - slot.h;
+      drawRoundedRectPath(ctx, slot.x, topY, slot.w, slot.h, 20);
+      ctx.fillStyle = slot.bg;
+      ctx.fill();
+      ctx.strokeStyle = slot.rankIdx === 0 ? "rgba(251, 191, 36, 0.65)" : "rgba(255, 255, 255, 0.16)";
+      ctx.lineWidth = slot.rankIdx === 0 ? 3 : 1.5;
+      ctx.stroke();
+
+      const cx = slot.x + slot.w / 2;
+      ctx.textAlign = "center";
+      ctx.font = '38px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+      ctx.fillText(slot.medal, cx, topY + 42);
+
+      ctx.font = '700 28px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(fitCanvasText(ctx, entry.name, slot.w - 32), cx, topY + 96);
+
+      ctx.font = '800 32px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+      ctx.fillStyle = slot.accent;
+      ctx.fillText(`${entry.score} pts`, cx, topY + 142);
+
+      if (info.isStarshot && slot.h >= 180) {
+        ctx.font = '600 17px "Inter", system-ui, sans-serif';
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillText(`${(entry.score * 10).toLocaleString()} km`, cx, topY + 174);
+      }
+    });
+
+    // Subtle footer badge
+    ctx.font = '600 20px "Inter", system-ui, sans-serif';
+    ctx.fillStyle = "rgba(226, 232, 240, 0.82)";
+    ctx.textAlign = "center";
+    ctx.fillText("Play free with friends • chillinwithchai.fun", W / 2, 574);
+  }
+
+  function exportWinnerCardBlob(canvas) {
+    return new Promise((resolve) => {
+      if (!canvas) return resolve(null);
+      if (typeof canvas.toBlob === "function") {
+        try {
+          canvas.toBlob((blob) => resolve(blob || null), "image/png");
+          return;
+        } catch {}
+      }
+      resolve(null);
+    });
+  }
+
+  function renderFinished(room) {
+    const info = getWinnerCardSummary(room);
+    const recapText = buildWinnerRecapText(room);
     return `
       <section class="stage-stack">
         <div class="victory-card">
           <div class="crown">👑</div>
-          <h1 class="winner-title">${esc(winnerHeading)}</h1>
-          <p style="color:var(--text-muted); margin:0;">${esc(winnerSub)}</p>
+          <h1 class="winner-title">${esc(info.winnerHeading)}</h1>
+          <p style="color:var(--text-muted); margin:0;">${esc(info.funStat)}</p>
+        </div>
+        <div class="winner-share-card">
+          <canvas id="winner-card-canvas" class="winner-card-canvas" width="1200" height="630" aria-label="Shareable winner card for ${esc(info.gameTitle)}"></canvas>
+          <pre id="winner-recap-preview" class="winner-recap-preview">${esc(recapText)}</pre>
+          <div class="winner-share-actions">
+            <button id="btn-share-result" type="button" class="btn btn-gold">📤 Share Result</button>
+            <button id="btn-copy-recap" type="button" class="btn btn-teal btn-sm">📋 Copy Recap</button>
+            <button id="btn-download-card" type="button" class="btn btn-ghost btn-sm">⬇️ Save Card</button>
+          </div>
         </div>
         ${renderLeaderboard(room)}
         <div class="host-controls">
@@ -3321,6 +3628,113 @@
     }
 
     if (phase === "finished") {
+      const finishedRoom = state.room;
+      const canvas = document.getElementById("winner-card-canvas");
+      if (canvas && finishedRoom) {
+        drawWinnerCardCanvas(canvas, finishedRoom);
+      }
+
+      const copyRecapText = async () => {
+        const recap = buildWinnerRecapText(finishedRoom);
+        let copied = false;
+        try {
+          await navigator.clipboard.writeText(recap);
+          copied = true;
+        } catch {
+          try {
+            const ta = document.createElement("textarea");
+            ta.value = recap;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            copied = document.execCommand("copy");
+            document.body.removeChild(ta);
+          } catch {}
+        }
+        return copied;
+      };
+
+      const downloadCardPng = async () => {
+        if (!canvas) return false;
+        const safeSlug = String(finishedRoom?.gameId || "game").replace(/[^a-z0-9-]+/gi, "-");
+        const filename = `chilling-with-chai-${safeSlug}-winner.png`;
+        const blob = await exportWinnerCardBlob(canvas);
+        const link = document.createElement("a");
+        if (blob) {
+          const objUrl = URL.createObjectURL(blob);
+          link.href = objUrl;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
+          return true;
+        }
+        try {
+          link.href = canvas.toDataURL("image/png");
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      document.getElementById("btn-share-result")?.addEventListener("click", async () => {
+        trackShareEvent("winner_card_share", "post_game", finishedRoom);
+        const recap = buildWinnerRecapText(finishedRoom);
+        const title = `${finishedRoom?.gameTitle || "Chilling with Chai"} — Winner!`;
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          try {
+            const blob = await exportWinnerCardBlob(canvas);
+            if (blob && typeof File === "function") {
+              const file = new File([blob], "chilling-with-chai-winner.png", { type: "image/png" });
+              if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+                await navigator.share({ title, text: recap, files: [file] });
+                return;
+              }
+            }
+            await navigator.share({ title, text: recap });
+            return;
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+          }
+        }
+        const saved = await downloadCardPng();
+        const copied = await copyRecapText();
+        if (saved && copied) {
+          showToast("Winner card saved & recap copied — ready to share!");
+        } else if (copied) {
+          showToast("Winner recap copied — ready to share!");
+        } else if (saved) {
+          showToast("Winner card PNG downloaded!");
+        }
+      });
+
+      document.getElementById("btn-copy-recap")?.addEventListener("click", async () => {
+        trackShareEvent("winner_recap_copy", "post_game", finishedRoom);
+        const copied = await copyRecapText();
+        const btn = document.getElementById("btn-copy-recap");
+        if (copied && btn) {
+          const orig = "📋 Copy Recap";
+          btn.textContent = "✓ Recap Copied!";
+          setTimeout(() => {
+            const cur = document.getElementById("btn-copy-recap");
+            if (cur) cur.textContent = orig;
+          }, 2200);
+        }
+        showToast(copied ? "Winner recap copied — paste into WhatsApp or SMS!" : "Could not copy recap.");
+      });
+
+      document.getElementById("btn-download-card")?.addEventListener("click", async () => {
+        trackShareEvent("winner_card_download", "post_game", finishedRoom);
+        const saved = await downloadCardPng();
+        showToast(saved ? "Winner card PNG saved!" : "Could not export winner card.");
+      });
+
       document.getElementById("btn-replay-confetti")?.addEventListener("click", () => {
         launchConfetti(140);
         window.soundFX.win();

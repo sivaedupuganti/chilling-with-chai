@@ -1627,6 +1627,119 @@ body {
   color: var(--ink);
 }
 
+/* 1-Tap Lobby Invites & Post-Game Winner Share Card */
+.share-link-actions {
+  flex-wrap: wrap;
+}
+
+.btn-whatsapp {
+  background: #15803d;
+  border: 1px solid #166534;
+  color: #ffffff;
+  text-decoration: none;
+  flex: 1 1 auto;
+}
+
+.btn-whatsapp:hover {
+  background: #166534;
+  border-color: #14532d;
+  color: #ffffff;
+}
+
+.btn-sms {
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  color: var(--primary);
+  text-decoration: none;
+  flex: 1 1 auto;
+}
+
+.btn-sms:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .btn-whatsapp {
+  background: #15803d;
+  border-color: #22c55e;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .btn-whatsapp:hover {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .btn-sms {
+  background: rgba(129, 140, 248, 0.2);
+  border-color: var(--primary-border);
+  color: #e0e7ff;
+}
+
+html[data-theme="dark"] .btn-sms:hover {
+  background: var(--primary-hover);
+  color: #ffffff;
+}
+
+.winner-share-card {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.winner-card-canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1200 / 630;
+  display: block;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: #0f172a;
+}
+
+.winner-recap-preview {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-align: left;
+}
+
+.winner-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+html[data-theme="dark"] .winner-share-card {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+}
+
+html[data-theme="dark"] .winner-recap-preview {
+  background: var(--surface-inset);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
 /* =========================================================
    Modals
    ========================================================= */
