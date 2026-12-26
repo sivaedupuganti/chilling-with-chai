@@ -155,6 +155,20 @@ class TestAdminAnalytics(unittest.TestCase):
                 "gitSha": "abcdef1234567890",
                 "stagedPrNumbers": [3, 4, 7],
             }
+            fake_open_prs = {
+                "githubOk": True,
+                "repo": "sivaedupuganti/chilling-with-chai",
+                "pullRequests": [
+                    {"number": 3, "title": "Dark mode", "branch": "fix/issue-1", "sha": "aaa1111", "draft": False},
+                    {"number": 4, "title": "Leave room", "branch": "fix/issue-2", "sha": "bbb2222", "draft": False},
+                    {"number": 7, "title": "Fix timer", "branch": "fix/issue-7", "sha": "ccc3333", "draft": False},
+                ],
+            }
+            fake_merged_prs = {
+                "githubOk": True,
+                "repo": "sivaedupuganti/chilling-with-chai",
+                "pullRequests": [],
+            }
             with mock.patch.dict(
                 os.environ,
                 {
@@ -162,7 +176,13 @@ class TestAdminAnalytics(unittest.TestCase):
                     "K_REVISION": "great-minds-00099-prod",
                 },
                 clear=False,
-            ), mock.patch.object(app_mod, "fetch_staging_health", return_value=fake_staging_health):
+            ), mock.patch.object(
+                app_mod, "fetch_staging_health", return_value=fake_staging_health
+            ), mock.patch.object(
+                app_mod.feedback_service, "list_open_pull_requests", return_value=fake_open_prs
+            ), mock.patch.object(
+                app_mod.feedback_service, "list_merged_pull_requests", return_value=fake_merged_prs
+            ):
                 # Unauthenticated promotion mutation must be rejected
                 st_unauth_p, _, _ = self._invoke(
                     "POST",
