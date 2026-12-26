@@ -811,6 +811,9 @@
           }
         }, 2200);
       }
+      if (copied) {
+        trackGrowthEvent("share_click", { gameId: room.gameId || "", channel: "copy_link" });
+      }
       showToast(copied ? "Join link copied — send it to friends!" : url);
     };
 
@@ -819,6 +822,7 @@
     });
 
     document.getElementById("btn-share-link")?.addEventListener("click", async () => {
+      trackGrowthEvent("share_click", { gameId: room.gameId || "", channel: "native_share" });
       try {
         await navigator.share({
           title: `Join ${room.gameTitle || "Chilling with Chai"}`,
@@ -3098,7 +3102,7 @@
         submitBtn.disabled = true;
         submitBtn.textContent = "Joining…";
       }
-      const data = await sendAction({ type: "join_room", code, name });
+      const data = await sendAction({ type: "join_room", code, name, attribution: getAttribution() });
       if (data && data.code) {
         clearPendingJoin();
         state.roomCode = data.code;
@@ -3136,7 +3140,7 @@
           render();
           return;
         }
-        const data = await sendAction({ type: "create_room", gameId });
+        const data = await sendAction({ type: "create_room", gameId, attribution: getAttribution() });
         if (data && data.code) {
           state.roomCode = data.code;
           state.role = "host";
@@ -3619,6 +3623,63 @@
     });
   }
 
+  const ATTRIBUTION_STORAGE_KEY = "chai_attribution_v1";
+  const VISIT_TRACKED_KEY = "chai_visit_tracked_v1";
+
+  function captureFirstTouchAttribution() {
+    try {
+      const existing = sessionStorage.getItem(ATTRIBUTION_STORAGE_KEY);
+      if (existing) {
+        const parsed = JSON.parse(existing);
+        if (parsed && typeof parsed === "object") return parsed;
+      }
+    } catch {}
+    const params = new URLSearchParams(window.location.search || "");
+    const cleanParam = (k) => String(params.get(k) || "").trim().toLowerCase().slice(0, 64);
+    let referrerHost = "";
+    try {
+      if (document.referrer) {
+        const refHost = new URL(document.referrer).hostname.toLowerCase().replace(/^www\./, "");
+        const selfHost = String(window.location.hostname || "").toLowerCase().replace(/^www\./, "");
+        if (refHost && refHost !== selfHost) {
+          referrerHost = refHost.slice(0, 80);
+        }
+      }
+    } catch {}
+    const attr = {
+      utmSource: cleanParam("utm_source"),
+      utmMedium: cleanParam("utm_medium"),
+      utmCampaign: cleanParam("utm_campaign"),
+      referrerHost,
+    };
+    try {
+      sessionStorage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(attr));
+    } catch {}
+    return attr;
+  }
+
+  function getAttribution() {
+    return captureFirstTouchAttribution();
+  }
+
+  function trackGrowthEvent(event, extra = {}) {
+    if (!event) return;
+    try {
+      fetch("/api/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event,
+          attribution: getAttribution(),
+          ...extra,
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
+  }
+
+  window.ChaiTrackEvent = trackGrowthEvent;
+
   async function init() {
     applyTheme(getPreferredTheme(), false);
     const saved = loadSession();
@@ -3626,6 +3687,16 @@
     state.muted = Boolean(saved.muted);
     window.soundFX.setMuted(state.muted);
     saveSession({ clientId: state.clientId });
+
+    captureFirstTouchAttribution();
+    try {
+      if (!sessionStorage.getItem(VISIT_TRACKED_KEY)) {
+        sessionStorage.setItem(VISIT_TRACKED_KEY, "1");
+        const pathParts = String(window.location.pathname || "").replace(/^\/+|\/+$/g, "").split("/");
+        const landingGameId = pathParts[0] === "games" && pathParts[1] ? pathParts[1] : "";
+        trackGrowthEvent("visit", { gameId: landingGameId });
+      }
+    } catch {}
 
     bindGlobalEvents();
     startTimerLoop();

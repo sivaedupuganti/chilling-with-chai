@@ -8116,3 +8116,221 @@ html[data-theme="dark"] .admin-btn-reject:hover:not(:disabled) {
   gap: 10px;
   margin-top: 6px;
 }
+
+/* --- Admin Growth & Attribution Funnel --- */
+.admin-health-badges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.admin-health-badge {
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-health-badge.is-go {
+  border-color: rgba(5, 150, 105, 0.45);
+  background: rgba(5, 150, 105, 0.08);
+}
+
+.admin-health-badge.is-watch {
+  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.admin-health-badge.is-nogo {
+  border-color: rgba(220, 38, 38, 0.45);
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.admin-health-badge-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.admin-health-badge-lbl {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.admin-health-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.admin-health-pill.is-go {
+  background: rgba(5, 150, 105, 0.16);
+  color: #065f46;
+}
+
+.admin-health-pill.is-watch {
+  background: rgba(217, 119, 6, 0.18);
+  color: #92400e;
+}
+
+.admin-health-pill.is-nogo {
+  background: rgba(220, 38, 38, 0.16);
+  color: #991b1b;
+}
+
+.admin-health-pill.is-pending {
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--text-muted);
+}
+
+.admin-health-badge-val {
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.15;
+}
+
+.admin-health-badge-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.admin-funnel-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.admin-funnel-step {
+  flex: 1 1 130px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.admin-funnel-step-lbl {
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.admin-funnel-step-val {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.15;
+}
+
+.admin-funnel-step-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.admin-funnel-step-rate {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.admin-funnel-step-rate strong {
+  color: var(--text);
+}
+
+.admin-funnel-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  padding: 0 2px;
+}
+
+.admin-growth-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.admin-growth-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.admin-growth-subhead {
+  margin: 4px 0 8px;
+}
+
+.admin-growth-subhead h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+html[data-theme="dark"] .admin-health-badge.is-go {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+}
+
+html[data-theme="dark"] .admin-health-badge.is-watch {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+}
+
+html[data-theme="dark"] .admin-health-badge.is-nogo {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(239, 68, 68, 0.16);
+}
+
+html[data-theme="dark"] .admin-health-pill.is-go {
+  background: rgba(16, 185, 129, 0.24);
+  color: #a7f3d0;
+}
+
+html[data-theme="dark"] .admin-health-pill.is-watch {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fde68a;
+}
+
+html[data-theme="dark"] .admin-health-pill.is-nogo {
+  background: rgba(239, 68, 68, 0.26);
+  color: #fecaca;
+}
+
+html[data-theme="dark"] .admin-health-pill.is-pending {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+@media (max-width: 720px) {
+  .admin-funnel-arrow {
+    display: none;
+  }
+}
