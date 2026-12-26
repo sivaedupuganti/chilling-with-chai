@@ -454,6 +454,7 @@
     const nameDot = document.getElementById("my-name-dot");
     const navArcade = document.getElementById("btn-nav-arcade");
     const navAdmin = document.getElementById("btn-nav-admin");
+    const navReleases = document.getElementById("btn-nav-releases");
     const navFeedback = document.getElementById("btn-nav-feedback");
     const ingameFeedback = document.getElementById("btn-ingame-feedback");
 
@@ -465,6 +466,7 @@
       leaveBtn.classList.remove("hidden");
       navArcade.classList.add("hidden");
       navAdmin?.classList.add("hidden");
+      navReleases?.classList.add("hidden");
       navFeedback?.classList.add("hidden");
       ingameFeedback?.classList.remove("hidden");
       if (state.room.round > 0) {
@@ -498,8 +500,14 @@
       leaveBtn.classList.add("hidden");
       editNameBtn.classList.add("hidden");
       navArcade.classList.toggle("hidden", state.view === "arcade" && !state.pendingJoinCode);
-      navAdmin?.classList.toggle("hidden", !state.isOwnerAdmin || Boolean(state.serverInfo?.isStaging) || inActiveGame);
-      navAdmin?.classList.toggle("is-active", state.view === "admin");
+      const hideOwnerNav = !state.isOwnerAdmin || Boolean(state.serverInfo?.isStaging) || inActiveGame;
+      const adminTab =
+        window.ChaiAdmin?.getActiveTab?.() ||
+        ((window.location.hash || "").replace(/^#/, "").toLowerCase() === "releases" ? "releases" : "analytics");
+      navAdmin?.classList.toggle("hidden", hideOwnerNav);
+      navAdmin?.classList.toggle("is-active", state.view === "admin" && adminTab !== "releases");
+      navReleases?.classList.toggle("hidden", hideOwnerNav);
+      navReleases?.classList.toggle("is-active", state.view === "admin" && adminTab === "releases");
       navFeedback?.classList.toggle("hidden", inActiveGame);
       navFeedback?.classList.toggle("is-active", state.view === "feedback");
       ingameFeedback?.classList.toggle("hidden", !inActiveGame);
@@ -2619,7 +2627,8 @@
       return "/feedback";
     }
     if (state.view === "admin") {
-      return "/admin";
+      const adminTab = window.ChaiAdmin?.getActiveTab?.();
+      return adminTab === "releases" ? "/admin#releases" : "/admin";
     }
     if (state.view === "arcade" && state.pendingJoinCode) {
       return `/?room=${encodeURIComponent(state.pendingJoinCode)}`;
@@ -2630,7 +2639,7 @@
   function syncUrl(replace = false) {
     if (applyingPopState || !window.history?.pushState) return;
     const next = computeCurrentPath();
-    const current = window.location.pathname + window.location.search;
+    const current = window.location.pathname + window.location.search + (next.includes("#") ? window.location.hash : "");
     if (current === next) return;
     if (replace) window.history.replaceState(null, "", next);
     else window.history.pushState(null, "", next);
@@ -2639,11 +2648,16 @@
   async function applyRouteFromUrl() {
     const pathname = window.location.pathname || "/";
 
-    if (pathname === "/admin" || pathname === "/analytics") {
+    if (pathname === "/admin" || pathname === "/analytics" || pathname === "/releases" || pathname === "/issues") {
       if (state.serverInfo?.isStaging) {
         const prodUrl = (state.serverInfo.productionUrl || "https://chillinwithchai.fun").replace(/\/+$/, "");
         window.location.replace(`${prodUrl}/admin#releases`);
         return;
+      }
+      if (pathname === "/releases" || pathname === "/issues") {
+        window.ChaiAdmin?.setActiveTab?.("releases", { silent: true });
+      } else if (pathname === "/analytics") {
+        window.ChaiAdmin?.setActiveTab?.("analytics", { silent: true });
       }
       state.view = "admin";
       state.customFrameGame = null;
@@ -3184,6 +3198,15 @@
       if (!state.isOwnerAdmin || state.serverInfo?.isStaging) return;
       stopBubbleGame();
       clearPendingJoin();
+      window.ChaiAdmin?.setActiveTab?.("analytics", { silent: true });
+      state.view = "admin";
+      render();
+    });
+    document.getElementById("btn-nav-releases")?.addEventListener("click", () => {
+      if (!state.isOwnerAdmin || state.serverInfo?.isStaging) return;
+      stopBubbleGame();
+      clearPendingJoin();
+      window.ChaiAdmin?.setActiveTab?.("releases", { silent: true });
       state.view = "admin";
       render();
     });
@@ -3279,6 +3302,9 @@
 
     window.ChaiAdminOnAuthChange = (authed) => {
       state.isOwnerAdmin = Boolean(authed) && !state.serverInfo?.isStaging;
+      updateTopbar();
+    };
+    window.ChaiAdminOnTabChange = () => {
       updateTopbar();
     };
     if (!state.serverInfo?.isStaging) {
