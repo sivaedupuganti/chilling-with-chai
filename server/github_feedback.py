@@ -532,6 +532,25 @@ def extract_issue_priority(labels: List[str]) -> str:
     return ""
 
 
+def _extract_linked_issue_number(branch: str = "", title: str = "", body: str = "") -> int:
+    """Best-effort extraction of the primary GitHub issue number linked to a PR."""
+    for pat, text in (
+        (r"(?:fixes|closes|resolves)\s+#(\d+)\b", body or ""),
+        (r"issue[-_/]?(\d+)\b", branch or ""),
+        (r"#(\d+)\b", title or ""),
+        (r"(?:fixes|closes|resolves)\s+#(\d+)\b", title or ""),
+    ):
+        m = re.search(pat, str(text), re.I)
+        if m:
+            try:
+                val = int(m.group(1))
+                if val > 0:
+                    return val
+            except (TypeError, ValueError):
+                pass
+    return 0
+
+
 def normalize_github_issue(raw: Dict, repo: str) -> Dict:
     """Convert a raw GitHub REST API issue object into our clean frontend/matcher shape."""
     body = str(raw.get("body") or "")
@@ -577,6 +596,7 @@ def normalize_github_issue(raw: Dict, repo: str) -> Dict:
         "url": str(raw.get("html_url") or f"https://github.com/{repo}/issues/{number}"),
         "createdAt": str(raw.get("created_at") or ""),
         "updatedAt": str(raw.get("updated_at") or ""),
+        "closedAt": str(raw.get("closed_at") or ""),
         "source": "github",
     }
 
@@ -775,6 +795,10 @@ class GitHubFeedbackService:
         self._merged_pr_cache_at: float = 0.0
         self._merged_pr_cache_valid: bool = False
         self._merged_pr_cache_repo: str = ""
+        self._closed_issues_cache: List[Dict] = []
+        self._closed_issues_cache_at: float = 0.0
+        self._closed_issues_cache_valid: bool = False
+        self._closed_issues_cache_repo: str = ""
         self._last_github_ok: Optional[bool] = None
         self._create_cooldown_sec = create_cooldown_sec
         self._max_creates_per_hour = max_creates_per_hour
@@ -837,6 +861,8 @@ class GitHubFeedbackService:
             self._pr_cache_at = 0.0
             self._merged_pr_cache_valid = False
             self._merged_pr_cache_at = 0.0
+            self._closed_issues_cache_valid = False
+            self._closed_issues_cache_at = 0.0
 
     def list_open_pull_requests(self, limit: int = 25, force_refresh: bool = False) -> Dict[str, Any]:
         """List open pull requests from GitHub for the Staging /admin subset approval panel."""
@@ -905,17 +931,20 @@ class GitHubFeedbackService:
                     if sum(len(x) for x in summary_lines) >= 220:
                         break
                 summary_text = " · ".join(summary_lines)[:260]
+                branch_ref = str(head.get("ref") or "").strip()[:120]
+                pr_title = str(raw.get("title") or f"PR #{num}").strip()[:180]
                 prs.append(
                     {
                         "number": num,
-                        "title": str(raw.get("title") or f"PR #{num}").strip()[:180],
+                        "title": pr_title,
                         "summary": summary_text,
-                        "branch": str(head.get("ref") or "").strip()[:120],
+                        "branch": branch_ref,
                         "sha": str(head.get("sha") or "").strip()[:64],
                         "draft": bool(raw.get("draft")),
                         "url": str(raw.get("html_url") or f"https://github.com/{repo}/pull/{num}").strip(),
                         "updatedAt": str(raw.get("updated_at") or "").strip(),
                         "labels": labels[:6],
+                        "linkedIssueNumber": _extract_linked_issue_number(branch_ref, pr_title, raw_body),
                     }
                 )
             with self._lock:
@@ -1000,17 +1029,20 @@ class GitHubFeedbackService:
                         break
                 summary_text = " · ".join(summary_lines)[:260]
                 merge_sha = str(raw.get("merge_commit_sha") or head.get("sha") or "").strip()[:64]
+                branch_ref = str(head.get("ref") or "").strip()[:120]
+                pr_title = str(raw.get("title") or f"PR #{num}").strip()[:180]
                 prs.append(
                     {
                         "number": num,
-                        "title": str(raw.get("title") or f"PR #{num}").strip()[:180],
+                        "title": pr_title,
                         "summary": summary_text,
-                        "branch": str(head.get("ref") or "").strip()[:120],
+                        "branch": branch_ref,
                         "sha": merge_sha,
                         "url": str(raw.get("html_url") or f"https://github.com/{repo}/pull/{num}").strip(),
                         "mergedAt": merged_at,
                         "updatedAt": str(raw.get("updated_at") or "").strip(),
                         "labels": labels[:6],
+                        "linkedIssueNumber": _extract_linked_issue_number(branch_ref, pr_title, raw_body),
                     }
                 )
             prs.sort(key=lambda p: p.get("mergedAt") or "", reverse=True)
@@ -1024,6 +1056,53 @@ class GitHubFeedbackService:
         with self._lock:
             cached = list(self._merged_pr_cache[:limit]) if self._merged_pr_cache_repo == repo else []
         return {"pullRequests": cached, "githubOk": False, "repo": repo}
+
+    def list_closed_issues(self, limit: int = 20, force_refresh: bool = False) -> Dict[str, Any]:
+        """List recently closed GitHub issues (excluding PRs) for the /admin Done section."""
+        repo = get_github_repo()
+        now = time.time()
+        with self._lock:
+            if (
+                not force_refresh
+                and self._closed_issues_cache_valid
+                and self._closed_issues_cache_repo == repo
+                and (now - self._closed_issues_cache_at) < 60.0
+            ):
+                return {
+                    "issues": [dict(i) for i in self._closed_issues_cache[:limit]],
+                    "githubOk": True,
+                    "repo": repo,
+                }
+
+        per_page = max(1, min(60, int(limit or 20) * 2))
+        status, data = self._github_request(
+            "GET",
+            f"/repos/{repo}/issues?state=closed&sort=updated&direction=desc&per_page={per_page}",
+            require_token=False,
+            timeout=6.0,
+        )
+        if status == 200 and isinstance(data, list):
+            closed_list: List[Dict[str, Any]] = []
+            for raw in data:
+                if not isinstance(raw, dict) or "pull_request" in raw:
+                    continue
+                norm = normalize_github_issue(raw, repo)
+                norm.pop("body", None)
+                closed_list.append(norm)
+            closed_list.sort(
+                key=lambda x: str(x.get("closedAt") or x.get("updatedAt") or ""),
+                reverse=True,
+            )
+            with self._lock:
+                self._closed_issues_cache = closed_list
+                self._closed_issues_cache_at = time.time()
+                self._closed_issues_cache_valid = True
+                self._closed_issues_cache_repo = repo
+            return {"issues": [dict(i) for i in closed_list[:limit]], "githubOk": True, "repo": repo}
+
+        with self._lock:
+            cached = [dict(i) for i in self._closed_issues_cache[:limit]] if self._closed_issues_cache_repo == repo else []
+        return {"issues": cached, "githubOk": False, "repo": repo}
 
     def _check_create_quota(self, actor_key: str) -> Tuple[bool, str]:
         """Prevent GitHub issue spam by enforcing a per-actor cooldown and hourly cap on NEW issues."""

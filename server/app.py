@@ -336,6 +336,13 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
         g["livePlayers"] = live_slot["players"]
 
     # Feedback snapshot (non-blocking, uses cached list)
+    closed_issues_list: List[Dict] = []
+    try:
+        closed_res = feedback_service.list_closed_issues(limit=20, force_refresh=False)
+        closed_issues_list = list(closed_res.get("issues") or [])
+    except Exception:
+        closed_issues_list = []
+
     try:
         fb = feedback_service.list_open_issues(limit=30, force_refresh=False)
         fb_issues = fb.get("issues") or []
@@ -351,6 +358,7 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
             "repoIssuesUrl": fb.get("repoIssuesUrl") or "",
             "recent": fb_issues[:10],
             "issues": fb_issues,
+            "closedIssues": closed_issues_list,
         }
     except Exception:
         feedback_summary = {
@@ -362,54 +370,40 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
             "repoIssuesUrl": "",
             "recent": [],
             "issues": [],
+            "closedIssues": closed_issues_list,
         }
 
     promo = store.get_promotion_approval()
     staging_env = is_staging_env()
     git_info = get_deploy_git_info()
     staging_info = get_effective_staging_info()
-    staged_pr_nums = list(staging_info["stagedPrNumbers"])
-    staged_pr_set = set(staged_pr_nums)
-    approved_pr_set = set(health.get("promotionPrNumbers") or [])
+    raw_staged_pr_nums = list(staging_info["stagedPrNumbers"])
+    raw_approved_pr_nums = list(health.get("promotionPrNumbers") or [])
     approved_pr_meta = {
         int(p["number"]): p
         for p in (promo.get("approvedPrs") or [])
         if isinstance(p, dict) and str(p.get("number") or "").isdigit()
     }
 
-    open_prs_list: List[Dict] = []
+    open_prs_raw: List[Dict] = []
     merged_prs_list: List[Dict] = []
     gh_repo = "sivaedupuganti/chilling-with-chai"
     open_github_ok = False
+    open_pr_nums = set()
     try:
         pr_res = feedback_service.list_open_pull_requests(limit=25, force_refresh=False)
         gh_repo = pr_res.get("repo") or gh_repo
         open_github_ok = bool(pr_res.get("githubOk"))
-        seen_nums = set()
         for pr in pr_res.get("pullRequests") or []:
             num = int(pr["number"])
-            seen_nums.add(num)
-            open_prs_list.append(
-                {
-                    "number": num,
-                    "title": pr.get("title") or f"PR #{num}",
-                    "summary": pr.get("summary") or "",
-                    "branch": pr.get("branch") or "",
-                    "sha": pr.get("sha") or "",
-                    "draft": bool(pr.get("draft")),
-                    "url": pr.get("url") or f"https://github.com/{gh_repo}/pull/{num}",
-                    "updatedAt": pr.get("updatedAt") or "",
-                    "labels": list(pr.get("labels") or []),
-                    "onStaging": num in staged_pr_set,
-                    "approved": num in approved_pr_set,
-                }
-            )
+            open_pr_nums.add(num)
+            open_prs_raw.append(pr)
     except Exception:
-        seen_nums = set()
+        open_pr_nums = set()
 
     merged_pr_nums = set()
     try:
-        merged_res = feedback_service.list_merged_pull_requests(limit=15, force_refresh=False)
+        merged_res = feedback_service.list_merged_pull_requests(limit=20, force_refresh=False)
         gh_repo = merged_res.get("repo") or gh_repo
         for pr in merged_res.get("pullRequests") or []:
             num = int(pr["number"])
@@ -425,15 +419,54 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
                     "mergedAt": pr.get("mergedAt") or "",
                     "updatedAt": pr.get("updatedAt") or "",
                     "labels": list(pr.get("labels") or []),
+                    "linkedIssueNumber": int(pr.get("linkedIssueNumber") or 0),
                 }
             )
     except Exception:
         pass
 
+    # Filter out already-merged (or closed) PRs so Staging never displays PRs already shipped to Prod
+    if open_github_ok:
+        staged_pr_nums = [n for n in raw_staged_pr_nums if n in open_pr_nums and n not in merged_pr_nums]
+        active_approved_pr_nums = [n for n in raw_approved_pr_nums if n in open_pr_nums and n not in merged_pr_nums]
+    else:
+        staged_pr_nums = [n for n in raw_staged_pr_nums if n not in merged_pr_nums]
+        active_approved_pr_nums = [n for n in raw_approved_pr_nums if n not in merged_pr_nums]
+
+    staged_pr_set = set(staged_pr_nums)
+    approved_pr_set = set(active_approved_pr_nums)
+    if raw_approved_pr_nums and not active_approved_pr_nums:
+        health["promotionPending"] = False
+        health["promotionPrNumbers"] = []
+        health["promotionPrNumber"] = ""
+    elif active_approved_pr_nums != raw_approved_pr_nums:
+        health["promotionPrNumbers"] = active_approved_pr_nums
+        health["promotionPrNumber"] = str(active_approved_pr_nums[0]) if active_approved_pr_nums else ""
+
+    open_prs_list: List[Dict] = []
+    for pr in open_prs_raw:
+        num = int(pr["number"])
+        open_prs_list.append(
+            {
+                "number": num,
+                "title": pr.get("title") or f"PR #{num}",
+                "summary": pr.get("summary") or "",
+                "branch": pr.get("branch") or "",
+                "sha": pr.get("sha") or "",
+                "draft": bool(pr.get("draft")),
+                "url": pr.get("url") or f"https://github.com/{gh_repo}/pull/{num}",
+                "updatedAt": pr.get("updatedAt") or "",
+                "labels": list(pr.get("labels") or []),
+                "linkedIssueNumber": int(pr.get("linkedIssueNumber") or 0),
+                "onStaging": num in staged_pr_set,
+                "approved": num in approved_pr_set,
+            }
+        )
+
     # Only fall back to staged_pr_nums when GitHub API is unavailable, and never re-add already merged PRs
     if not open_github_ok:
         for num in staged_pr_nums:
-            if num not in seen_nums and num not in merged_pr_nums:
+            if num not in open_pr_nums and num not in merged_pr_nums:
                 meta = approved_pr_meta.get(num) or {}
                 open_prs_list.append(
                     {
@@ -446,6 +479,7 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
                         "url": f"https://github.com/{gh_repo}/pull/{num}",
                         "updatedAt": "",
                         "labels": [],
+                        "linkedIssueNumber": 0,
                         "onStaging": True,
                         "approved": num in approved_pr_set,
                     }
@@ -478,6 +512,7 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
             "gitSha": git_info["gitSha"],
             "prNumber": git_info["prNumber"],
             "stagedPrNumbers": staged_pr_nums,
+            "stagingSynced": len(staged_pr_nums) == 0,
             "stagingRevision": staging_info["revision"],
             "stagingGitRef": staging_info["gitRef"],
             "stagingGitSha": staging_info["gitSha"],
@@ -1701,11 +1736,27 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                         target_nums = _parse_pr_numbers(",".join(str(x) for x in body["prNumbers"]))
                     if target_nums:
                         pr_lookup = {}
+                        open_ok = False
                         try:
-                            for pr in (feedback_service.list_open_pull_requests(limit=25).get("pullRequests") or []):
+                            open_res = feedback_service.list_open_pull_requests(limit=25)
+                            open_ok = bool(open_res.get("githubOk"))
+                            for pr in (open_res.get("pullRequests") or []):
                                 pr_lookup[int(pr["number"])] = pr
                         except Exception:
                             pass
+                        merged_set = set()
+                        try:
+                            for pr in (feedback_service.list_merged_pull_requests(limit=20).get("pullRequests") or []):
+                                merged_set.add(int(pr["number"]))
+                        except Exception:
+                            pass
+                        if open_ok:
+                            target_nums = [n for n in target_nums if n in pr_lookup and n not in merged_set]
+                        else:
+                            target_nums = [n for n in target_nums if n not in merged_set]
+                        if not target_nums:
+                            self._send_json(400, {"error": "No open staged PRs are waiting to be published."})
+                            return
                         approved_prs = [
                             {
                                 "number": n,

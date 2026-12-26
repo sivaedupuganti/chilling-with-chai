@@ -182,6 +182,8 @@ class TestAdminAnalytics(unittest.TestCase):
                 app_mod.feedback_service, "list_open_pull_requests", return_value=fake_open_prs
             ), mock.patch.object(
                 app_mod.feedback_service, "list_merged_pull_requests", return_value=fake_merged_prs
+            ), mock.patch.object(
+                app_mod.feedback_service, "list_closed_issues", return_value={"issues": [], "githubOk": True, "repo": "sivaedupuganti/chilling-with-chai"}
             ):
                 # Unauthenticated promotion mutation must be rejected
                 st_unauth_p, _, _ = self._invoke(
@@ -292,6 +294,39 @@ class TestAdminAnalytics(unittest.TestCase):
             "repo": "sivaedupuganti/chilling-with-chai",
         }
 
+        closed_issues_stub = {
+            "issues": [
+                {
+                    "id": "gh-1",
+                    "number": 1,
+                    "title": "Switch between dark and light mode",
+                    "summary": "Dark mode request",
+                    "kind": "feature",
+                    "labels": ["enhancement"],
+                    "priority": "",
+                    "isPrioritized": False,
+                    "game": "",
+                    "votes": 3,
+                    "comments": 1,
+                    "state": "closed",
+                    "url": "https://github.com/sivaedupuganti/chilling-with-chai/issues/1",
+                    "createdAt": "2026-12-20T01:00:00Z",
+                    "updatedAt": "2026-12-26T03:20:00Z",
+                    "closedAt": "2026-12-26T03:20:00Z",
+                    "source": "github",
+                }
+            ],
+            "githubOk": True,
+            "repo": "sivaedupuganti/chilling-with-chai",
+        }
+        # Seed a stale promotion approval for PR #3 to verify it gets filtered out once PR #3 is merged
+        self.test_store.approve_pr_for_promotion(
+            "great-minds-staging-00005-qfj",
+            3,
+            ADMIN_EMAIL,
+            branch="fix/issue-1",
+            title="Fix #1",
+        )
         fake_staging_health = {
             "status": "ok",
             "environment": "staging",
@@ -313,6 +348,8 @@ class TestAdminAnalytics(unittest.TestCase):
             app_mod.feedback_service, "list_open_pull_requests", return_value=open_stub
         ), mock.patch.object(
             app_mod.feedback_service, "list_merged_pull_requests", return_value=merged_stub
+        ), mock.patch.object(
+            app_mod.feedback_service, "list_closed_issues", return_value=closed_issues_stub
         ):
             st_ov, ov_raw, _ = self._invoke(
                 "GET",
@@ -322,9 +359,16 @@ class TestAdminAnalytics(unittest.TestCase):
             self.assertEqual(st_ov, 200)
             ov = json.loads(ov_raw)
             self.assertEqual(ov["deployment"]["openPrs"], [])
+            # Already-merged PR #3 must NOT appear as staged or queued for publish
+            self.assertEqual(ov["deployment"]["stagedPrNumbers"], [])
+            self.assertTrue(ov["deployment"]["stagingSynced"])
+            self.assertFalse(ov["health"]["promotionPending"])
+            self.assertEqual(ov["health"]["promotionPrNumbers"], [])
             self.assertEqual(len(ov["deployment"]["mergedPrs"]), 1)
             self.assertEqual(ov["deployment"]["mergedPrs"][0]["number"], 3)
             self.assertEqual(ov["deployment"]["mergedPrs"][0]["mergedAt"], "2026-12-26T03:20:00Z")
+            self.assertEqual(len(ov["feedback"]["closedIssues"]), 1)
+            self.assertEqual(ov["feedback"]["closedIssues"][0]["number"], 1)
 
             st_app, app_raw, _ = self._invoke(
                 "POST",
@@ -531,7 +575,8 @@ class TestAdminAnalytics(unittest.TestCase):
         with mock.patch.dict(os.environ, {"APP_ENV": "production", "K_REVISION": "great-minds-00010-abc"}, clear=False), \
              mock.patch.object(app_mod, "fetch_staging_health", return_value=fake_staging_health), \
              mock.patch.object(app_mod.feedback_service, "list_open_pull_requests", return_value=fake_open_prs), \
-             mock.patch.object(app_mod.feedback_service, "list_merged_pull_requests", return_value=fake_merged):
+             mock.patch.object(app_mod.feedback_service, "list_merged_pull_requests", return_value=fake_merged), \
+             mock.patch.object(app_mod.feedback_service, "list_closed_issues", return_value={"issues": [], "githubOk": True, "repo": "sivaedupuganti/chilling-with-chai"}):
             st_ov, ov_raw, _ = self._invoke(
                 "GET",
                 "/api/analytics/overview",

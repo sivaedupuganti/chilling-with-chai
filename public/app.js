@@ -2628,7 +2628,7 @@
     }
     if (state.view === "admin") {
       const adminTab = window.ChaiAdmin?.getActiveTab?.();
-      return adminTab === "releases" ? "/admin#releases" : "/admin";
+      return adminTab === "releases" ? "/releases" : "/admin";
     }
     if (state.view === "arcade" && state.pendingJoinCode) {
       return `/?room=${encodeURIComponent(state.pendingJoinCode)}`;
@@ -2654,9 +2654,10 @@
         window.location.replace(`${prodUrl}/admin#releases`);
         return;
       }
-      if (pathname === "/releases" || pathname === "/issues") {
+      const hash = (window.location.hash || "").replace(/^#/, "").toLowerCase();
+      if (pathname === "/releases" || pathname === "/issues" || hash === "releases" || hash === "changes") {
         window.ChaiAdmin?.setActiveTab?.("releases", { silent: true });
-      } else if (pathname === "/analytics") {
+      } else {
         window.ChaiAdmin?.setActiveTab?.("analytics", { silent: true });
       }
       state.view = "admin";
@@ -3306,6 +3307,9 @@
     };
     window.ChaiAdminOnTabChange = () => {
       updateTopbar();
+      if (state.view === "admin") {
+        syncUrl(false);
+      }
     };
     if (!state.serverInfo?.isStaging) {
       apiFetch("/api/analytics/config").then((res) => {
