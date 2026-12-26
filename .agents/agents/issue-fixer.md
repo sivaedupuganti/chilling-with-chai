@@ -27,9 +27,9 @@ You are an **Issue Fixer** for Chilling with Chai (`sivaedupuganti/chilling-with
    - Never commit runtime files (`data/*.json`, `.env`, `.worktrees/`).
    - Add or update focused unit tests in `tests/`.
 5. **Gate 1 (mandatory before committing/pushing):**
-   - `STAGING_URL="" python3 -m unittest discover -s tests -q`
+   - `python3 -m unittest discover -s tests -q`
    - `python3 scripts/validate_gameplay.py --in-process`
    - Check PR-to-PR mergeability against open healthy `fix/issue-*` branches with `git merge-tree --write-tree origin/<other> HEAD`; relocate any colliding EOF helpers/CSS near their own feature section while staying independent of `main`.
 6. **Two-phase execution with `pr-reviewer`:**
-   - On Turn 1: Implement, pass Gate 1, commit locally, and return the `git diff origin/main...HEAD` summary & branch details so `pr-reviewer` can audit before the PR is opened.
+   - On Turn 1: Implement, pass Gate 1, commit locally, and return the `git diff origin/main...HEAD` summary & full diff plus branch details so `pr-reviewer` can audit before the PR is opened.
    - On Turn 2 (if called): Apply any requested review polish, re-run Gate 1, commit, push `origin <branch>`, and open the draft PR (`gh pr create --draft --repo sivaedupuganti/chilling-with-chai --base main --head <branch>`) referencing `Fixes #<N>`. Never merge into `main`.

@@ -109,12 +109,12 @@ Verifies Staging's `gameplayValidation` passed (not stale), merges only approved
 
 ## Scheduled Antigravity Automations (Hourly Staggered Cadence)
 
-Two staggered hourly automations run the pipeline continuously without ever touching your local checkout:
+Two staggered hourly automations run the pipeline continuously without ever touching your local checkout. In unattended scheduled runs they orchestrate the 6 checked-in `.agents/agents/*.md` specialist subagents directly via `invoke_subagent` / `send_message` (no interactive `run_workflow` approval prompt needed; [`scripts/workflows/fix_and_stage_workflow.py`](../scripts/workflows/fix_and_stage_workflow.py) and [`scripts/workflows/promote_prod_workflow.py`](../scripts/workflows/promote_prod_workflow.py) remain available for interactive `run_workflow` runs):
 
 1. **`Hourly Parallel Issue Fixer & Staging Validator` (`hourly-parallel-issue-fixer`)** — top of every hour (`CRON_TZ=America/Los_Angeles 0 * * * *`):
    - Runs a fast 1-second check (`scripts/release_pipeline.py status --json`). If 0 owner-prioritized issues are waiting and `stagingNeedsSync == false`, exits immediately.
-   - Otherwise invokes [fix_and_stage_workflow.py](../scripts/workflows/fix_and_stage_workflow.py) (`issue-triager` → parallel `issue-fixer` ↔ `pr-reviewer` → `staging-qa-validator` → conditional `failure-triager`).
+   - Otherwise orchestrates `issue-triager` → parallel `issue-fixer` (`Workspace="branch"`) ↔ `pr-reviewer` → `staging-qa-validator` → conditional `failure-triager`.
 2. **`Hourly Validated Blue/Green Prod Promoter` (`hourly-prod-blue-green-promoter`)** — half past every hour (`CRON_TZ=America/Los_Angeles 30 * * * *`):
    - Checks `https://chillinwithchai.fun/api/health`. If no individual PRs are owner-approved in `/admin#releases` (Manual Step 2), exits immediately.
-   - Otherwise invokes [promote_prod_workflow.py](../scripts/workflows/promote_prod_workflow.py) (`prod-release-captain`) enforcing Gate 2 (Staging receipt), Gate 3 (isolated Green 8-game validation), Gate 4 (post-cutover auto-rollback watchdog), and Staging refresh for remaining healthy PRs.
+   - Otherwise invokes `prod-release-captain` enforcing Gate 2 (Staging receipt), Gate 3 (isolated Green 8-game validation), Gate 4 (post-cutover auto-rollback watchdog), and Staging refresh for remaining healthy PRs.
 

@@ -36,6 +36,6 @@ Read this skill before modifying `server/game_logic.py`, `server/app.py`, `serve
 
 ## Verification Gate (Required Before Opening Any PR)
 ```bash
-STAGING_URL="" python3 -m unittest discover -s tests -q
+python3 -m unittest discover -s tests -q
 python3 scripts/validate_gameplay.py --in-process
 ```
