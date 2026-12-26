@@ -1597,8 +1597,14 @@ class GitHubFeedbackService:
             )
             if cl_status not in (200, 201):
                 msg = cl_data.get("message") if isinstance(cl_data, dict) else "Could not close pull request."
+                hint = ""
+                if cl_status == 403 and "personal access token" in str(msg).lower():
+                    hint = (
+                        " — Grant 'Pull requests: Read and write' (and optionally 'Contents: Read and write' "
+                        "for branch cleanup) to Cloud Run's GITHUB_TOKEN fine-grained PAT."
+                    )
                 return (cl_status if 400 <= cl_status < 600 else 502), {
-                    "error": f"Feedback was posted to issue #{target_issue_num}, but closing PR #{pr_num} failed: {msg}"
+                    "error": f"Feedback was posted to issue #{target_issue_num}, but closing PR #{pr_num} failed: {msg}{hint}"
                 }
             closed = True
 

@@ -40,7 +40,7 @@ Whenever you create or publish a new game, mirror the existing architecture end-
 2. **Room State Machine (`server/game_logic.py` + `server/app.py`):** Use `Phases`, route actions through `/api/action`, enforce `403` on host-only actions, and broadcast via SSE (`broadcast_room`).
 3. **Viewer-Scoped Privacy (`serialize_room_for_client`):** Strip hidden answers, secret roles, scoring tiers, or host-only media per `viewer_id` before any payload leaves the server.
 4. **Zero-Downtime Persistence (`server/room_persistence.py`):** Keep all room fields JSON-serializable (or add explicit roundtrip serialization like Starshot) so active rooms survive Blue/Green cutover, and ensure `leave_room` cleanly removes players.
-5. **Frontend Views (`public/`):** Pure vanilla HTML/CSS/JS (no bundler), supporting TV/Host + Phone layouts and full light + dark theme contrast (`html[data-theme="dark"]`).
+5. **Frontend Views (`public/`):** Pure vanilla HTML/CSS/JS (no bundler), supporting TV/Host + Phone layouts and full light + dark theme contrast (`html[data-theme="dark"]`). **Never build 1-phone Pass-and-Play modes** — every game uses separate phones/devices per player.
 6. **Validation & Release Wiring (Mandatory — Enforced by Unit Tests & Gate 2):**
    - Register an end-to-end multiplayer validator in `scripts/validate_gameplay.py` (`GAME_VALIDATORS`, plus `PUBLISHED_EXPECTED_GAMES` if published and `CORE_STATIC_ASSETS` if adding a new `public/*.js` script).
    - Add the new game's file weights to `GAME_FILE_SIGNATURES` in `scripts/release_pipeline.py` for automated Staging failure blame attribution.
