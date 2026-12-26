@@ -1591,7 +1591,7 @@ def codenames_spymaster_hints(room: Dict, team: str, limit: int = 6) -> List[Dic
     # Fallback: if no safe 2+ word theme exists (e.g. scattered hand or endgame),
     # suggest safe single-word clues avoiding the assassin and opponent words.
     single_suggestions: List[tuple] = []
-    for clue, theme_words in CLUE_THEMES.items():
+    for clue, theme_words in themes.items():
         if clue in used_clues:
             continue
         if theme_words & assassin_words:

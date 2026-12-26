@@ -176,8 +176,11 @@ class TestTeluguCodenames(unittest.TestCase):
         room = _make_codenames_room()
         start_round(room)
         cn = room["codenames"]
-        # Force red to go first with known words & POOVU as assassin
+        # Force red to go first with known words & POOVU as the sole assassin
         cn["turn"] = "red"
+        for c in cn["board"][6:]:
+            if c["role"] == "assassin":
+                c["role"] = "neutral"
         cn["board"][0]["word"] = "LADDU"
         cn["board"][0]["role"] = "red"
         cn["board"][1]["word"] = "PAYASAM"
@@ -325,6 +328,11 @@ class TestEnglishCodenames(unittest.TestCase):
         start_round(room)
         cn = room["codenames"]
         cn["turn"] = "red"
+        for c in cn["board"][6:]:
+            if c["role"] == "assassin":
+                c["role"] = "neutral"
+            elif c["role"] == "blue":
+                c["word"] = f"MISC{c['index']}"
         cn["board"][0]["word"], cn["board"][0]["role"] = "OCEAN", "red"
         cn["board"][1]["word"], cn["board"][1]["role"] = "WHALE", "red"
         cn["board"][2]["word"], cn["board"][2]["role"] = "SHARK", "red"
