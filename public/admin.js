@@ -248,6 +248,12 @@
           }
 
           ${
+            cfg.googleEnabled && cfg.passcodeEnabled
+              ? `<div class="admin-divider">or sign in with Owner Passcode${cfg.isStaging ? " (Staging)" : ""}</div>`
+              : ""
+          }
+
+          ${
             cfg.passcodeEnabled
               ? `<form id="admin-code-form" class="admin-code-form">
                    <label class="field-label" for="admin-passcode">Owner Passcode</label>
@@ -359,11 +365,26 @@
     const h = d.health || {};
     const s = d.summary || {};
     const lim = d.limits || {};
+    const dep = d.deployment || {};
+    const promo = dep.promotion || {};
     const liveRooms = d.liveRooms || [];
     const games = sortGames(d.games || []);
     const fb = d.feedback || {};
     const maxPlays = Math.max(1, ...games.map((g) => Number(g.plays || 0)));
     const updatedStr = d.generatedAt ? new Date(d.generatedAt).toLocaleTimeString() : "";
+    const onStaging =
+      Boolean(dep.isStaging) ||
+      (Boolean(dep.stagingUrl) && window.location.origin === dep.stagingUrl);
+    const currentRev = h.revision || "local";
+    const gitRef = dep.gitRef || h.gitRef || "";
+    const gitSha = dep.gitSha || h.gitSha || "";
+    const shortSha = gitSha ? gitSha.slice(0, 7) : "";
+    const prNumber = dep.prNumber || h.prNumber || "";
+    const prUrl = prNumber ? `https://github.com/sivaedupuganti/chilling-with-chai/pull/${encodeURIComponent(prNumber)}` : "";
+    const isApprovedHere = promo.status === "approved" && promo.revision === currentRev;
+    const isPendingProd = Boolean(h.promotionPending) || (onStaging && isApprovedHere);
+    const promoTimeStr = promo.approvedAt ? new Date(promo.approvedAt).toLocaleString() : "";
+    const stagingAdminUrl = dep.stagingUrl ? `${dep.stagingUrl}/admin` : "";
 
     const sortIcon = (col) =>
       adminState.sortBy === col ? (adminState.sortDir === "asc" ? " ▲" : " ▼") : "";
@@ -375,15 +396,36 @@
             <div class="admin-status-row">
               <span class="admin-live-pill ${h.draining ? "is-draining" : ""}">
                 <span class="admin-live-dot"></span>
-                ${h.draining ? "Draining" : "Live"} · ${esc(h.revision || "local")}
+                ${h.draining ? "Draining" : onStaging ? "Staging" : "Live"} · ${esc(currentRev)}
               </span>
+              ${gitRef ? `<span class="admin-meta-chip">Branch: <code>${esc(gitRef)}</code></span>` : ""}
+              ${
+                prNumber
+                  ? `<a class="admin-meta-chip" href="${esc(prUrl)}" target="_blank" rel="noopener">PR #${esc(prNumber)} ↗</a>`
+                  : ""
+              }
+              ${shortSha ? `<span class="admin-meta-chip">Commit: <code>${esc(shortSha)}</code></span>` : ""}
               <span class="admin-meta-chip">Uptime: ${esc(fmtUptime(h.uptimeSeconds))}</span>
               ${updatedStr ? `<span class="admin-meta-chip">Updated ${esc(updatedStr)}</span>` : ""}
             </div>
-            <h1>Arcade Analytics</h1>
+            <h1>${onStaging ? "Staging Analytics & Publish Gate" : "Arcade Analytics"}</h1>
             <p class="admin-sub">Signed in as <strong>${esc(adminState.config?.user?.email || "Admin")}</strong></p>
           </div>
           <div class="admin-actions">
+            ${
+              onStaging
+                ? isApprovedHere
+                  ? `<button id="btn-admin-cancel-publish" class="btn btn-ghost btn-sm" ${adminState.loading ? "disabled" : ""} title="Cancel queued 6 PM production rollout">✓ Queued for 6 PM Prod (Cancel)</button>`
+                  : `<button id="btn-admin-publish" class="btn btn-teal btn-sm" ${adminState.loading ? "disabled" : ""} title="Approve this verified Staging branch/PR for the 6 PM Blue/Green production rollout">✅ Mark Publish</button>`
+                : ""
+            }
+            ${
+              onStaging && dep.productionUrl
+                ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.productionUrl)}" target="_blank" rel="noopener" title="Open Production site">🚀 Prod ↗</a>`
+                : dep.stagingUrl
+                ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.stagingUrl)}" target="_blank" rel="noopener" title="Verify isolated Staging service before marking publish">🧪 Staging ↗</a>`
+                : ""
+            }
             <button id="btn-admin-autorefresh" class="btn btn-ghost btn-sm">
               ${adminState.autoRefresh ? "⏱ Auto 10s: On" : "⏱ Auto 10s: Off"}
             </button>
@@ -617,7 +659,29 @@
               <div class="admin-cap-kv"><span>Default / Hard Max Players per Room</span><strong>${lim.defaultMaxPlayers || 40} / ${lim.maxPlayersPerRoom || 50}</strong></div>
               <div class="admin-cap-kv"><span>Max SSE per Room</span><strong>${fmtNum(lim.maxSsePerRoom || 120)}</strong></div>
               <div class="admin-cap-kv"><span>Max SSE per Shared Wi-Fi IP</span><strong>${fmtNum(lim.maxSsePerIp || 200)}</strong></div>
-              <div class="admin-cap-kv"><span>Active Revision</span><code>${esc(h.revision || "local")}</code></div>
+              <div class="admin-cap-kv"><span>Active Revision</span><code>${esc(currentRev)}</code></div>
+              ${
+                gitRef || shortSha || prNumber
+                  ? `<div class="admin-cap-kv"><span>Deployed Ref / Commit</span><span>${gitRef ? `<code>${esc(gitRef)}</code>` : ""}${shortSha ? ` · <code>${esc(shortSha)}</code>` : ""}${prNumber ? ` · <a href="${esc(prUrl)}" target="_blank" rel="noopener">PR #${esc(prNumber)} ↗</a>` : ""}</span></div>`
+                  : ""
+              }
+              ${
+                dep.stagingUrl
+                  ? `<div class="admin-cap-kv"><span>Isolated Staging URL</span><a href="${esc(dep.stagingUrl)}" target="_blank" rel="noopener">${esc(dep.stagingUrl)} ↗</a></div>
+                     <div class="admin-cap-kv">
+                       <span>6 PM Prod Publish Queue</span>
+                       <span>
+                         ${
+                           onStaging
+                             ? isPendingProd
+                               ? `<strong>✅ Approved: <code>${esc(promo.gitRef || promo.revision)}</code>${promo.prNumber ? ` (PR #${esc(promo.prNumber)})` : ""}</strong>${promoTimeStr ? ` <span class="admin-muted">(${esc(promoTimeStr)})</span>` : ""} <button type="button" class="btn btn-ghost btn-sm" data-admin-cancel-publish="true" ${adminState.loading ? "disabled" : ""} style="margin-left:6px;">Cancel</button>`
+                               : `<button type="button" class="btn btn-teal btn-sm" data-admin-publish="true" ${adminState.loading ? "disabled" : ""}>✅ Mark Publish for Prod</button>`
+                             : `<span class="admin-muted">Managed on Staging · <a href="${esc(stagingAdminUrl)}" target="_blank" rel="noopener">Open Staging /admin ↗</a></span>`
+                         }
+                       </span>
+                     </div>`
+                  : ""
+              }
             </div>
           </div>
         </div>
@@ -701,6 +765,56 @@
       }
       repaint();
     });
+
+    const handleApprovePublish = async () => {
+      const rev = adminState.data?.health?.revision || "local";
+      const dep = adminState.data?.deployment || {};
+      const refLabel = dep.gitRef || rev;
+      const prLabel = dep.prNumber ? ` (PR #${dep.prNumber})` : "";
+      if (!confirm(`Mark Staging build "${refLabel}"${prLabel} [${rev}] as verified and ready to publish to Production at 6:00 PM?`)) return;
+      adminState.loading = true;
+      adminState.error = "";
+      repaint();
+      const res = await apiJson("/api/analytics/promotion", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "approve",
+          revision: rev,
+          gitRef: dep.gitRef || "",
+          gitSha: dep.gitSha || "",
+          prNumber: dep.prNumber || "",
+        }),
+      });
+      adminState.loading = false;
+      if (res.ok) {
+        adminState.data = res.data;
+      } else {
+        adminState.error = res.data?.error || "Could not mark revision for publish.";
+      }
+      repaint();
+    };
+
+    const handleCancelPublish = async () => {
+      adminState.loading = true;
+      adminState.error = "";
+      repaint();
+      const res = await apiJson("/api/analytics/promotion", {
+        method: "POST",
+        body: JSON.stringify({ action: "cancel" }),
+      });
+      adminState.loading = false;
+      if (res.ok) {
+        adminState.data = res.data;
+      } else {
+        adminState.error = res.data?.error || "Could not cancel queued publish.";
+      }
+      repaint();
+    };
+
+    document.getElementById("btn-admin-publish")?.addEventListener("click", handleApprovePublish);
+    document.querySelectorAll("[data-admin-publish]").forEach((el) => el.addEventListener("click", handleApprovePublish));
+    document.getElementById("btn-admin-cancel-publish")?.addEventListener("click", handleCancelPublish);
+    document.querySelectorAll("[data-admin-cancel-publish]").forEach((el) => el.addEventListener("click", handleCancelPublish));
 
     document.getElementById("btn-admin-logout")?.addEventListener("click", async () => {
       stopAutoRefresh();

@@ -1512,5 +1512,82 @@ class ArcadeStore:
                 votes_map[new_k] = dest[-500:]
             self._save_locked()
 
+    # --- Staging -> Production Promotion Approval (stored in /data/promotion_approval.json) ---
+    @property
+    def promotion_path(self) -> Path:
+        return self.path.parent / "promotion_approval.json"
+
+    def _idle_promotion(self) -> Dict:
+        return {
+            "status": "idle",
+            "revision": "",
+            "gitRef": "",
+            "gitSha": "",
+            "prNumber": "",
+            "approvedAt": 0,
+            "approvedBy": "",
+            "notes": "",
+        }
+
+    def get_promotion_approval(self) -> Dict:
+        """Read the latest promotion approval directly from disk."""
+        p = self.promotion_path
+        if not p.exists():
+            return self._idle_promotion()
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {
+                    "status": str(raw.get("status") or "idle"),
+                    "revision": str(raw.get("revision") or "").strip(),
+                    "gitRef": str(raw.get("gitRef") or "").strip()[:120],
+                    "gitSha": str(raw.get("gitSha") or "").strip()[:64],
+                    "prNumber": str(raw.get("prNumber") or "").strip()[:20],
+                    "approvedAt": int(raw.get("approvedAt") or 0),
+                    "approvedBy": str(raw.get("approvedBy") or "").strip(),
+                    "notes": str(raw.get("notes") or "").strip()[:300],
+                }
+        except Exception:
+            pass
+        return self._idle_promotion()
+
+    def _write_promotion_approval(self, payload: Dict) -> Dict:
+        p = self.promotion_path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        os.replace(tmp, p)
+        return dict(payload)
+
+    def approve_promotion(
+        self,
+        revision: str,
+        approved_by: str,
+        notes: str = "",
+        git_ref: str = "",
+        git_sha: str = "",
+        pr_number: str = "",
+    ) -> Dict:
+        rev = str(revision or "").strip()[:120]
+        if not rev:
+            raise ValueError("Revision is required to approve promotion.")
+        payload = {
+            "status": "approved",
+            "revision": rev,
+            "gitRef": str(git_ref or "").strip()[:120],
+            "gitSha": str(git_sha or "").strip()[:64],
+            "prNumber": str(pr_number or "").strip()[:20],
+            "approvedAt": int(time.time() * 1000),
+            "approvedBy": str(approved_by or "").strip()[:120],
+            "notes": str(notes or "").strip()[:300],
+        }
+        with self.lock:
+            return self._write_promotion_approval(payload)
+
+    def cancel_promotion(self) -> Dict:
+        payload = self._idle_promotion()
+        with self.lock:
+            return self._write_promotion_approval(payload)
+
 
 store = ArcadeStore()

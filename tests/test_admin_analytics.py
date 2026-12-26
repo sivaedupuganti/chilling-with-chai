@@ -2,10 +2,12 @@
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest import mock
 
 import server.app as app_mod
 from server.store import ADMIN_EMAIL, ArcadeStore
@@ -123,6 +125,9 @@ class TestAdminAnalytics(unittest.TestCase):
             self.assertEqual(st_ov, 200)
             ov = json.loads(ov_raw)
             self.assertEqual(ov["health"]["status"], "ok")
+            self.assertIn("deployment", ov)
+            self.assertTrue(ov["deployment"]["stagingUrl"].startswith("https://"))
+            self.assertTrue(ov["deployment"]["productionUrl"].startswith("https://"))
             self.assertGreaterEqual(ov["health"]["activeRooms"], 1)
             self.assertGreaterEqual(ov["health"]["activePlayers"], 2)
             self.assertEqual(len(ov["timeline"]), 14)
@@ -140,6 +145,81 @@ class TestAdminAnalytics(unittest.TestCase):
                 headers={"Authorization": f"Bearer {token}"},
             )
             self.assertEqual(st_ref, 200)
+
+            # 7. Staging -> Production publish approval workflow
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "APP_ENV": "staging",
+                    "K_REVISION": "great-minds-staging-00002-abc",
+                    "STAGING_GIT_REF": "fix/issue-1",
+                    "STAGING_GIT_SHA": "3ce752328ebda7cd42db57cf4b8ad81d1b122440",
+                    "STAGING_PR_NUMBER": "3",
+                },
+                clear=False,
+            ):
+                # Unauthenticated promotion mutation must be rejected
+                st_unauth_p, _, _ = self._invoke(
+                    "POST",
+                    "/api/analytics/promotion",
+                    body={"action": "approve", "revision": "great-minds-staging-00002-abc"},
+                )
+                self.assertEqual(st_unauth_p, 401)
+
+                # Authenticated admin marks staging revision for publish
+                st_app, app_raw, _ = self._invoke(
+                    "POST",
+                    "/api/analytics/promotion",
+                    body={"action": "approve"},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(st_app, 200)
+                app_ov = json.loads(app_raw)
+                self.assertTrue(app_ov["deployment"]["isStaging"])
+                self.assertEqual(app_ov["deployment"]["gitRef"], "fix/issue-1")
+                self.assertEqual(app_ov["deployment"]["prNumber"], "3")
+                self.assertEqual(app_ov["deployment"]["promotion"]["status"], "approved")
+                self.assertEqual(app_ov["deployment"]["promotion"]["revision"], "great-minds-staging-00002-abc")
+                self.assertEqual(app_ov["deployment"]["promotion"]["gitRef"], "fix/issue-1")
+                self.assertEqual(app_ov["deployment"]["promotion"]["prNumber"], "3")
+                self.assertTrue(app_ov["health"]["promotionPending"])
+                self.assertEqual(app_ov["health"]["promotionRevision"], "great-minds-staging-00002-abc")
+                self.assertEqual(app_ov["health"]["promotionGitRef"], "fix/issue-1")
+                self.assertEqual(app_ov["health"]["promotionPrNumber"], "3")
+
+                # Public /api/health exposes non-sensitive pending metadata without PII
+                st_h, h_raw, _ = self._invoke("GET", "/api/health")
+                self.assertEqual(st_h, 200)
+                h_data = json.loads(h_raw)
+                self.assertEqual(h_data["environment"], "staging")
+                self.assertTrue(h_data["promotionPending"])
+                self.assertEqual(h_data["promotionRevision"], "great-minds-staging-00002-abc")
+                self.assertEqual(h_data["promotionGitRef"], "fix/issue-1")
+                self.assertEqual(h_data["promotionGitSha"], "3ce752328ebda7cd42db57cf4b8ad81d1b122440")
+                self.assertEqual(h_data["promotionPrNumber"], "3")
+                self.assertNotIn("approvedBy", h_data)
+
+                # Deploying a newer Staging revision automatically invalidates stale approvals
+                with mock.patch.dict(os.environ, {"K_REVISION": "great-minds-staging-00003-new"}, clear=False):
+                    st_stale, stale_raw, _ = self._invoke("GET", "/api/health")
+                    self.assertEqual(st_stale, 200)
+                    stale_data = json.loads(stale_raw)
+                    self.assertFalse(stale_data["promotionPending"])
+                    self.assertEqual(stale_data["promotionRevision"], "")
+                    self.assertEqual(stale_data["promotionGitRef"], "")
+                    self.assertEqual(stale_data["promotionPrNumber"], "")
+
+                # Cancel clears the pending approval
+                st_can, can_raw, _ = self._invoke(
+                    "POST",
+                    "/api/analytics/promotion",
+                    body={"action": "cancel"},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(st_can, 200)
+                can_ov = json.loads(can_raw)
+                self.assertEqual(can_ov["deployment"]["promotion"]["status"], "idle")
+                self.assertFalse(can_ov["health"]["promotionPending"])
         finally:
             app_mod.rooms.pop(code, None)
 
@@ -173,9 +253,22 @@ class TestAdminAnalytics(unittest.TestCase):
             self.assertFalse(cfg["passcodeEnabled"])
             self.assertNotIn("localDevOpen", cfg)
 
-            # Passcode rejected when Google OAuth is active
+            # Passcode rejected on production when Google OAuth is active
             st_code, _, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})
             self.assertEqual(st_code, 403)
+
+            # On Staging (APP_ENV=staging), passcode fallback is enabled alongside Google Sign-In
+            with mock.patch.dict(os.environ, {"APP_ENV": "staging"}, clear=False):
+                st_scfg, scfg_raw, _ = self._invoke("GET", "/api/analytics/config")
+                self.assertEqual(st_scfg, 200)
+                scfg = json.loads(scfg_raw)
+                self.assertTrue(scfg["googleEnabled"])
+                self.assertTrue(scfg["passcodeEnabled"])
+                self.assertTrue(scfg["isStaging"])
+
+                st_spass, spass_raw, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})
+                self.assertEqual(st_spass, 200)
+                self.assertEqual(json.loads(spass_raw)["user"]["email"], ADMIN_EMAIL)
 
             # Non-owner Google account rejected with 403
             app_mod.verify_google_id_token = lambda tok: {
