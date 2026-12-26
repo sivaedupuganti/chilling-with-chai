@@ -172,7 +172,9 @@ else:
     for p in prs:
         lbls = {str(l.get("name") or "").strip().lower() for l in (p.get("labels") or []) if isinstance(l, dict)}
         if lbls & excluded_labels:
-            print(f"   ⏭️  Excluding PR #{p[\"number\"]} ({p[\"headRefName\"]}) due to label {sorted(lbls & excluded_labels)}", file=sys.stderr)
+            pnum = p.get("number")
+            pref = p.get("headRefName")
+            print(f"   ⏭️  Excluding PR #{pnum} ({pref}) due to label {sorted(lbls & excluded_labels)}", file=sys.stderr)
             continue
         kept.append(p)
     prs = kept
