@@ -33,11 +33,12 @@ flowchart LR
 
 ## Stage 2 — Parallel Issue Fixers
 
-### Autonomous Parallel Agents (Antigravity `run_workflow`)
-Run [`scripts/parallel_issue_fixer_workflow.py`](../scripts/parallel_issue_fixer_workflow.py) with `run_workflow`:
-- Selects up to `max_parallel` prioritized open issues without an active PR (`scripts/release_pipeline.py plan-fixes`).
-- Fans out in parallel (`parallel(...)`), giving each fixer agent an isolated `workspace="branch"` clone created cleanly from `origin/main`.
-- Each fixer implements on `fix/issue-<N>`, runs unit tests + `scripts/validate_gameplay.py --in-process`, pushes its branch, and opens an independent PR (`Fixes #<N>`).
+### Autonomous Multi-Agent Workflow (Antigravity `run_workflow`)
+Run [`scripts/workflows/fix_and_stage_workflow.py`](../scripts/workflows/fix_and_stage_workflow.py) with `run_workflow` (uses the checked-in rules in [`AGENTS.md`](../AGENTS.md), skills in `.agents/skills/`, and specialist agents in `.agents/agents/`):
+- **Phase 1 (`issue-triager`):** Strictly filters ONLY owner-prioritized issues (Manual Step 1) and picks up to 3 conflict-free issues.
+- **Phase 2 (Parallel `issue-fixer` ↔ `pr-reviewer`):** Fans out in parallel (`parallel(...)`), giving each fixer an isolated `workspace="branch"` clone (`fix/issue-<N>`), running Gate 1 (`unittest` + `validate_gameplay.py --in-process` + `git merge-tree`), getting peer review from `pr-reviewer` before pushing, and opening independent draft PRs (`Fixes #<N>`).
+- **Phase 3 (`staging-qa-validator`):** Deploys all healthy open PRs together onto Staging, runs Gate 2 (live 8-game multiplayer validation + `staging_validation.json` upload), and runs a browser visual/console check when `public/` files changed.
+- **Phase 4 (`failure-triager`, conditional):** On Gate 2 failure, bisects & rolls back ONLY the proven culprit PR(s) while rebuilding Staging cleanly with the healthy remaining PRs.
 
 ### CLI Worktrees
 ```bash
@@ -111,9 +112,9 @@ Verifies Staging's `gameplayValidation` passed (not stale), merges only approved
 Two staggered hourly automations run the pipeline continuously without ever touching your local checkout:
 
 1. **`Hourly Parallel Issue Fixer & Staging Validator` (`hourly-parallel-issue-fixer`)** — top of every hour (`CRON_TZ=America/Los_Angeles 0 * * * *`):
-   - Runs a fast 1-second check (`scripts/release_pipeline.py status --json`). If 0 prioritized issues are waiting and Staging is already validated/in-sync, exits immediately.
-   - Otherwise runs [parallel_issue_fixer_workflow.py](../scripts/parallel_issue_fixer_workflow.py) (`max_parallel=3`, isolated `workspace="branch"` clones), deploys combined healthy PRs to Staging, runs Gate 2 (`validate_gameplay.py` across all 8 games), and self-heals on failure by surgically rejecting ONLY culprit PR(s) (with a 2-attempt `needs-human` circuit breaker) while re-validating healthy PRs.
+   - Runs a fast 1-second check (`scripts/release_pipeline.py status --json`). If 0 owner-prioritized issues are waiting and `stagingNeedsSync == false`, exits immediately.
+   - Otherwise invokes [fix_and_stage_workflow.py](../scripts/workflows/fix_and_stage_workflow.py) (`issue-triager` → parallel `issue-fixer` ↔ `pr-reviewer` → `staging-qa-validator` → conditional `failure-triager`).
 2. **`Hourly Validated Blue/Green Prod Promoter` (`hourly-prod-blue-green-promoter`)** — half past every hour (`CRON_TZ=America/Los_Angeles 30 * * * *`):
-   - Checks `https://chillinwithchai.fun/api/health`. If `promotionPending` is `false` (no owner-approved PRs in `/admin#releases`), exits immediately.
-   - Otherwise runs `python3 scripts/release_pipeline.py promote --wait` enforcing Gate 2 (Staging receipt), Gate 3 (isolated Green 8-game validation), and Gate 4 (post-cutover auto-rollback watchdog).
+   - Checks `https://chillinwithchai.fun/api/health`. If no individual PRs are owner-approved in `/admin#releases` (Manual Step 2), exits immediately.
+   - Otherwise invokes [promote_prod_workflow.py](../scripts/workflows/promote_prod_workflow.py) (`prod-release-captain`) enforcing Gate 2 (Staging receipt), Gate 3 (isolated Green 8-game validation), Gate 4 (post-cutover auto-rollback watchdog), and Staging refresh for remaining healthy PRs.
 

@@ -199,6 +199,32 @@ class TestReleasePipelineAndGameplayValidation(unittest.TestCase):
         self.assertFalse(synced["needsSync"])
         self.assertEqual(synced["removedFromStaging"], [])
 
+    def test_checked_in_agentic_workflow_assets_are_complete(self):
+        repo = Path(__file__).resolve().parent.parent
+        self.assertTrue((repo / "AGENTS.md").is_file())
+        for skill in ("arcade-game-architecture", "multiplayer-qa", "release-pipeline", "github-pr-hygiene"):
+            p = repo / ".agents" / "skills" / skill / "SKILL.md"
+            self.assertTrue(p.is_file(), f"Missing skill: {p}")
+            text = p.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("---"), f"Skill missing frontmatter: {p}")
+            self.assertIn(f"name: {skill}", text)
+        for agent_name in (
+            "issue-triager",
+            "issue-fixer",
+            "pr-reviewer",
+            "staging-qa-validator",
+            "failure-triager",
+            "prod-release-captain",
+        ):
+            p = repo / ".agents" / "agents" / f"{agent_name}.md"
+            self.assertTrue(p.is_file(), f"Missing agent: {p}")
+            text = p.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("---"), f"Agent missing frontmatter: {p}")
+            self.assertIn(f"name: {agent_name}", text)
+        for wf in ("fix_and_stage_workflow.py", "promote_prod_workflow.py"):
+            p = repo / "scripts" / "workflows" / wf
+            self.assertTrue(p.is_file(), f"Missing workflow: {p}")
+
     def test_attribute_failures_to_prs_ranks_culprit_above_unrelated_prs(self):
         report = {
             "ok": False,

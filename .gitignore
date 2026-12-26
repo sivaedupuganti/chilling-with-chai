@@ -23,6 +23,3 @@ data/*.tmp
 Thumbs.db
 .vscode/
 .idea/
-
-# Local agent workspace rules
-AGENTS.md

@@ -21,8 +21,8 @@ python3 scripts/validate_gameplay.py --local
 python3 scripts/validate_gameplay.py --in-process
 ```
 
-## 2. Run Multiple Issue Fixers in Parallel
-Invoke `run_workflow` with `ScriptPath: "/Users/sivaedupuganti/agyexplore/GreatMinds/scripts/parallel_issue_fixer_workflow.py"` and `Args: {"max_parallel": 3, "deploy_staging": true}` (or CLI `plan-fixes` / `prepare-worktrees`).
+## 2. Run Multi-Agent Parallel Fix & Staging QA Workflow
+Invoke `run_workflow` with `ScriptPath: "/Users/sivaedupuganti/agyexplore/GreatMinds/scripts/workflows/fix_and_stage_workflow.py"` and `Args: {"max_parallel": 3, "deploy_staging": true, "auto_reject_suspects": true}` (or CLI `plan-fixes` / `prepare-worktrees`). Only selects from owner-prioritized issues (`P0`/`P1`/`prioritized`/`needs-rework`).
 
 ## 3. Combine PRs & Validate on Staging
 ```bash
@@ -35,7 +35,8 @@ python3 scripts/release_pipeline.py diagnose --report /tmp/cwc-staging-val.json
 python3 scripts/release_pipeline.py reject --prs 12,14 --reason "..." --report /tmp/cwc-staging-val.json --redeploy-staging
 ```
 
-## 5. Promote Validated Release to Production
+## 5. Promote Owner-Approved PRs to Production
+Invoke `run_workflow` with `ScriptPath: "/Users/sivaedupuganti/agyexplore/GreatMinds/scripts/workflows/promote_prod_workflow.py"` or run:
 ```bash
-python3 scripts/release_pipeline.py promote
+python3 scripts/release_pipeline.py promote --wait
 ```
