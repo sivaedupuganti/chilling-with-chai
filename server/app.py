@@ -523,6 +523,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
         "timeline": store_data["timeline"],
         "games": store_data["games"],
         "ranking": store_data["ranking"],
+        "growth": store_data["growth"],
         "feedback": feedback_summary,
         "deployment": {
             "environment": "staging" if staging_env else "production",
@@ -598,9 +599,36 @@ def get_base_url(host_header: Optional[str], forwarded_proto: Optional[str] = No
     return f"{proto}://{host}"
 
 
+def _maybe_record_room_activated(room: Dict) -> None:
+    if room.get("isPreview") or room.get("_funnelActivated"):
+        return
+    real_players = sum(1 for p in room.get("players", []) if not p.get("isBot"))
+    if real_players >= 2 and int(room.get("round") or 0) >= 1:
+        room["_funnelActivated"] = True
+        store.record_funnel_event(
+            "room_activated",
+            attribution=room.get("attribution"),
+            game_id=str(room.get("gameId") or ""),
+        )
+
+
+def _maybe_record_game_completed(room: Dict) -> None:
+    if room.get("isPreview") or room.get("_funnelCompleted"):
+        return
+    if room.get("phase") == Phases.FINISHED:
+        room["_funnelCompleted"] = True
+        store.record_funnel_event(
+            "game_completed",
+            attribution=room.get("attribution"),
+            game_id=str(room.get("gameId") or ""),
+        )
+
+
 def broadcast_room(room: Dict, event: Optional[str] = None, payload: Optional[Dict] = None) -> None:
     code = room["code"]
     if not room.get("isPreview"):
+        if room.get("phase") == Phases.FINISHED:
+            _maybe_record_game_completed(room)
         room_snapshots.mark_dirty(code)
     subs = list(subscribers.get(code, []))
     for client_id, q in subs:
@@ -754,7 +782,17 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
 
             new_code = generate_room_code(set(rooms.keys()))
             room = create_room(new_code, client_id, game_config=game_config)
+            room["attribution"] = store.normalize_attribution(data.get("attribution"))
+            room["_funnelActivated"] = False
+            room["_funnelCompleted"] = False
             rooms[new_code] = room
+            if not room.get("isPreview"):
+                store.record_funnel_event(
+                    "room_created",
+                    attribution=room["attribution"],
+                    game_id=game_id,
+                    host_id=client_id,
+                )
             if data.get("joinAsPlayer") and data.get("name"):
                 add_or_reconnect_player(room, client_id, data.get("name", ""))
             room_snapshots.mark_dirty(new_code)
@@ -794,6 +832,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
             if not already_in and not room.get("isPreview") and room.get("gameId"):
                 store.record_game_activity(room["gameId"], players=1)
+            _maybe_record_room_activated(room)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {
                 "type": "joined",
@@ -872,6 +911,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
             if not already_in and not room.get("isPreview") and room.get("gameId"):
                 store.record_game_activity(room["gameId"], players=1)
+            _maybe_record_room_activated(room)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
 
@@ -908,10 +948,18 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             elif len(room["players"]) < 2:
                 add_bot_players(room, count=2 - len(room["players"]))
             if action_type == "start_game" and room["phase"] != Phases.LOBBY:
+                if not room.get("isPreview") and (room.get("_funnelCompleted") or int(room.get("round") or 0) >= 1):
+                    store.record_funnel_event(
+                        "replay",
+                        attribution=room.get("attribution"),
+                        game_id=str(room.get("gameId") or ""),
+                    )
+                room["_funnelCompleted"] = False
                 reset_game(room)
             start_round(room)
             if not room.get("isPreview") and room.get("gameId"):
                 store.record_game_activity(room["gameId"], rounds=1)
+            _maybe_record_room_activated(room)
             auto_play_bots_for_phase(room)
             broadcast_room(room, event="round_started")
             return 200, {"ok": True}
@@ -1110,9 +1158,16 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 broadcast_room(room, event=ev)
             return 200, {"ok": True}
 
-        if action_type == "reset_game":
+        if action_type in ("reset_game", "play_again"):
             if client_id != room["hostId"]:
                 return 403, {"type": "error", "message": "Only the host can reset the game."}
+            if not room.get("isPreview") and (room.get("_funnelCompleted") or int(room.get("round") or 0) >= 1):
+                store.record_funnel_event(
+                    "replay",
+                    attribution=room.get("attribution"),
+                    game_id=str(room.get("gameId") or ""),
+                )
+            room["_funnelCompleted"] = False
             reset_game(room)
             broadcast_room(room, event="game_reset")
             return 200, {"ok": True}
@@ -1896,6 +1951,20 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                     "error": "Unsupported promotion action. Use 'approve', 'approve_all', 'approve_pr', 'unapprove_pr', 'reject_pr', 'reject_release', or 'cancel'."
                 },
             )
+            return
+
+        # --- Privacy-safe GTM funnel & attribution event tracking (no PII/cookies) ---
+        if pathname in ("/api/track", "/api/analytics/event"):
+            if not self._check_rate_limit("track_event", self._client_ip(), 300, 60, strike=False):
+                return
+            ev = str(body.get("event") or "").strip().lower()
+            if ev not in ("visit", "share_click"):
+                self._send_json(400, {"error": "Unsupported tracking event."})
+                return
+            attr = body.get("attribution") if isinstance(body.get("attribution"), dict) else body
+            gid = str(body.get("gameId") or "").strip()[:64]
+            store.record_funnel_event(ev, attribution=attr, game_id=gid)
+            self._send_json(200, {"ok": True})
             return
 
         # --- Track solo / standalone game play for daily popularity ranking ---

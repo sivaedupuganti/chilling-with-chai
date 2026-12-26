@@ -5,14 +5,17 @@ Uses atomic temp-file writes so zero external database packages are needed.
 """
 
 import copy
+import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from server.english_words import ENGLISH_CODENAMES_WORDS
 from server.flag_bank import FLAG_QUESTIONS
@@ -53,6 +56,168 @@ INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
 RANKING_WINDOW_DAYS = 14
 STATS_RETENTION_DAYS = 30
 DAILY_DECAY_FACTOR = 0.85
+
+FUNNEL_EVENT_FIELDS: Dict[str, str] = {
+    "visit": "visits",
+    "room_created": "roomsCreated",
+    "room_activated": "activatedRooms",
+    "game_completed": "completedGames",
+    "replay": "replays",
+    "share_click": "shareClicks",
+}
+MAX_ATTRIBUTION_KEYS_PER_DAY = 200
+MAX_HOST_HISTORY_ENTRIES = 10000
+HOST_HISTORY_RETENTION_DAYS = 90
+
+
+def _empty_funnel_bucket() -> Dict[str, int]:
+    return {
+        "visits": 0,
+        "roomsCreated": 0,
+        "activatedRooms": 0,
+        "completedGames": 0,
+        "replays": 0,
+        "shareClicks": 0,
+        "repeatHosts": 0,
+    }
+
+
+def _sanitize_utm_token(val: object, max_len: int = 64) -> str:
+    text = str(val or "").strip().lower()
+    if not text:
+        return ""
+    text = re.sub(r"\s+", "-", text)
+    text = re.sub(r"[^a-z0-9._:/-]", "", text)
+    return text[:max_len]
+
+
+def _sanitize_referrer_host(val: object) -> str:
+    raw = str(val or "").strip().lower()
+    if not raw:
+        return ""
+    if "://" in raw:
+        try:
+            raw = (urlparse(raw).hostname or "").strip().lower()
+        except Exception:
+            raw = ""
+    else:
+        raw = raw.split("/")[0].split(":")[0].strip().lower()
+    if raw.startswith("www."):
+        raw = raw[4:]
+    raw = re.sub(r"[^a-z0-9.-]", "", raw)
+    return raw[:80]
+
+
+def _attribution_key(attr: Dict[str, str]) -> str:
+    src = attr.get("utmSource") or ""
+    med = attr.get("utmMedium") or ""
+    cmpg = attr.get("utmCampaign") or ""
+    ref = attr.get("referrerHost") or ""
+    if not (src or med or cmpg or ref):
+        return "direct|||"
+    return f"{src}|{med}|{cmpg}|{ref}"
+
+
+def _pct(num: int, den: int) -> Optional[float]:
+    if den <= 0:
+        return None
+    return round((float(num) / float(den)) * 100.0, 1)
+
+
+def _compute_funnel_rates(counts: Dict[str, int]) -> Dict[str, Optional[float]]:
+    visits = int(counts.get("visits", 0) or 0)
+    rooms = int(counts.get("roomsCreated", 0) or 0)
+    activated = int(counts.get("activatedRooms", 0) or 0)
+    completed = int(counts.get("completedGames", 0) or 0)
+    replays = int(counts.get("replays", 0) or 0)
+    shares = int(counts.get("shareClicks", 0) or 0)
+    repeats = int(counts.get("repeatHosts", 0) or 0)
+    return {
+        "visitToRoomPct": _pct(rooms, visits),
+        "roomToActivatedPct": _pct(activated, rooms),
+        "activatedToCompletedPct": _pct(completed, activated),
+        "completedToReplayPct": _pct(replays, completed),
+        "visitToActivatedPct": _pct(activated, visits),
+        "sharePerRoomPct": _pct(shares, rooms),
+        "repeatHostPct": _pct(repeats, rooms),
+    }
+
+
+def _compute_health_badges(counts: Dict[str, int], rates: Dict[str, Optional[float]]) -> List[Dict]:
+    specs = [
+        (
+            "activation",
+            "Room Activation",
+            rates.get("roomToActivatedPct"),
+            int(counts.get("activatedRooms", 0) or 0),
+            int(counts.get("roomsCreated", 0) or 0),
+            50.0,
+            30.0,
+            ">= 50%",
+        ),
+        (
+            "completion",
+            "Game Completion",
+            rates.get("activatedToCompletedPct"),
+            int(counts.get("completedGames", 0) or 0),
+            int(counts.get("activatedRooms", 0) or 0),
+            60.0,
+            35.0,
+            ">= 60%",
+        ),
+        (
+            "replay",
+            "Replay Rate",
+            rates.get("completedToReplayPct"),
+            int(counts.get("replays", 0) or 0),
+            int(counts.get("completedGames", 0) or 0),
+            25.0,
+            10.0,
+            ">= 25%",
+        ),
+        (
+            "share",
+            "Share Pull",
+            rates.get("sharePerRoomPct"),
+            int(counts.get("shareClicks", 0) or 0),
+            int(counts.get("roomsCreated", 0) or 0),
+            40.0,
+            15.0,
+            ">= 40%",
+        ),
+        (
+            "repeatHost",
+            "Repeat Hosts",
+            rates.get("repeatHostPct"),
+            int(counts.get("repeatHosts", 0) or 0),
+            int(counts.get("roomsCreated", 0) or 0),
+            15.0,
+            5.0,
+            ">= 15%",
+        ),
+    ]
+    badges: List[Dict] = []
+    for bid, label, val, num, den, go_min, watch_min, target_label in specs:
+        if val is None or den <= 0:
+            status = "insufficient"
+        elif val >= go_min:
+            status = "go"
+        elif val >= watch_min:
+            status = "watch"
+        else:
+            status = "no-go"
+        badges.append(
+            {
+                "id": bid,
+                "label": label,
+                "valuePct": val,
+                "numerator": num,
+                "denominator": den,
+                "targetLabel": target_label,
+                "status": status,
+            }
+        )
+    return badges
 
 
 def _utc_today(today: Optional[date] = None) -> date:
@@ -886,6 +1051,198 @@ class ArcadeStore:
     def increment_plays(self, game_id: str, today: Optional[date] = None) -> None:
         self.record_game_activity(game_id, rooms=1, today=today)
 
+    # --- GTM Attribution & Funnel Analytics ---
+    def normalize_attribution(self, raw: Optional[Dict]) -> Dict[str, str]:
+        if not isinstance(raw, dict):
+            return {"utmSource": "", "utmMedium": "", "utmCampaign": "", "referrerHost": ""}
+        return {
+            "utmSource": _sanitize_utm_token(raw.get("utmSource") or raw.get("utm_source") or ""),
+            "utmMedium": _sanitize_utm_token(raw.get("utmMedium") or raw.get("utm_medium") or ""),
+            "utmCampaign": _sanitize_utm_token(raw.get("utmCampaign") or raw.get("utm_campaign") or ""),
+            "referrerHost": _sanitize_referrer_host(
+                raw.get("referrerHost") or raw.get("referrer_host") or raw.get("referrer") or ""
+            ),
+        }
+
+    def record_funnel_event(
+        self,
+        event: str,
+        attribution: Optional[Dict] = None,
+        game_id: str = "",
+        host_id: str = "",
+        today: Optional[date] = None,
+    ) -> bool:
+        ev = str(event or "").strip().lower()
+        field = FUNNEL_EVENT_FIELDS.get(ev)
+        if not field:
+            return False
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        cutoff_str = (today_date - timedelta(days=STATS_RETENTION_DAYS)).isoformat()
+        host_cutoff_str = (today_date - timedelta(days=HOST_HISTORY_RETENTION_DAYS)).isoformat()
+        attr = self.normalize_attribution(attribution)
+        clean_host = str(host_id or "").strip()[:120]
+
+        with self.lock:
+            growth = self.data.setdefault("growthAnalytics", {})
+            daily_funnel = growth.setdefault("dailyFunnel", {})
+            bucket = daily_funnel.setdefault(today_str, _empty_funnel_bucket())
+            bucket[field] = int(bucket.get(field, 0) or 0) + 1
+
+            # Track anonymous repeat hosts across distinct UTC days
+            if ev == "room_created" and clean_host:
+                host_hash = hashlib.sha256(clean_host.encode("utf-8")).hexdigest()[:16]
+                host_history = growth.setdefault("hostHistory", {})
+                existing = host_history.get(host_hash)
+                if isinstance(existing, dict):
+                    last_day = str(existing.get("lastDay") or "")
+                    if last_day and last_day < today_str:
+                        bucket["repeatHosts"] = int(bucket.get("repeatHosts", 0) or 0) + 1
+                        existing["lastDay"] = today_str
+                else:
+                    host_history[host_hash] = {"firstDay": today_str, "lastDay": today_str}
+                # Prune stale host history entries
+                for hk in list(host_history.keys()):
+                    rec = host_history.get(hk)
+                    if not isinstance(rec, dict) or str(rec.get("lastDay") or "") < host_cutoff_str:
+                        host_history.pop(hk, None)
+                if len(host_history) > MAX_HOST_HISTORY_ENTRIES:
+                    oldest = sorted(
+                        host_history.items(),
+                        key=lambda kv: str((kv[1] or {}).get("lastDay") or ""),
+                    )
+                    for hk, _ in oldest[: len(host_history) - MAX_HOST_HISTORY_ENTRIES]:
+                        host_history.pop(hk, None)
+
+            # Attribution breakdown per UTC day
+            daily_attr = growth.setdefault("dailyAttribution", {})
+            day_sources = daily_attr.setdefault(today_str, {})
+            src_key = _attribution_key(attr)
+            if src_key not in day_sources and len(day_sources) >= MAX_ATTRIBUTION_KEYS_PER_DAY:
+                src_key = "other|||"
+                attr = {"utmSource": "other", "utmMedium": "", "utmCampaign": "", "referrerHost": ""}
+            src_bucket = day_sources.setdefault(
+                src_key,
+                {
+                    "utmSource": attr["utmSource"],
+                    "utmMedium": attr["utmMedium"],
+                    "utmCampaign": attr["utmCampaign"],
+                    "referrerHost": attr["referrerHost"],
+                    "visits": 0,
+                    "roomsCreated": 0,
+                    "activatedRooms": 0,
+                    "completedGames": 0,
+                    "replays": 0,
+                    "shareClicks": 0,
+                },
+            )
+            src_bucket[field] = int(src_bucket.get(field, 0) or 0) + 1
+
+            # Prune expired days
+            for old_day in list(daily_funnel.keys()):
+                if str(old_day) < cutoff_str:
+                    daily_funnel.pop(old_day, None)
+            for old_day in list(daily_attr.keys()):
+                if str(old_day) < cutoff_str:
+                    daily_attr.pop(old_day, None)
+
+            self._save_locked()
+            return True
+
+    def get_growth_analytics(self, days: int = 30, today: Optional[date] = None) -> Dict:
+        days = max(7, min(STATS_RETENTION_DAYS, int(days or 30)))
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        day_keys = [(today_date - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
+        last7_set = set(day_keys[-7:])
+        last30_set = set(day_keys)
+
+        with self.lock:
+            growth = self.data.get("growthAnalytics")
+            if not isinstance(growth, dict):
+                growth = {}
+            daily_funnel = growth.get("dailyFunnel") if isinstance(growth.get("dailyFunnel"), dict) else {}
+            daily_attr = growth.get("dailyAttribution") if isinstance(growth.get("dailyAttribution"), dict) else {}
+
+            totals_today = _empty_funnel_bucket()
+            totals_7d = _empty_funnel_bucket()
+            totals_30d = _empty_funnel_bucket()
+            timeline: List[Dict] = []
+
+            for d_str in day_keys:
+                raw_b = daily_funnel.get(d_str) if isinstance(daily_funnel.get(d_str), dict) else {}
+                row = {"date": d_str}
+                for key in _empty_funnel_bucket().keys():
+                    val = int(raw_b.get(key, 0) or 0)
+                    row[key] = val
+                    totals_30d[key] += val
+                    if d_str in last7_set:
+                        totals_7d[key] += val
+                    if d_str == today_str:
+                        totals_today[key] += val
+                timeline.append(row)
+
+            def _aggregate_attr(allowed_days: set) -> List[Dict]:
+                merged: Dict[str, Dict] = {}
+                for d_str, sources in daily_attr.items():
+                    if d_str not in allowed_days or not isinstance(sources, dict):
+                        continue
+                    for skey, srow in sources.items():
+                        if not isinstance(srow, dict):
+                            continue
+                        slot = merged.setdefault(
+                            skey,
+                            {
+                                "utmSource": str(srow.get("utmSource") or ""),
+                                "utmMedium": str(srow.get("utmMedium") or ""),
+                                "utmCampaign": str(srow.get("utmCampaign") or ""),
+                                "referrerHost": str(srow.get("referrerHost") or ""),
+                                "visits": 0,
+                                "roomsCreated": 0,
+                                "activatedRooms": 0,
+                                "completedGames": 0,
+                                "replays": 0,
+                                "shareClicks": 0,
+                            },
+                        )
+                        for f in ("visits", "roomsCreated", "activatedRooms", "completedGames", "replays", "shareClicks"):
+                            slot[f] += int(srow.get(f, 0) or 0)
+                out: List[Dict] = []
+                for slot in merged.values():
+                    label = slot["utmSource"] or slot["referrerHost"] or "direct"
+                    out.append(
+                        {
+                            **slot,
+                            "source": label,
+                            "activationRatePct": _pct(slot["activatedRooms"], slot["roomsCreated"]),
+                            "completionRatePct": _pct(slot["completedGames"], slot["activatedRooms"]),
+                        }
+                    )
+                out.sort(
+                    key=lambda x: (
+                        -x["activatedRooms"],
+                        -x["roomsCreated"],
+                        -x["visits"],
+                        x["source"],
+                    )
+                )
+                return out[:50]
+
+            rates_7d = _compute_funnel_rates(totals_7d)
+            rates_30d = _compute_funnel_rates(totals_30d)
+            return {
+                "today": totals_today,
+                "last7d": totals_7d,
+                "last30d": totals_30d,
+                "rates7d": rates_7d,
+                "rates30d": rates_30d,
+                "healthBadges7d": _compute_health_badges(totals_7d, rates_7d),
+                "healthBadges30d": _compute_health_badges(totals_30d, rates_30d),
+                "attribution7d": _aggregate_attr(last7_set),
+                "attribution30d": _aggregate_attr(last30_set),
+                "timeline": timeline,
+            }
+
     def get_analytics_summary(self, days: int = 30, today: Optional[date] = None) -> Dict:
         """Aggregate all-time, daily, 7d, and 30d arcade analytics for the admin dashboard."""
         days = max(7, min(STATS_RETENTION_DAYS, int(days or 30)))
@@ -1014,6 +1371,7 @@ class ArcadeStore:
                     "windowDays": RANKING_WINDOW_DAYS,
                     "retentionDays": STATS_RETENTION_DAYS,
                 },
+                "growth": self.get_growth_analytics(days=days, today=today_date),
             }
 
     def create_game(self, owner_email: str, config: Dict, publish_now: bool = False) -> Dict:

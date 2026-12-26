@@ -10,6 +10,7 @@
     error: "",
     metric: "players", // players | rooms | rounds
     rangeDays: 14, // 14 | 30
+    growthRange: 30, // 7 | 30
     activeTab: "", // "analytics" | "releases" (driven by top-level menu)
     pipelineFilter: "all", // all | publish | staging | pr | prioritized
     newKindFilter: "all", // all | bug | feature
@@ -357,6 +358,171 @@
       return String(a.title || "").localeCompare(String(b.title || ""));
     });
     return list;
+  }
+
+  function fmtPct(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    return `${Number(val).toFixed(1)}%`;
+  }
+
+  function renderGrowthFunnelPanel(growth) {
+    const g = growth || {};
+    const is7d = adminState.growthRange === 7;
+    const totals = (is7d ? g.last7d : g.last30d) || {};
+    const rates = (is7d ? g.rates7d : g.rates30d) || {};
+    const badges = Array.isArray(is7d ? g.healthBadges7d : g.healthBadges30d)
+      ? (is7d ? g.healthBadges7d : g.healthBadges30d)
+      : [];
+    const attrRows = Array.isArray(is7d ? g.attribution7d : g.attribution30d)
+      ? (is7d ? g.attribution7d : g.attribution30d)
+      : [];
+
+    const visits = Number(totals.visits || 0);
+    const rooms = Number(totals.roomsCreated || 0);
+    const activated = Number(totals.activatedRooms || 0);
+    const completed = Number(totals.completedGames || 0);
+    const replays = Number(totals.replays || 0);
+    const shares = Number(totals.shareClicks || 0);
+    const repeatHosts = Number(totals.repeatHosts || 0);
+
+    const statusMeta = (st) => {
+      if (st === "go") return { cls: "is-go", icon: "✅", text: "Go" };
+      if (st === "watch") return { cls: "is-watch", icon: "⚠️", text: "Watch" };
+      if (st === "no-go") return { cls: "is-nogo", icon: "🛑", text: "No-Go" };
+      return { cls: "is-pending", icon: "⏳", text: "Collecting" };
+    };
+
+    const steps = [
+      { label: "Landing", sub: "Unique visits", count: visits, conv: null, convLabel: "" },
+      { label: "Room Created", sub: "Host lobbies", count: rooms, conv: rates.visitToRoomPct, convLabel: "of visits" },
+      { label: "Activated", sub: "2+ players & 1+ rd", count: activated, conv: rates.roomToActivatedPct, convLabel: "of rooms" },
+      { label: "Completed", sub: "Reached finished", count: completed, conv: rates.activatedToCompletedPct, convLabel: "of activated" },
+      { label: "Replays", sub: "Play again / switch", count: replays, conv: rates.completedToReplayPct, convLabel: "of completed" },
+    ];
+
+    return `
+      <div class="admin-panel admin-growth-panel">
+        <div class="admin-panel-head">
+          <div>
+            <h2>Growth &amp; Attribution Funnel</h2>
+            <p class="admin-panel-sub">Privacy-safe first-touch UTM/referrer attribution &amp; Go/No-Go conversion gates (${is7d ? "last 7 days" : "last 30 days"}, UTC)</p>
+          </div>
+          <div class="admin-chart-controls">
+            <div class="admin-seg">
+              <button class="admin-seg-btn ${is7d ? "active" : ""}" data-growth-range="7">7d</button>
+              <button class="admin-seg-btn ${!is7d ? "active" : ""}" data-growth-range="30">30d</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Go / No-Go Health Badges -->
+        <div class="admin-health-badges">
+          ${badges
+            .map((b) => {
+              const sm = statusMeta(b.status);
+              return `
+                <div class="admin-health-badge ${sm.cls}" title="Target: ${esc(b.targetLabel)} (${fmtNum(b.numerator)} / ${fmtNum(b.denominator)})">
+                  <div class="admin-health-badge-top">
+                    <span class="admin-health-badge-lbl">${esc(b.label)}</span>
+                    <span class="admin-health-pill ${sm.cls}">${sm.icon} ${sm.text}</span>
+                  </div>
+                  <div class="admin-health-badge-val">${fmtPct(b.valuePct)}</div>
+                  <div class="admin-health-badge-sub">${fmtNum(b.numerator)} / ${fmtNum(b.denominator)} · Goal ${esc(b.targetLabel)}</div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+
+        <!-- 5-Step Conversion Funnel -->
+        <div class="admin-funnel-strip">
+          ${steps
+            .map(
+              (st, idx) => `
+            ${idx > 0 ? `<div class="admin-funnel-arrow" aria-hidden="true">→</div>` : ""}
+            <div class="admin-funnel-step">
+              <div class="admin-funnel-step-lbl">${esc(st.label)}</div>
+              <div class="admin-funnel-step-val">${fmtNum(st.count)}</div>
+              <div class="admin-funnel-step-sub">${esc(st.sub)}</div>
+              ${
+                st.convLabel
+                  ? `<div class="admin-funnel-step-rate"><strong>${fmtPct(st.conv)}</strong> ${esc(st.convLabel)}</div>`
+                  : `<div class="admin-funnel-step-rate"><strong>${fmtPct(rates.visitToActivatedPct)}</strong> visit → activated</div>`
+              }
+            </div>
+          `
+            )
+            .join("")}
+        </div>
+
+        <!-- Secondary Growth Signals -->
+        <div class="admin-growth-meta-row">
+          <div class="admin-growth-stat-chip">
+            <span class="admin-muted">Share Clicks</span>
+            <strong>${fmtNum(shares)}</strong>
+            <span class="admin-muted">(${fmtPct(rates.sharePerRoomPct)} / room)</span>
+          </div>
+          <div class="admin-growth-stat-chip">
+            <span class="admin-muted">Repeat Hosts</span>
+            <strong>${fmtNum(repeatHosts)}</strong>
+            <span class="admin-muted">(${fmtPct(rates.repeatHostPct)} of rooms)</span>
+          </div>
+          <div class="admin-growth-stat-chip">
+            <span class="admin-muted">Today (UTC)</span>
+            <strong>${fmtNum(g.today?.visits)}</strong> visits · <strong>${fmtNum(g.today?.roomsCreated)}</strong> rooms · <strong>${fmtNum(g.today?.activatedRooms)}</strong> activated
+          </div>
+        </div>
+
+        <!-- UTM / Referrer Attribution Breakdown Table -->
+        <div class="admin-growth-subhead">
+          <h3>Attribution Breakdown (UTM Source / Campaign / Referrer)</h3>
+        </div>
+        ${
+          attrRows.length === 0
+            ? `<div class="admin-empty">No attributed visits or rooms recorded in this window yet.</div>`
+            : `<div class="admin-table-wrap">
+                 <table class="admin-table">
+                   <thead>
+                     <tr>
+                       <th>Source</th>
+                       <th>Medium</th>
+                       <th>Campaign</th>
+                       <th>Referrer</th>
+                       <th>Visits</th>
+                       <th>Rooms</th>
+                       <th>Activated (2+p)</th>
+                       <th>Activation %</th>
+                       <th>Completed</th>
+                       <th>Replays</th>
+                       <th>Shares</th>
+                     </tr>
+                   </thead>
+                   <tbody>
+                     ${attrRows
+                       .map(
+                         (row) => `
+                       <tr>
+                         <td><strong>${esc(row.utmSource || (row.referrerHost ? "referral" : "direct"))}</strong></td>
+                         <td class="admin-muted">${esc(row.utmMedium || "—")}</td>
+                         <td>${row.utmCampaign ? `<code class="admin-branch-code">${esc(row.utmCampaign)}</code>` : `<span class="admin-muted">—</span>`}</td>
+                         <td class="admin-muted">${esc(row.referrerHost || "—")}</td>
+                         <td>${fmtNum(row.visits)}</td>
+                         <td>${fmtNum(row.roomsCreated)}</td>
+                         <td><strong>${fmtNum(row.activatedRooms)}</strong></td>
+                         <td>${fmtPct(row.activationRatePct)}</td>
+                         <td>${fmtNum(row.completedGames)}</td>
+                         <td>${fmtNum(row.replays)}</td>
+                         <td>${fmtNum(row.shareClicks)}</td>
+                       </tr>
+                     `
+                       )
+                       .join("")}
+                   </tbody>
+                 </table>
+               </div>`
+        }
+      </div>
+    `;
   }
 
   function renderTimelineChart(timeline) {
@@ -1259,6 +1425,9 @@
           }
         </div>
 
+        <!-- Growth & Attribution Funnel -->
+        ${renderGrowthFunnelPanel(d.growth)}
+
         <!-- Daily Activity Chart -->
         ${renderTimelineChart(d.timeline)}
 
@@ -2005,6 +2174,13 @@
     document.querySelectorAll("[data-admin-range]").forEach((btn) => {
       btn.addEventListener("click", () => {
         adminState.rangeDays = Number(btn.dataset.adminRange) === 30 ? 30 : 14;
+        repaint();
+      });
+    });
+
+    document.querySelectorAll("[data-growth-range]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        adminState.growthRange = Number(btn.dataset.growthRange) === 7 ? 7 : 30;
         repaint();
       });
     });
