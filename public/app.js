@@ -498,7 +498,7 @@
       leaveBtn.classList.add("hidden");
       editNameBtn.classList.add("hidden");
       navArcade.classList.toggle("hidden", state.view === "arcade" && !state.pendingJoinCode);
-      navAdmin?.classList.toggle("hidden", !state.isOwnerAdmin || inActiveGame);
+      navAdmin?.classList.toggle("hidden", !state.isOwnerAdmin || Boolean(state.serverInfo?.isStaging) || inActiveGame);
       navAdmin?.classList.toggle("is-active", state.view === "admin");
       navFeedback?.classList.toggle("hidden", inActiveGame);
       navFeedback?.classList.toggle("is-active", state.view === "feedback");
@@ -2640,6 +2640,11 @@
     const pathname = window.location.pathname || "/";
 
     if (pathname === "/admin" || pathname === "/analytics") {
+      if (state.serverInfo?.isStaging) {
+        const prodUrl = (state.serverInfo.productionUrl || "https://chillinwithchai.fun").replace(/\/+$/, "");
+        window.location.replace(`${prodUrl}/admin#releases`);
+        return;
+      }
       state.view = "admin";
       state.customFrameGame = null;
       clearPendingJoin();
@@ -3176,7 +3181,7 @@
       render();
     });
     document.getElementById("btn-nav-admin")?.addEventListener("click", () => {
-      if (!state.isOwnerAdmin) return;
+      if (!state.isOwnerAdmin || state.serverInfo?.isStaging) return;
       stopBubbleGame();
       clearPendingJoin();
       state.view = "admin";
@@ -3273,15 +3278,17 @@
     window.ChaiFeedback?.loadOpenIssues(false);
 
     window.ChaiAdminOnAuthChange = (authed) => {
-      state.isOwnerAdmin = Boolean(authed);
+      state.isOwnerAdmin = Boolean(authed) && !state.serverInfo?.isStaging;
       updateTopbar();
     };
-    apiFetch("/api/analytics/config").then((res) => {
-      if (res.ok && res.data?.authenticated) {
-        state.isOwnerAdmin = true;
-        updateTopbar();
-      }
-    }).catch(() => {});
+    if (!state.serverInfo?.isStaging) {
+      apiFetch("/api/analytics/config").then((res) => {
+        if (res.ok && res.data?.authenticated) {
+          state.isOwnerAdmin = true;
+          updateTopbar();
+        }
+      }).catch(() => {});
+    }
 
     const urlRoom = extractRoomCodeFromLocation();
 

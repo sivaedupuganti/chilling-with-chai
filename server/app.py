@@ -106,9 +106,7 @@ def is_staging_env() -> bool:
 
 def is_passcode_fallback_allowed() -> bool:
     flag = (os.environ.get("ALLOW_ADMIN_PASSCODE_FALLBACK") or "").strip().lower()
-    if flag in ("1", "true", "yes"):
-        return True
-    return is_staging_env()
+    return flag in ("1", "true", "yes")
 
 
 def _parse_pr_numbers(raw: str) -> List[int]:
@@ -1216,6 +1214,16 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self._send_json(200, get_health_payload())
             return
 
+        if pathname.startswith("/api/analytics/") and is_staging_env():
+            self._send_json(
+                404,
+                {
+                    "error": "Admin and analytics are only available on Production.",
+                    "productionAdminUrl": f"{PRODUCTION_URL}/admin#releases",
+                },
+            )
+            return
+
         if pathname == "/api/analytics/config":
             if not self._check_rate_limit("analytics_cfg", self._client_ip(), 120, 60, strike=False):
                 return
@@ -1266,6 +1274,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                     ),
                     "lanIp": get_lan_ip(),
                     "port": PORT,
+                    "isStaging": is_staging_env(),
+                    "productionUrl": PRODUCTION_URL,
                 },
             )
             return
@@ -1513,7 +1523,17 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "Invalid JSON body."})
             return
 
-        # --- Admin Analytics Auth & Controls (strictly owner-only) ---
+        # --- Admin Analytics Auth & Controls (strictly owner-only, Production only) ---
+        if pathname.startswith("/api/analytics/") and is_staging_env():
+            self._send_json(
+                404,
+                {
+                    "error": "Admin and analytics are only available on Production.",
+                    "productionAdminUrl": f"{PRODUCTION_URL}/admin#releases",
+                },
+            )
+            return
+
         if pathname == "/api/analytics/login":
             client_ip = self._client_ip()
             if not self._check_rate_limit("analytics_login", client_ip, 12, 60, strike=True):

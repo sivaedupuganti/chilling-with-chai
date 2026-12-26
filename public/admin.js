@@ -373,9 +373,6 @@
     const fb = d.feedback || {};
     const maxPlays = Math.max(1, ...games.map((g) => Number(g.plays || 0)));
     const updatedStr = d.generatedAt ? new Date(d.generatedAt).toLocaleTimeString() : "";
-    const onStaging =
-      Boolean(dep.isStaging) ||
-      (Boolean(dep.stagingUrl) && window.location.origin === dep.stagingUrl);
     const currentRev = h.revision || "local";
     const gitRef = dep.gitRef || h.gitRef || "";
     const gitSha = dep.gitSha || h.gitSha || "";
@@ -411,7 +408,7 @@
       } else if (hash === "analytics" || qTab === "analytics") {
         adminState.activeTab = "analytics";
       } else {
-        adminState.activeTab = onStaging ? "releases" : "analytics";
+        adminState.activeTab = "analytics";
       }
     }
     const isReleasesTab = adminState.activeTab === "releases";
@@ -643,7 +640,7 @@
             <div class="admin-status-row">
               <span class="admin-live-pill ${h.draining ? "is-draining" : ""}">
                 <span class="admin-live-dot"></span>
-                ${h.draining ? "Draining" : onStaging ? "Staging" : "Live"} · ${esc(currentRev)}
+                ${h.draining ? "Draining" : "Live"} · ${esc(currentRev)}
               </span>
               ${gitRef ? `<span class="admin-meta-chip">Branch: <code>${esc(gitRef)}</code></span>` : ""}
               ${

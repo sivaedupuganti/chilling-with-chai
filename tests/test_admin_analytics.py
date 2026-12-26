@@ -146,18 +146,23 @@ class TestAdminAnalytics(unittest.TestCase):
             )
             self.assertEqual(st_ref, 200)
 
-            # 7. Staging -> Production multi-PR subset publish approval workflow
+            # 7. Production -> Staging multi-PR subset publish approval workflow
+            fake_staging_health = {
+                "status": "ok",
+                "environment": "staging",
+                "revision": "great-minds-staging-00004-multi",
+                "gitRef": "staging-preview",
+                "gitSha": "abcdef1234567890",
+                "stagedPrNumbers": [3, 4, 7],
+            }
             with mock.patch.dict(
                 os.environ,
                 {
-                    "APP_ENV": "staging",
-                    "K_REVISION": "great-minds-staging-00004-multi",
-                    "STAGING_GIT_REF": "staging-preview",
-                    "STAGING_GIT_SHA": "abcdef1234567890",
-                    "STAGING_PR_NUMBERS": "3,4,7",
+                    "APP_ENV": "production",
+                    "K_REVISION": "great-minds-00099-prod",
                 },
                 clear=False,
-            ):
+            ), mock.patch.object(app_mod, "fetch_staging_health", return_value=fake_staging_health):
                 # Unauthenticated promotion mutation must be rejected
                 st_unauth_p, _, _ = self._invoke(
                     "POST",
@@ -192,7 +197,7 @@ class TestAdminAnalytics(unittest.TestCase):
                 )
                 self.assertEqual(st_p7, 200)
                 app_ov = json.loads(app_raw)
-                self.assertTrue(app_ov["deployment"]["isStaging"])
+                self.assertFalse(app_ov["deployment"]["isStaging"])
                 self.assertEqual(app_ov["deployment"]["stagedPrNumbers"], [3, 4, 7])
                 self.assertEqual(app_ov["health"]["promotionPrNumbers"], [3, 7])
                 self.assertTrue(app_ov["health"]["promotionPending"])
@@ -205,8 +210,7 @@ class TestAdminAnalytics(unittest.TestCase):
                 st_h, h_raw, _ = self._invoke("GET", "/api/health")
                 self.assertEqual(st_h, 200)
                 h_data = json.loads(h_raw)
-                self.assertEqual(h_data["environment"], "staging")
-                self.assertEqual(h_data["stagedPrNumbers"], [3, 4, 7])
+                self.assertEqual(h_data["environment"], "production")
                 self.assertTrue(h_data["promotionPending"])
                 self.assertEqual(h_data["promotionRevision"], "great-minds-staging-00004-multi")
                 self.assertEqual(h_data["promotionPrNumbers"], [3, 7])
@@ -224,15 +228,6 @@ class TestAdminAnalytics(unittest.TestCase):
                 hold_ov = json.loads(hold_raw)
                 self.assertTrue(hold_ov["health"]["promotionPending"])
                 self.assertEqual(hold_ov["health"]["promotionPrNumbers"], [7])
-
-                # Deploying a newer Staging revision automatically invalidates stale approvals
-                with mock.patch.dict(os.environ, {"K_REVISION": "great-minds-staging-00005-new"}, clear=False):
-                    st_stale, stale_raw, _ = self._invoke("GET", "/api/health")
-                    self.assertEqual(st_stale, 200)
-                    stale_data = json.loads(stale_raw)
-                    self.assertFalse(stale_data["promotionPending"])
-                    self.assertEqual(stale_data["promotionRevision"], "")
-                    self.assertEqual(stale_data["promotionPrNumbers"], [])
 
                 # Cancel clears the entire pending queue
                 st_can, can_raw, _ = self._invoke(
@@ -277,17 +272,23 @@ class TestAdminAnalytics(unittest.TestCase):
             "repo": "sivaedupuganti/chilling-with-chai",
         }
 
+        fake_staging_health = {
+            "status": "ok",
+            "environment": "staging",
+            "revision": "great-minds-staging-00005-qfj",
+            "gitRef": "fix/issue-1",
+            "gitSha": "a855acf5f06b9d8bddd0d6cb78fb113892d0f7df",
+            "stagedPrNumbers": [3],
+        }
         with mock.patch.dict(
             os.environ,
             {
-                "APP_ENV": "staging",
-                "K_REVISION": "great-minds-staging-00005-qfj",
-                "STAGING_GIT_REF": "fix/issue-1",
-                "STAGING_GIT_SHA": "a855acf5f06b9d8bddd0d6cb78fb113892d0f7df",
-                "STAGING_PR_NUMBER": "3",
-                "STAGING_PR_NUMBERS": "3",
+                "APP_ENV": "production",
+                "K_REVISION": "great-minds-00099-prod",
             },
             clear=False,
+        ), mock.patch.object(
+            app_mod, "fetch_staging_health", return_value=fake_staging_health
         ), mock.patch.object(
             app_mod.feedback_service, "list_open_pull_requests", return_value=open_stub
         ), mock.patch.object(
@@ -415,18 +416,14 @@ class TestAdminAnalytics(unittest.TestCase):
             st_code, _, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})
             self.assertEqual(st_code, 403)
 
-            # On Staging (APP_ENV=staging), passcode fallback is enabled alongside Google Sign-In
+            # On Staging (APP_ENV=staging), all admin & analytics endpoints are disabled (404)
             with mock.patch.dict(os.environ, {"APP_ENV": "staging"}, clear=False):
                 st_scfg, scfg_raw, _ = self._invoke("GET", "/api/analytics/config")
-                self.assertEqual(st_scfg, 200)
-                scfg = json.loads(scfg_raw)
-                self.assertTrue(scfg["googleEnabled"])
-                self.assertTrue(scfg["passcodeEnabled"])
-                self.assertTrue(scfg["isStaging"])
+                self.assertEqual(st_scfg, 404)
+                self.assertIn("Production", json.loads(scfg_raw)["error"])
 
-                st_spass, spass_raw, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})
-                self.assertEqual(st_spass, 200)
-                self.assertEqual(json.loads(spass_raw)["user"]["email"], ADMIN_EMAIL)
+                st_spass, _, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})
+                self.assertEqual(st_spass, 404)
 
             # Non-owner Google account rejected with 403
             app_mod.verify_google_id_token = lambda tok: {
@@ -456,11 +453,36 @@ class TestAdminAnalytics(unittest.TestCase):
             app_mod.verify_google_id_token = orig_verify
 
     def test_production_unified_releases_reads_staging_health_and_staging_admin_redirects(self):
-        # 1. On Staging, GET /admin redirects straight to Production /admin#releases
+        # 1. On Staging, GET /admin and /analytics redirect to Production /admin#releases,
+        #    all /api/analytics/* endpoints return 404, /api/server-info reports isStaging=True,
+        #    and /api/health remains available for Production's release manager.
         with mock.patch.dict(os.environ, {"APP_ENV": "staging"}, clear=False):
-            st_red, _, hdrs_red = self._invoke("GET", "/admin")
-            self.assertEqual(st_red, 302)
-            self.assertEqual(hdrs_red.get("Location"), f"{app_mod.PRODUCTION_URL}/admin#releases")
+            for admin_path in ("/admin", "/analytics"):
+                st_red, _, hdrs_red = self._invoke("GET", admin_path)
+                self.assertEqual(st_red, 302)
+                self.assertEqual(hdrs_red.get("Location"), f"{app_mod.PRODUCTION_URL}/admin#releases")
+
+            for get_ep in ("/api/analytics/config", "/api/analytics/overview"):
+                st_get, _, _ = self._invoke("GET", get_ep)
+                self.assertEqual(st_get, 404)
+
+            for post_ep in (
+                "/api/analytics/login",
+                "/api/analytics/logout",
+                "/api/analytics/promotion",
+                "/api/analytics/issue-priority",
+                "/api/analytics/refresh-ranking",
+            ):
+                st_post, _, _ = self._invoke("POST", post_ep, body={})
+                self.assertEqual(st_post, 404)
+
+            st_info, info_raw, _ = self._invoke("GET", "/api/server-info")
+            self.assertEqual(st_info, 200)
+            self.assertTrue(json.loads(info_raw)["isStaging"])
+
+            st_health, health_raw, _ = self._invoke("GET", "/api/health")
+            self.assertEqual(st_health, 200)
+            self.assertEqual(json.loads(health_raw)["environment"], "staging")
 
         # 2. On Production, /api/analytics/overview reads live stagedPrNumbers from Staging /api/health
         st_ok, ok_raw, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})

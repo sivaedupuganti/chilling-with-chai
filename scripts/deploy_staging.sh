@@ -223,7 +223,7 @@ gcloud run deploy "$SERVICE" \
   --concurrency "$CONCURRENCY" \
   --memory "$MEMORY" \
   --max-instances "$MAX_INSTANCES" \
-  --update-env-vars "^@^APP_ENV=staging@ALLOW_ADMIN_PASSCODE_FALLBACK=1@PRODUCTION_URL=${PRODUCTION_URL}@STAGING_URL=${STAGING_URL}@STAGING_GIT_REF=${GIT_REF}@STAGING_GIT_SHA=${GIT_SHA}@STAGING_PR_NUMBER=${PR_NUMBER}@STAGING_PR_NUMBERS=${STAGED_PR_NUMBERS}" \
+  --update-env-vars "^@^APP_ENV=staging@ALLOW_ADMIN_PASSCODE_FALLBACK=0@PRODUCTION_URL=${PRODUCTION_URL}@STAGING_URL=${STAGING_URL}@STAGING_GIT_REF=${GIT_REF}@STAGING_GIT_SHA=${GIT_SHA}@STAGING_PR_NUMBER=${PR_NUMBER}@STAGING_PR_NUMBERS=${STAGED_PR_NUMBERS}" \
   --quiet
 
 RESOLVED_URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format='value(status.url)')"
@@ -249,7 +249,7 @@ echo "   /api/arcade/games -> ${GAMES_COUNT} published games OK"
 echo ""
 echo "✅ Isolated Staging deployment complete!"
 echo "   Staging URL:       ${TARGET_URL}"
-echo "   Staging Admin URL: ${TARGET_URL}/admin"
+echo "   Release Manager:   ${PRODUCTION_URL}/admin#releases"
 echo "   Ref / Commit:      ${GIT_REF} (${GIT_SHA:0:7})"
 if [[ -n "$STAGED_PR_NUMBERS" ]]; then
   echo "   Included PR(s):    #${STAGED_PR_NUMBERS//,/, #}"
