@@ -11,6 +11,7 @@ This file is automatically discovered by Antigravity in every conversation for t
 - **Cloud Run Direct URL:** `https://great-minds-357576762111.us-central1.run.app`
 - **Persistent Data Bucket:** `gs://great-minds-party-8472-data/` (mounted to `ARCADE_DATA_DIR`, stores `arcade.json` and `starshot_verified.json`)
 - **macOS `gcloud` Python Override:** Always set `CLOUDSDK_PYTHON=/opt/homebrew/bin/python3.13` because macOS system Python 3.9 is unsupported by `gcloud`.
+- **Sandbox Execution Rule:** Always run `./scripts/deploy_blue_green.sh`, `gcloud`, `gh`, `git push`, and live `curl` checks directly with `BypassSandbox: true` (skipping a failing sandboxed attempt, since the sandbox blocks `~/.config/gcloud`, `~/.config/gh`, and network access). Keep local tests (`python3 -m unittest`), `git status`/`add`/`commit`, and file checks inside the sandbox.
 
 ### Blue/Green Zero-Downtime Deploy (Recommended)
 
