@@ -1,9 +1,11 @@
 (() => {
   const STORAGE_KEY = "great_minds_session_v1";
+  const THEME_STORAGE_KEY = "cwc_theme";
 
   const state = {
     view: "arcade", // 'arcade' | 'feedback' | 'bubble' | 'custom'
     clientId: null,
+    theme: "light",
     customFrameGame: null, // { id, title, mode }
     arcadeGames: [],
     rankingDate: "",
@@ -80,6 +82,50 @@
         })
       );
     } catch {}
+  }
+
+  function getSavedTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "dark" || saved === "light") return saved;
+    } catch {}
+    return null;
+  }
+
+  function getPreferredTheme() {
+    const saved = getSavedTheme();
+    if (saved) return saved;
+    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      return "dark";
+    }
+    return "light";
+  }
+
+  function updateThemeButton() {
+    const themeBtn = document.getElementById("btn-theme");
+    if (!themeBtn) return;
+    const isDark = state.theme === "dark";
+    themeBtn.textContent = isDark ? "☀️" : "🌙";
+    const label = isDark ? "Switch to light mode" : "Switch to dark mode";
+    themeBtn.title = label;
+    themeBtn.setAttribute("aria-label", label);
+    themeBtn.setAttribute("aria-pressed", isDark ? "true" : "false");
+  }
+
+  function applyTheme(theme, persist = false) {
+    const normalized = theme === "dark" ? "dark" : "light";
+    state.theme = normalized;
+    document.documentElement.dataset.theme = normalized;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", normalized === "dark" ? "#0b1120" : "#F7F7F5");
+    }
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, normalized);
+      } catch {}
+    }
+    updateThemeButton();
   }
 
   function esc(str) {
@@ -459,6 +505,7 @@
       ingameFeedback?.classList.toggle("hidden", !inActiveGame);
     }
     muteBtn.textContent = state.muted ? "🔇" : "🔊";
+    updateThemeButton();
   }
 
   // --- Views: Arcade Hub ---
@@ -3168,6 +3215,24 @@
       }
     });
 
+    document.getElementById("btn-theme")?.addEventListener("click", () => {
+      applyTheme(state.theme === "dark" ? "light" : "dark", true);
+    });
+
+    if (window.matchMedia) {
+      const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
+      const onSchemeChange = (e) => {
+        if (!getSavedTheme()) {
+          applyTheme(e.matches ? "dark" : "light", false);
+        }
+      };
+      if (darkMedia.addEventListener) {
+        darkMedia.addEventListener("change", onSchemeChange);
+      } else if (darkMedia.addListener) {
+        darkMedia.addListener(onSchemeChange);
+      }
+    }
+
     document.getElementById("btn-mute")?.addEventListener("click", () => {
       state.muted = !state.muted;
       window.soundFX.setMuted(state.muted);
@@ -3190,6 +3255,7 @@
   }
 
   async function init() {
+    applyTheme(getPreferredTheme(), false);
     const saved = loadSession();
     state.clientId = saved.clientId || genId();
     state.muted = Boolean(saved.muted);

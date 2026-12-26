@@ -10,13 +10,29 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Chilling with Chai — Party Games</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("cwc_theme");
+          var theme =
+            saved === "dark" || saved === "light"
+              ? saved
+              : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+          document.documentElement.dataset.theme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", theme === "dark" ? "#0b1120" : "#F7F7F5");
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=18" />
+    <link rel="stylesheet" href="/styles.css?v=19" />
   </head>
   <body>
     <canvas id="confetti-canvas" aria-hidden="true"></canvas>
@@ -49,6 +65,7 @@
             <span class="improve-pill-text">Help improve</span>
           </button>
           <button id="btn-rules" class="icon-btn" title="How to play" aria-label="How to play">?</button>
+          <button id="btn-theme" class="icon-btn" title="Switch to dark mode" aria-label="Switch to dark mode" aria-pressed="false">🌙</button>
           <button id="btn-mute" class="icon-btn" title="Toggle sound" aria-label="Toggle sound">🔊</button>
           <button id="btn-leave" class="icon-btn hidden" title="Leave room" aria-label="Leave room">✕</button>
         </div>
@@ -150,6 +167,6 @@
     <script src="/starshot.js?v=1"></script>
     <script src="/feedback.js?v=3"></script>
     <script src="/admin.js?v=6"></script>
-    <script src="/app.js?v=22"></script>
+    <script src="/app.js?v=23"></script>
   </body>
 </html>
