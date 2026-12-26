@@ -1401,6 +1401,7 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
                     "id": e["id"],
                     "text": e["text"],
                     "isMine": e["playerId"] == viewer_id,
+                    "votedByMe": bool(viewer_id) and (viewer_id in e.get("votes", [])),
                     # Reveal author only after voting finishes
                     "playerId": "" if is_voting else e["playerId"],
                     "votes": len(e["votes"]) if not is_voting else 0,

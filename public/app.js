@@ -1851,6 +1851,7 @@
   function renderVoting(room) {
     const me = getMe();
     const votedCount = room.players.filter((p) => p.voted).length;
+    const myVoted = Boolean(me?.voted);
     return `
       <section class="stage-stack">
         ${
@@ -1861,15 +1862,18 @@
         <div class="reveal-banner">
           <h2>Vote for your favorite!</h2>
           <p>${esc(room.currentPrompt?.text || "")} • ${votedCount}/${room.players.length} voted</p>
+          ${myVoted ? `<div class="vote-status" role="status">Vote locked in ✓ — waiting for remaining players</div>` : ""}
         </div>
         <div class="vote-grid">
           ${(room.voteEntries || [])
             .map((e) => {
               const mine = e.isMine;
+              const votedByMe = Boolean(e.votedByMe);
               return `
-                <button class="vote-card ${me?.voted ? "" : ""}" data-vote-id="${esc(e.id)}" ${!me || mine ? "disabled" : ""}>
+                <button class="vote-card ${votedByMe ? "voted" : ""}" data-vote-id="${esc(e.id)}" aria-pressed="${votedByMe ? "true" : "false"}" ${!me || mine ? "disabled" : ""}>
                   <div>"${esc(e.text)}"</div>
-                  ${mine ? `<div style="font-size:0.78rem; color:var(--ink-soft); margin-top:6px;">(Your answer)</div>` : ""}
+                  ${votedByMe ? `<div class="vote-badge">✓ Your Vote</div>` : ""}
+                  ${mine ? `<div class="vote-own-note">(Your answer)</div>` : ""}
                 </button>
               `;
             })
