@@ -1484,7 +1484,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                         broadcast_room(room)
             return
 
-        if pathname in ("/admin", "/analytics") and is_staging_env() and PRODUCTION_URL:
+        if pathname in ("/admin", "/analytics", "/releases", "/issues") and is_staging_env() and PRODUCTION_URL:
             self.send_response(302)
             self.send_header("Location", f"{PRODUCTION_URL}/admin#releases")
             self.send_header("Content-Length", "0")
@@ -1493,7 +1493,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        if pathname in ("/", "/tv", "/play", "/host", "/feedback", "/report", "/bugs", "/ideas", "/studio", "/invites", "/admin", "/analytics") or pathname.startswith(("/studio/", "/game/", "/room/", "/play/")):
+        if pathname in ("/", "/tv", "/play", "/host", "/feedback", "/report", "/bugs", "/ideas", "/studio", "/invites", "/admin", "/analytics", "/releases", "/issues") or pathname.startswith(("/studio/", "/game/", "/room/", "/play/")):
             self._serve_file(PUBLIC_DIR / "index.html")
             return
 

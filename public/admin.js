@@ -403,30 +403,102 @@
     if (!adminState.activeTab) {
       const hash = (window.location.hash || "").replace(/^#/, "").toLowerCase();
       const qTab = new URLSearchParams(window.location.search).get("tab")?.toLowerCase() || "";
-      if (hash === "releases" || qTab === "releases" || hash === "changes" || qTab === "changes") {
+      const path = (window.location.pathname || "").toLowerCase();
+      if (
+        hash === "releases" ||
+        qTab === "releases" ||
+        hash === "changes" ||
+        qTab === "changes" ||
+        path === "/releases" ||
+        path === "/issues"
+      ) {
         adminState.activeTab = "releases";
       } else if (hash === "analytics" || qTab === "analytics") {
         adminState.activeTab = "analytics";
       } else {
         adminState.activeTab = "analytics";
       }
+      window.ChaiAdminOnTabChange?.(adminState.activeTab);
     }
     const isReleasesTab = adminState.activeTab === "releases";
 
     const sortIcon = (col) =>
       adminState.sortBy === col ? (adminState.sortDir === "asc" ? " ▲" : " ▼") : "";
 
+    const extractIssueNumberForPr = (pr) => {
+      const branchMatch = String(pr.branch || "").match(/issue[-_/]?(\d+)/i);
+      if (branchMatch) return Number(branchMatch[1]);
+      const titleMatch = String(pr.title || "").match(/#(\d+)/);
+      if (titleMatch) return Number(titleMatch[1]);
+      const summaryMatch = String(pr.summary || "").match(/(?:fixes|closes|resolves)\s+#(\d+)/i);
+      if (summaryMatch) return Number(summaryMatch[1]);
+      return 0;
+    };
+
+    const prByIssueNum = new Map();
+    const matchedPrNums = new Set();
+    openPrs.forEach((pr) => {
+      const linkedIssue = extractIssueNumberForPr(pr);
+      if (linkedIssue > 0 && !prByIssueNum.has(linkedIssue)) {
+        prByIssueNum.set(linkedIssue, pr);
+      }
+    });
+
+    const unifiedRows = openIssues.map((issue) => {
+      const num = Number(issue.number || 0);
+      const pr = num > 0 ? prByIssueNum.get(num) || null : null;
+      if (pr) matchedPrNums.add(Number(pr.number));
+      return { issue, pr };
+    });
+
+    openPrs.forEach((pr) => {
+      if (!matchedPrNums.has(Number(pr.number))) {
+        unifiedRows.push({ issue: null, pr });
+      }
+    });
+
+    const priorityRank = (issue) => {
+      if (!issue) return 99;
+      const p = String(issue.priority || "").toUpperCase();
+      if (p === "P0") return 0;
+      if (p === "P1") return 1;
+      if (issue.isPrioritized || p) return 2;
+      return 3;
+    };
+
+    unifiedRows.sort((a, b) => {
+      const score = (row) => {
+        if (row.pr?.approved) return 0;
+        if (row.pr?.onStaging) return 1;
+        if (row.pr) return 2;
+        if (row.issue?.isPrioritized || row.issue?.priority) return 3;
+        return 4;
+      };
+      const diff = score(a) - score(b);
+      if (diff !== 0) return diff;
+      const pDiff = priorityRank(a.issue) - priorityRank(b.issue);
+      if (pDiff !== 0) return pDiff;
+      const vDiff = Number(b.issue?.votes || 0) - Number(a.issue?.votes || 0);
+      if (vDiff !== 0) return vDiff;
+      return Number(a.issue?.number || a.pr?.number || 0) - Number(b.issue?.number || b.pr?.number || 0);
+    });
+
     const renderReleasesView = () => `
         <div class="admin-panel">
           <div class="admin-panel-head">
             <div>
-              <h2>Change Management — 6 PM Publish Queue</h2>
-              <p class="admin-panel-sub">Review each change deployed on Staging and mark only the PRs you want promoted to Production at 6:00 PM. (${approvedPrNumbers.length} of ${stagedOpenPrs.length} staged PR${stagedOpenPrs.length === 1 ? "" : "s"} approved)</p>
+              <h2>Issues &amp; Releases</h2>
+              <p class="admin-panel-sub">Triage open requests for the 9:00 AM daily fixer, check Staging preview status, and mark staged PRs for the 6:00 PM Production rollout — all in one table. (${prioritizedIssuesCount} of ${openIssues.length} open request${openIssues.length === 1 ? "" : "s"} prioritized · ${approvedPrNumbers.length} of ${stagedOpenPrs.length} staged PR${stagedOpenPrs.length === 1 ? "" : "s"} approved)</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               ${
                 dep.stagingUrl
                   ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.stagingUrl)}" target="_blank" rel="noopener">🧪 Open Staging Preview ↗</a>`
+                  : ""
+              }
+              ${
+                fb.repoIssuesUrl
+                  ? `<a class="btn btn-ghost btn-sm" href="${esc(fb.repoIssuesUrl)}" target="_blank" rel="noopener">GitHub Issues ↗</a>`
                   : ""
               }
               ${
@@ -442,7 +514,7 @@
             </div>
           </div>
 
-          <div class="admin-cap-list" style="margin-bottom:16px;">
+          <div class="admin-cap-list" style="margin-bottom:4px;">
             <div class="admin-cap-kv"><span>Production Live</span><strong>🚀 Production · <code>${esc(currentRev)}</code></strong></div>
             ${
               stagingRev || stagingGitRef || stagedPrNumbers.length > 0
@@ -454,137 +526,137 @@
               <span>${
                 isPendingProd
                   ? `<strong>✅ Approved: <code>${esc(approvedSummaryLabel)}</code></strong>${promoTimeStr ? ` <span class="admin-muted">(${esc(promoTimeStr)})</span>` : ""}`
-                  : `<span class="admin-muted">Nothing marked for publish yet — test on Staging and mark individual PRs below.</span>`
+                  : `<span class="admin-muted">Nothing marked for publish yet — verify on Staging and mark individual PRs below.</span>`
               }</span>
             </div>
           </div>
 
           ${
-            openPrs.length === 0
-              ? `<div class="admin-empty">No open pull requests found on GitHub. Deploy PR branches via <code>./scripts/deploy_staging.sh --all-open-prs</code> to preview on Staging and approve them here.</div>`
-              : `<div class="admin-fb-list">
-                   ${openPrs
-                     .map((pr) => {
-                       const prShortSha = pr.sha ? pr.sha.slice(0, 7) : "";
-                       return `
-                     <div class="admin-fb-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;padding:14px 16px;">
-                       <div style="flex:1;min-width:260px;">
-                         <div class="admin-fb-top" style="margin-bottom:6px;gap:8px;flex-wrap:wrap;">
-                           <a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a>
-                           ${
-                             pr.onStaging
-                               ? `<span class="admin-safe-deploy-pill">✓ On Staging</span>`
-                               : `<span class="admin-meta-chip">Not on Staging</span>`
-                           }
-                           ${pr.draft ? `<span class="admin-meta-chip">Draft</span>` : `<span class="admin-meta-chip">Ready</span>`}
-                           <span class="admin-muted"><code>${esc(pr.branch || "—")}</code>${prShortSha ? ` · <code>${esc(prShortSha)}</code>` : ""}</span>
-                         </div>
-                         <div class="admin-fb-title" style="font-size:1rem;font-weight:700;margin-bottom:4px;">
-                           ${esc(pr.title)}
-                         </div>
-                         <div class="admin-muted" style="font-size:0.86rem;line-height:1.45;">
-                           ${
-                             pr.summary
-                               ? esc(pr.summary)
-                               : "No summary provided in PR description — click the PR link to inspect the diff."
-                           }
-                         </div>
-                       </div>
-                       <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;padding-top:2px;">
-                         ${
-                           pr.approved
-                             ? `<span class="admin-safe-deploy-pill">✅ Queued for 6 PM</span>
-                                <button type="button" class="btn btn-ghost btn-sm" data-unapprove-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>Hold</button>`
-                             : pr.onStaging
-                             ? `<button type="button" class="btn btn-teal btn-sm" data-approve-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>✅ Mark Publish</button>`
-                             : `<span class="admin-muted" style="font-size:0.82rem;">Deploy to Staging first</span>`
-                         }
-                       </div>
-                     </div>
-                   `;
-                     })
-                     .join("")}
-                 </div>`
-          }
-        </div>
+            unifiedRows.length === 0
+              ? `<div class="admin-empty">No open requests or pull requests found on GitHub.</div>`
+              : `<div class="admin-table-wrap">
+                   <table class="admin-table admin-releases-table">
+                     <thead>
+                       <tr>
+                         <th>Open Request</th>
+                         <th>Prioritization (9 AM)</th>
+                         <th>Staging Status</th>
+                         <th>Publish (6 PM)</th>
+                       </tr>
+                     </thead>
+                     <tbody>
+                       ${unifiedRows
+                         .map(({ issue, pr }) => {
+                           const num = Number(issue?.number || 0);
+                           const prio = String(issue?.priority || "");
+                           const isPrio = Boolean(issue?.isPrioritized || prio);
+                           const canLabel = Boolean(fb.githubConfigured) && num > 0;
+                           const prShortSha = pr?.sha ? pr.sha.slice(0, 7) : "";
 
-        <div class="admin-panel" style="margin-top:16px;">
-          <div class="admin-panel-head">
-            <div>
-              <h2>Issue Triage — 9 AM Daily Fix Queue</h2>
-              <p class="admin-panel-sub">Only issues confirmed with a priority label (<code>P0</code>, <code>P1</code>, or <code>prioritized</code>) are picked up by the 9:00 AM daily fixer. (${prioritizedIssuesCount} of ${openIssues.length} open issue${openIssues.length === 1 ? "" : "s"} prioritized)</p>
-            </div>
-            ${
-              fb.repoIssuesUrl
-                ? `<a class="btn btn-ghost btn-sm" href="${esc(fb.repoIssuesUrl)}" target="_blank" rel="noopener">All GitHub Issues ↗</a>`
-                : ""
-            }
-          </div>
-          ${
-            openIssues.length === 0
-              ? `<div class="admin-empty">No open GitHub issues found.</div>`
-              : `<div class="admin-fb-list">
-                   ${openIssues
-                     .map((issue) => {
-                       const num = Number(issue.number || 0);
-                       const prio = String(issue.priority || "");
-                       const isPrio = Boolean(issue.isPrioritized || prio);
-                       const hasPr = num > 0 && openPrBranches.has(`fix/issue-${num}`);
-                       const canLabel = Boolean(fb.githubConfigured) && num > 0;
-                       const prioBadge =
-                         prio === "P0"
-                           ? `<span class="admin-safe-deploy-pill" style="background:rgba(239,68,68,0.18);color:#fca5a5;border-color:rgba(239,68,68,0.4);">🔥 P0 · Queued for 9 AM</span>`
-                           : prio === "P1"
-                           ? `<span class="admin-safe-deploy-pill" style="background:rgba(249,115,22,0.18);color:#fdba74;border-color:rgba(249,115,22,0.4);">⚡ P1 · Queued for 9 AM</span>`
-                           : isPrio
-                           ? `<span class="admin-safe-deploy-pill">✅ ${esc(prio || "prioritized")} · Queued for 9 AM</span>`
-                           : `<span class="admin-meta-chip">Needs Triage</span>`;
-                       return `
-                     <div class="admin-fb-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;padding:14px 16px;">
-                       <div style="flex:1;min-width:260px;">
-                         <div class="admin-fb-top" style="margin-bottom:6px;gap:8px;flex-wrap:wrap;">
-                           ${
-                             num > 0
-                               ? `<a href="${esc(issue.url)}" target="_blank" rel="noopener"><strong>Issue #${esc(num)}</strong> ↗</a>`
-                               : `<strong>Local Ask</strong>`
-                           }
-                           ${prioBadge}
-                           <span class="admin-meta-chip">${issue.kind === "bug" ? "🐞 Bug" : "✨ Feature"}</span>
-                           ${issue.game ? `<span class="admin-meta-chip">${esc(issue.game)}</span>` : ""}
-                           ${hasPr ? `<span class="admin-safe-deploy-pill">PR Open</span>` : ""}
-                           <span class="admin-muted">👍 ${esc(issue.votes || 1)}</span>
-                         </div>
-                         <div class="admin-fb-title" style="font-size:1rem;font-weight:700;margin-bottom:4px;">
-                           ${esc(issue.title)}
-                         </div>
-                         ${
-                           issue.summary
-                             ? `<div class="admin-muted" style="font-size:0.86rem;line-height:1.45;">${esc(issue.summary)}</div>`
-                             : ""
-                         }
-                       </div>
-                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;padding-top:2px;">
-                         ${
-                           canLabel
-                             ? `
-                               <button type="button" class="btn ${prio === "P0" ? "btn-teal" : "btn-ghost"} btn-sm" data-set-issue-priority="${esc(num)}" data-priority-val="P0" ${adminState.loading ? "disabled" : ""}>P0</button>
-                               <button type="button" class="btn ${prio === "P1" ? "btn-teal" : "btn-ghost"} btn-sm" data-set-issue-priority="${esc(num)}" data-priority-val="P1" ${adminState.loading ? "disabled" : ""}>P1</button>
-                               <button type="button" class="btn ${prio.toLowerCase() === "prioritized" ? "btn-teal" : "btn-ghost"} btn-sm" data-set-issue-priority="${esc(num)}" data-priority-val="prioritized" ${adminState.loading ? "disabled" : ""}>✓ Prioritize</button>
-                               ${
-                                 isPrio
-                                   ? `<button type="button" class="btn btn-ghost btn-sm" data-set-issue-priority="${esc(num)}" data-priority-val="" ${adminState.loading ? "disabled" : ""}>Clear</button>`
-                                   : ""
-                               }
-                             `
-                             : num > 0
-                             ? `<a class="btn btn-ghost btn-sm" href="${esc(issue.url)}" target="_blank" rel="noopener">Label on GitHub ↗</a>`
-                             : ""
-                         }
-                       </div>
-                     </div>
-                   `;
-                     })
-                     .join("")}
+                           const prioBadge = !issue
+                             ? `<span class="admin-muted">PR only</span>`
+                             : prio === "P0"
+                             ? `<span class="admin-prio-pill is-p0">🔥 P0</span>`
+                             : prio === "P1"
+                             ? `<span class="admin-prio-pill is-p1">⚡ P1</span>`
+                             : isPrio
+                             ? `<span class="admin-safe-deploy-pill">✅ ${esc(prio || "prioritized")}</span>`
+                             : `<span class="admin-meta-chip">Needs Triage</span>`;
+
+                           const requestCell = issue
+                             ? `<div class="admin-rel-meta">
+                                  ${
+                                    num > 0
+                                      ? `<a href="${esc(issue.url)}" target="_blank" rel="noopener"><strong>#${esc(num)}</strong> ↗</a>`
+                                      : `<strong>Local</strong>`
+                                  }
+                                  <span class="admin-meta-chip">${issue.kind === "bug" ? "🐞 Bug" : "✨ Idea"}</span>
+                                  ${issue.game ? `<span class="admin-meta-chip">${esc(issue.game)}</span>` : ""}
+                                  <span class="admin-muted">👍 ${esc(issue.votes || 1)}</span>
+                                </div>
+                                <div class="admin-rel-title">${esc(issue.title)}</div>
+                                ${
+                                  issue.summary
+                                    ? `<div class="admin-rel-summary">${esc(issue.summary)}</div>`
+                                    : pr?.summary
+                                    ? `<div class="admin-rel-summary">${esc(pr.summary)}</div>`
+                                    : ""
+                                }`
+                             : `<div class="admin-rel-meta">
+                                  <a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a>
+                                  <span class="admin-meta-chip">Direct PR</span>
+                                </div>
+                                <div class="admin-rel-title">${esc(pr.title)}</div>
+                                ${
+                                  pr.summary
+                                    ? `<div class="admin-rel-summary">${esc(pr.summary)}</div>`
+                                    : ""
+                                }`;
+
+                           const prioCell = issue
+                             ? `<div class="admin-rel-cell-stack">
+                                  <div>${prioBadge}</div>
+                                  ${
+                                    canLabel
+                                      ? `<div class="admin-rel-btn-row">
+                                           <button type="button" class="btn ${prio === "P0" ? "btn-teal" : "btn-ghost"} btn-xs" data-set-issue-priority="${esc(num)}" data-priority-val="P0" ${adminState.loading ? "disabled" : ""}>P0</button>
+                                           <button type="button" class="btn ${prio === "P1" ? "btn-teal" : "btn-ghost"} btn-xs" data-set-issue-priority="${esc(num)}" data-priority-val="P1" ${adminState.loading ? "disabled" : ""}>P1</button>
+                                           <button type="button" class="btn ${prio.toLowerCase() === "prioritized" ? "btn-teal" : "btn-ghost"} btn-xs" data-set-issue-priority="${esc(num)}" data-priority-val="prioritized" ${adminState.loading ? "disabled" : ""}>✓</button>
+                                           ${
+                                             isPrio
+                                               ? `<button type="button" class="btn btn-ghost btn-xs" data-set-issue-priority="${esc(num)}" data-priority-val="" ${adminState.loading ? "disabled" : ""}>Clear</button>`
+                                               : ""
+                                           }
+                                         </div>`
+                                      : num > 0
+                                      ? `<a class="btn btn-ghost btn-xs" href="${esc(issue.url)}" target="_blank" rel="noopener">Label ↗</a>`
+                                      : ""
+                                  }
+                                </div>`
+                             : `<span class="admin-muted">—</span>`;
+
+                           const stagingCell = pr
+                             ? `<div class="admin-rel-cell-stack">
+                                  <div class="admin-rel-meta">
+                                    ${
+                                      pr.onStaging
+                                        ? `<span class="admin-safe-deploy-pill">✓ On Staging</span>`
+                                        : `<span class="admin-meta-chip">Not on Staging</span>`
+                                    }
+                                    ${pr.draft ? `<span class="admin-meta-chip">Draft</span>` : `<span class="admin-meta-chip">Ready</span>`}
+                                  </div>
+                                  <div class="admin-muted">
+                                    <a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a>
+                                    ${pr.branch ? ` · <code>${esc(pr.branch)}</code>` : ""}${prShortSha ? ` · <code>${esc(prShortSha)}</code>` : ""}
+                                  </div>
+                                </div>`
+                             : `<span class="admin-muted">${isPrio ? "Queued for 9 AM fix" : "No PR yet"}</span>`;
+
+                           const publishCell = pr
+                             ? pr.approved
+                               ? `<div class="admin-rel-cell-stack">
+                                    <span class="admin-safe-deploy-pill">✅ Marked for 6 PM</span>
+                                    <div class="admin-rel-btn-row">
+                                      <button type="button" class="btn btn-ghost btn-xs" data-unapprove-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>Hold</button>
+                                    </div>
+                                  </div>`
+                               : pr.onStaging
+                               ? `<button type="button" class="btn btn-teal btn-sm" data-approve-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>✅ Mark Publish</button>`
+                               : `<span class="admin-muted">Deploy to Staging first</span>`
+                             : `<span class="admin-muted">—</span>`;
+
+                           return `
+                             <tr>
+                               <td class="admin-rel-req-col">${requestCell}</td>
+                               <td>${prioCell}</td>
+                               <td>${stagingCell}</td>
+                               <td>${publishCell}</td>
+                             </tr>
+                           `;
+                         })
+                         .join("")}
+                     </tbody>
+                   </table>
                  </div>`
           }
         </div>
@@ -654,13 +726,13 @@
               <span class="admin-meta-chip">Uptime: ${esc(fmtUptime(h.uptimeSeconds))}</span>
               ${updatedStr ? `<span class="admin-meta-chip">Updated ${esc(updatedStr)}</span>` : ""}
             </div>
-            <h1>${isReleasesTab ? "Change Management" : "Arcade Analytics"}</h1>
+            <h1>${isReleasesTab ? "Issues &amp; Releases" : "Arcade Analytics"}</h1>
             <p class="admin-sub">Signed in as <strong>${esc(adminState.config?.user?.email || "Admin")}</strong></p>
           </div>
           <div class="admin-actions">
             <div class="admin-seg" role="tablist" aria-label="Admin sections">
               <button class="admin-seg-btn ${isReleasesTab ? "active" : ""}" data-admin-tab="releases" role="tab" aria-selected="${isReleasesTab}">
-                🚀 Releases &amp; PRs${approvedPrNumbers.length > 0 ? ` (${approvedPrNumbers.length})` : openPrs.length > 0 ? ` (${openPrs.length})` : ""}
+                🚀 Issues &amp; Releases${unifiedRows.length > 0 ? ` (${unifiedRows.length})` : ""}
               </button>
               <button class="admin-seg-btn ${!isReleasesTab ? "active" : ""}" data-admin-tab="analytics" role="tab" aria-selected="${!isReleasesTab}">
                 📊 Analytics
@@ -1137,8 +1209,9 @@
         const nextTab = el.dataset.adminTab || "analytics";
         adminState.activeTab = nextTab;
         try {
-          window.history.replaceState(null, "", `${window.location.pathname}#${nextTab}`);
+          window.history.replaceState(null, "", nextTab === "releases" ? "/admin#releases" : "/admin");
         } catch {}
+        window.ChaiAdminOnTabChange?.(nextTab);
         repaint();
       })
     );
@@ -1201,6 +1274,17 @@
   }
 
   window.ChaiAdmin = {
+    getActiveTab() {
+      return adminState.activeTab || "analytics";
+    },
+    setActiveTab(tab, { silent = false } = {}) {
+      const normalized = tab === "releases" ? "releases" : "analytics";
+      adminState.activeTab = normalized;
+      if (!silent) {
+        window.ChaiAdminOnTabChange?.(normalized);
+        repaint();
+      }
+    },
     renderFullView() {
       return `<div id="admin-analytics-root">${renderInner()}</div>`;
     },
