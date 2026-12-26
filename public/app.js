@@ -2779,7 +2779,7 @@
             ${
               passAndPlay && room.isHost
                 ? `<form id="imp-local-add-form" class="imp-local-add-form">
-                     <input id="imp-local-name-input" class="input" type="text" maxlength="20" placeholder="Add player name (3–40 players)…" autocomplete="off" />
+                     <input id="imp-local-name-input" class="text-input" type="text" maxlength="20" placeholder="Add player name (3–40 players)…" autocomplete="off" />
                      <button type="submit" class="btn btn-teal">+ Add Player</button>
                    </form>`
                 : !passAndPlay
@@ -2880,7 +2880,7 @@
                             <div class="imp-cat-hint">Category: <strong>${esc(passCard.categoryIcon)} ${esc(passCard.categoryName)}</strong></div>`
                      }
                      <div class="imp-pass-done-row">
-                       <button id="imp-pass-next-btn" class="btn btn-primary btn-lg">
+                       <button id="imp-pass-next-btn" class="btn btn-gold btn-lg">
                          ${isLast ? "Hide & Start Clue Round →" : "Hide & Pass to Next Player →"}
                        </button>
                      </div>
@@ -2906,8 +2906,8 @@
 
           ${
             room.roundEndsAt
-              ? `<div class="timer-bar-wrap">
-                   <div class="timer-track"><div id="timer-fill" class="timer-fill" style="width:100%"></div></div>
+              ? `<div class="timer-wrap">
+                   <div class="timer-bar"><div id="timer-fill" class="timer-fill" style="width:100%"></div></div>
                    <div id="timer-num" class="timer-num">${room.settings.timerSeconds}s</div>
                  </div>`
               : ""
@@ -2988,7 +2988,7 @@
             ${
               !imp.passAndPlay && me
                 ? `<form id="imp-clue-form" class="imp-clue-form">
-                     <input id="imp-clue-input" class="input" type="text" maxlength="28" value="${esc(myClue)}" placeholder="Optional: type your 1-word clue to show on TV…" autocomplete="off" />
+                     <input id="imp-clue-input" class="text-input" type="text" maxlength="28" value="${esc(myClue)}" placeholder="Optional: type your 1-word clue to show on TV…" autocomplete="off" />
                      <button type="submit" class="btn btn-teal">${myClue ? "Update Clue" : "Post Clue"}</button>
                    </form>`
                 : ""
@@ -3123,7 +3123,7 @@
             ${
               canGuess
                 ? `<form id="imp-guess-form" class="imp-guess-form">
-                     <input id="imp-guess-input" class="input" type="text" maxlength="60" placeholder="Type your guess for the Secret Word…" autocomplete="off" />
+                     <input id="imp-guess-input" class="text-input" type="text" maxlength="60" placeholder="Type your guess for the Secret Word…" autocomplete="off" />
                      <button type="submit" class="btn btn-gold btn-lg">🎯 Lock In Guess</button>
                    </form>`
                 : `<div class="imp-wait-note">Waiting for <strong>${esc(caught ? caught.name : "the Imposter")}</strong> to take their last-chance guess…</div>`
@@ -3221,34 +3221,34 @@
     bindHostJoinForm();
 
     document.querySelectorAll("[data-kick-id]").forEach((btn) => {
-      btn.addEventListener("click", () => sendAction("kick_player", { playerId: btn.dataset.kickId }));
+      btn.addEventListener("click", () => sendAction({ type: "kick_player", playerId: btn.dataset.kickId }));
     });
 
     document.querySelectorAll("[data-imp-pack]").forEach((btn) => {
-      btn.addEventListener("click", () => sendAction("imp_update_settings", { pack: btn.dataset.impPack }));
+      btn.addEventListener("click", () => sendAction({ type: "imp_update_settings", pack: btn.dataset.impPack }));
     });
 
     document.querySelectorAll("[data-imp-count]").forEach((btn) => {
       btn.addEventListener("click", () =>
-        sendAction("imp_update_settings", { imposterCount: Number(btn.dataset.impCount) })
+        sendAction({ type: "imp_update_settings", imposterCount: Number(btn.dataset.impCount) })
       );
     });
 
     document.querySelectorAll("[data-imp-hint]").forEach((btn) => {
       btn.addEventListener("click", () =>
-        sendAction("imp_update_settings", { imposterHint: btn.dataset.impHint === "true" })
+        sendAction({ type: "imp_update_settings", imposterHint: btn.dataset.impHint === "true" })
       );
     });
 
     document.querySelectorAll("[data-imp-pass]").forEach((btn) => {
       btn.addEventListener("click", () =>
-        sendAction("imp_update_settings", { passAndPlay: btn.dataset.impPass === "true" })
+        sendAction({ type: "imp_update_settings", passAndPlay: btn.dataset.impPass === "true" })
       );
     });
 
     document.querySelectorAll("[data-imp-timer]").forEach((btn) => {
       btn.addEventListener("click", () =>
-        sendAction("imp_update_settings", { timerSeconds: Number(btn.dataset.impTimer) })
+        sendAction({ type: "imp_update_settings", timerSeconds: Number(btn.dataset.impTimer) })
       );
     });
 
@@ -3259,7 +3259,7 @@
         const input = document.getElementById("imp-local-name-input");
         const name = (input ? input.value : "").trim();
         if (!name) return;
-        const resp = await sendAction("imp_add_local_player", { name });
+        const resp = await sendAction({ type: "imp_add_local_player", name });
         if (resp && resp.ok && input) {
           input.value = "";
           input.focus();
@@ -3272,18 +3272,18 @@
       startBtn.addEventListener("click", () => {
         impCardHidden = false;
         impPassGroupVoteMode = false;
-        sendAction("start_game");
+        sendAction({ type: "start_game" });
       });
     }
 
     const peekBtn = document.getElementById("imp-pass-peek-btn");
     if (peekBtn) {
-      peekBtn.addEventListener("click", () => sendAction("imp_pass_peek"));
+      peekBtn.addEventListener("click", () => sendAction({ type: "imp_pass_peek" }));
     }
 
     const passNextBtn = document.getElementById("imp-pass-next-btn");
     if (passNextBtn) {
-      passNextBtn.addEventListener("click", () => sendAction("imp_pass_next"));
+      passNextBtn.addEventListener("click", () => sendAction({ type: "imp_pass_next" }));
     }
 
     const toggleVeilBtn = document.getElementById("imp-toggle-veil-btn");
@@ -3296,14 +3296,14 @@
 
     const nextSpeakerBtn = document.getElementById("imp-next-speaker-btn");
     if (nextSpeakerBtn) {
-      nextSpeakerBtn.addEventListener("click", () => sendAction("imp_advance_speaker"));
+      nextSpeakerBtn.addEventListener("click", () => sendAction({ type: "imp_advance_speaker" }));
     }
 
     const startVoteBtn = document.getElementById("imp-start-vote-btn");
     if (startVoteBtn) {
       startVoteBtn.addEventListener("click", () => {
         impPassGroupVoteMode = false;
-        sendAction("imp_start_voting");
+        sendAction({ type: "imp_start_voting" });
       });
     }
 
@@ -3314,21 +3314,23 @@
         const input = document.getElementById("imp-clue-input");
         const clue = (input ? input.value : "").trim();
         if (!clue) return;
-        const resp = await sendAction("imp_submit_clue", { clue });
+        const resp = await sendAction({ type: "imp_submit_clue", clue });
         if (resp && resp.ok) showToast("1-word clue shared!");
       });
     }
 
     document.querySelectorAll("[data-imp-vote-id]").forEach((btn) => {
-      btn.addEventListener("click", () => sendAction("imp_cast_vote", { targetId: btn.dataset.impVoteId }));
+      btn.addEventListener("click", () => sendAction({ type: "imp_cast_vote", targetId: btn.dataset.impVoteId }));
     });
 
     document.querySelectorAll("[data-imp-pass-vote-id]").forEach((btn) => {
-      btn.addEventListener("click", () => sendAction("imp_pass_vote", { targetId: btn.dataset.impPassVoteId }));
+      btn.addEventListener("click", () => sendAction({ type: "imp_pass_vote", targetId: btn.dataset.impPassVoteId }));
     });
 
     document.querySelectorAll("[data-imp-group-accuse-id]").forEach((btn) => {
-      btn.addEventListener("click", () => sendAction("imp_group_accuse", { targetId: btn.dataset.impGroupAccuseId }));
+      btn.addEventListener("click", () =>
+        sendAction({ type: "imp_group_accuse", targetId: btn.dataset.impGroupAccuseId })
+      );
     });
 
     const toggleVoteMode = document.getElementById("imp-toggle-vote-mode");
@@ -3341,7 +3343,7 @@
 
     const finishVoteBtn = document.getElementById("imp-finish-vote-btn");
     if (finishVoteBtn) {
-      finishVoteBtn.addEventListener("click", () => sendAction("imp_finish_voting"));
+      finishVoteBtn.addEventListener("click", () => sendAction({ type: "imp_finish_voting" }));
     }
 
     const guessForm = document.getElementById("imp-guess-form");
@@ -3351,13 +3353,13 @@
         const input = document.getElementById("imp-guess-input");
         const guess = (input ? input.value : "").trim();
         if (!guess) return;
-        await sendAction("imp_last_chance_guess", { guess });
+        await sendAction({ type: "imp_last_chance_guess", guess });
       });
     }
 
     const skipGuessBtn = document.getElementById("imp-skip-guess-btn");
     if (skipGuessBtn) {
-      skipGuessBtn.addEventListener("click", () => sendAction("imp_skip_guess"));
+      skipGuessBtn.addEventListener("click", () => sendAction({ type: "imp_skip_guess" }));
     }
 
     const nextRoundBtn = document.getElementById("imp-next-round-btn");
@@ -3365,13 +3367,13 @@
       nextRoundBtn.addEventListener("click", () => {
         impCardHidden = false;
         impPassGroupVoteMode = false;
-        sendAction("next_round");
+        sendAction({ type: "next_round" });
       });
     }
 
     const resetBtn = document.getElementById("imp-reset-btn");
     if (resetBtn) {
-      resetBtn.addEventListener("click", () => sendAction("reset_game"));
+      resetBtn.addEventListener("click", () => sendAction({ type: "reset_game" }));
     }
   }
 

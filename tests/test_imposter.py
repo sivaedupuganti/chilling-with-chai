@@ -9,6 +9,7 @@ from server.game_logic import (
     Phases,
     add_or_reconnect_player,
     create_room,
+    enter_reveal,
     imposter_add_local_player,
     imposter_advance_speaker,
     imposter_cast_vote,
@@ -239,6 +240,28 @@ class TestImposterGameLogicAndPrivacy(unittest.TestCase):
         reset_game(room)
         self.assertEqual(room["phase"], Phases.LOBBY)
         self.assertIsNone(room["imposter"])
+
+    def test_timer_expiry_enter_reveal_transitions_cleanly_to_voting(self):
+        room = self._make_room(player_count=4, timerSeconds=60)
+        start_round(room)
+        self.assertEqual(room["phase"], Phases.WRITING)
+        self.assertEqual(room["imposter"]["subPhase"], "clues")
+        self.assertIsNotNone(room["roundEndsAt"])
+
+        # Simulate background_ticker calling enter_reveal(room) when discussion timer expires
+        enter_reveal(room)
+        self.assertEqual(room["phase"], Phases.VOTING)
+        self.assertEqual(room["imposter"]["subPhase"], "voting")
+        self.assertIsNone(room["roundEndsAt"])
+        # Privacy still intact during voting
+        tv_view = serialize_room_for_client(room, "host-tv")["imposter"]
+        self.assertEqual(tv_view["secretWord"], "")
+        self.assertEqual(tv_view["imposterIds"], [])
+
+        # Calling enter_reveal again in voting/pass_reveal does not corrupt state
+        enter_reveal(room)
+        self.assertEqual(room["phase"], Phases.VOTING)
+        self.assertEqual(room["imposter"]["subPhase"], "voting")
 
     def test_handle_action_end_to_end_imposter_flow(self):
         status, created = handle_action({"type": "create_room", "gameId": "imposter-word", "clientId": "host-1"})

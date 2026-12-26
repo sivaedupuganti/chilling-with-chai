@@ -883,6 +883,11 @@ def enter_reveal(room: Dict) -> None:
     template = room.get("template", "blank-slate")
     room["lastRoundEndsAt"] = room.get("roundEndsAt")
     room["roundEndsAt"] = None
+    if template == "imposter":
+        imp = room.get("imposter")
+        if imp and imp.get("subPhase") == "clues":
+            imposter_start_voting(room, room["hostId"])
+        return
     if template == "trivia" and room.get("settings", {}).get("lightningMode"):
         # Lightning turns are already scored question-by-question.
         # Every active team gets an equal number of turns (roundsPerTeam, 1..5); highest team score wins!

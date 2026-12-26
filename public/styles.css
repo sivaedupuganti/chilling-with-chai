@@ -6739,6 +6739,19 @@ html[data-theme="dark"] .host-playing-badge {
   gap: 10px;
 }
 
+.imp-join-card .qr-box svg {
+  width: 164px;
+  height: 164px;
+}
+
+.imp-join-card .room-code-big {
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1;
+}
+
 .imp-pass-badge {
   display: inline-flex;
   align-items: center;
@@ -6896,9 +6909,9 @@ html[data-theme="dark"] .host-playing-badge {
   align-items: center;
 }
 
-.imp-local-add-form .input,
-.imp-clue-form .input,
-.imp-guess-form .input {
+.imp-local-add-form .text-input,
+.imp-clue-form .text-input,
+.imp-guess-form .text-input {
   flex: 1 1 220px;
 }
 
@@ -7355,6 +7368,18 @@ html[data-theme="dark"] .host-playing-badge {
   font-size: 0.9rem;
   font-weight: 700;
   color: var(--ink-soft);
+}
+
+html[data-theme="dark"] .imp-seg-btn.is-active {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .imp-pack-chip.is-active {
+  background: #e11d48;
+  border-color: #e11d48;
+  color: #ffffff;
 }
 
 html[data-theme="dark"] .imp-private-card.is-crew,
