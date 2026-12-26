@@ -2154,6 +2154,58 @@ code {
   border-color: var(--teal);
   background: var(--teal-soft);
   color: var(--teal-deep);
+  box-shadow: 0 0 0 2px var(--teal-border), var(--shadow-sm);
+}
+
+html[data-theme="dark"] .vote-card.voted {
+  color: #ccfbf1;
+  box-shadow: 0 0 0 2px var(--teal-border), var(--shadow-sm);
+}
+
+.vote-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  background: var(--teal-deep);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .vote-badge {
+  background: var(--teal);
+  color: #042f2e;
+}
+
+.vote-own-note {
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-top: 6px;
+}
+
+.vote-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+  border: 1px solid var(--teal-border);
+}
+
+html[data-theme="dark"] .vote-status {
+  color: #99f6e4;
 }
 
 .vote-card:disabled {
