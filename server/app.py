@@ -44,6 +44,7 @@ from server.game_logic import (
     codenames_guess_card,
     codenames_randomize_teams,
     codenames_request_hint,
+    codenames_validate_start,
     create_room,
     enter_reveal,
     finalize_round_scores,
@@ -879,7 +880,11 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
         if action_type in ("start_game", "next_round"):
             if client_id != room["hostId"]:
                 return 403, {"type": "error", "message": "Only the host can start the game."}
-            if len(room["players"]) < 2:
+            if room.get("template") == "codenames":
+                ok_start, start_err = codenames_validate_start(room)
+                if not ok_start:
+                    return 400, {"type": "error", "message": start_err}
+            elif len(room["players"]) < 2:
                 add_bot_players(room, count=2 - len(room["players"]))
             if action_type == "start_game" and room["phase"] != Phases.LOBBY:
                 reset_game(room)

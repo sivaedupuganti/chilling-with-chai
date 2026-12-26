@@ -9,7 +9,7 @@ Supports three real-time party-game templates on one shared room/QR/SSE engine:
 import random
 import re
 import time
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 from server.live_validator import verified_cache
 from server.prompts import create_shuffled_deck
@@ -1591,7 +1591,7 @@ def codenames_spymaster_hints(room: Dict, team: str, limit: int = 6) -> List[Dic
     # Fallback: if no safe 2+ word theme exists (e.g. scattered hand or endgame),
     # suggest safe single-word clues avoiding the assassin and opponent words.
     single_suggestions: List[tuple] = []
-    for clue, theme_words in CLUE_THEMES.items():
+    for clue, theme_words in themes.items():
         if clue in used_clues:
             continue
         if theme_words & assassin_words:
@@ -1849,6 +1849,35 @@ def trivia_update_mode(
     if changed:
         room["updatedAt"] = _now_ms()
     return changed
+
+
+def codenames_validate_start(room: Dict) -> Tuple[bool, str]:
+    """Validate Codenames start requirements: min 4 players and >=1 Spymaster + >=1 Operative per team."""
+    if room.get("template") != "codenames" or room.get("isPreview"):
+        return True, ""
+    players = room.get("players") or []
+    if len(players) < 4:
+        return (
+            False,
+            f"Codenames requires at least 4 players (1 Spymaster and 1 Operative on each team). Currently {len(players)}/4.",
+        )
+    red_players = [p for p in players if p.get("team") == "red"]
+    blue_players = [p for p in players if p.get("team") == "blue"]
+    missing: List[str] = []
+    if not any(p.get("cnRole") == "spymaster" for p in red_players):
+        missing.append("Red Spymaster")
+    if not any(p.get("cnRole") != "spymaster" for p in red_players):
+        missing.append("Red Operative")
+    if not any(p.get("cnRole") == "spymaster" for p in blue_players):
+        missing.append("Blue Spymaster")
+    if not any(p.get("cnRole") != "spymaster" for p in blue_players):
+        missing.append("Blue Operative")
+    if missing:
+        return (
+            False,
+            f"Can't start yet — each team needs at least 1 Spymaster and 1 Operative (missing: {', '.join(missing)}).",
+        )
+    return True, ""
 
 
 def codenames_assign_role(room: Dict, player_id: str, team: str, cn_role: str) -> bool:
