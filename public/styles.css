@@ -3217,9 +3217,14 @@ code {
   gap: 6px;
   padding: 10px 14px;
   border-radius: 12px;
-  background: var(--bg-soft, #f1f5f9);
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
   font-size: 0.88rem;
   color: var(--ink-soft);
+}
+
+.cn-rules-mini strong {
+  color: var(--ink);
 }
 
 .cn-lobby-actions {
@@ -3275,7 +3280,8 @@ code {
   border-radius: 999px;
   font-weight: 700;
   font-size: 0.82rem;
-  background: var(--bg-soft, #f1f5f9);
+  background: var(--surface-inset);
+  color: var(--ink);
 }
 
 .cn-role-section {
@@ -3685,7 +3691,8 @@ code {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: var(--bg-soft, #f8fafc);
+  background: var(--surface-inset);
+  color: var(--ink);
 }
 
 .cn-log-dot {
