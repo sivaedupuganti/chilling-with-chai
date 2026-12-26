@@ -9,7 +9,8 @@ Play live at **[chillinwithchai.fun](https://chillinwithchai.fun)**.
 - **No player accounts required**: Open a game on the TV or laptop, scan the QR code (or type the 4-letter room code) on any phone, and play instantly.
 - **Built for big living-room parties**: Supports up to **40 players per game** (hard cap **50**) on the same shared Wi-Fi network without throttling or room caps.
 - **Auto spell-check built in**: Both **Great Minds** and **Shooting Stars** automatically fix typos and match spelling variants while protecting distinct valid words.
-- **Zero-downtime Blue/Green deployments**: Cloud Run staging, automated smoke tests, per-room snapshot handoff, silent SSE reconnects, and ~2-second rollback keep active games alive across updates.
+- **Zero-downtime Blue/Green deployments & Staging previews**: Isolated Cloud Run Staging (`great-minds-staging`) for combined PR previews, unified Production Release Management (`/admin#releases`), per-room snapshot handoff, silent SSE reconnects, and ~2-second rollback keep active games alive across updates.
+- **Owner Admin & Issue Triage**: Single owner-only dashboard on Production (`/admin`) with real-time analytics, GitHub issue priority triage (`P0`/`P1`/`prioritized`), and per-PR subset approvals for scheduled 6:00 PM rollouts.
 - **Built-in player feedback**: Tap **Help improve** in the top bar anytime mid-game to suggest features or report bugs straight to GitHub Issues — similar asks auto-upvote without interrupting your round.
 
 ---
@@ -80,7 +81,13 @@ See [`.env.example`](./.env.example) for the configuration template:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3000` (`8080` in Docker) | HTTP server listen port |
-| `ARCADE_DATA_DIR` | `./data` | Persistent directory for `arcade.json`, `starshot_verified.json`, and `rooms/` snapshots |
+| `ARCADE_DATA_DIR` | `./data` | Persistent directory for `arcade.json`, `starshot_verified.json`, `promotion_approval.json`, and `rooms/` snapshots |
+| `APP_ENV` | `production` | Runtime environment (`production` or `staging`; Staging redirects `/admin` to Production) |
+| `PRODUCTION_URL` | `https://chillinwithchai.fun` | Canonical Production URL (used by Admin & Staging redirects) |
+| `STAGING_URL` | `https://great-minds-staging-4tmq3f3fcq-uc.a.run.app` | Isolated Staging preview URL queried by Production `/admin#releases` |
+| `GOOGLE_CLIENT_ID` | *(unset)* | Google OAuth Client ID for owner-only Sign-In on `/admin` |
+| `ADMIN_EMAIL` | *(owner email)* | Owner email permitted to access `/admin` analytics and release controls |
+| `ADMIN_INVITE_CODE` | *(unset)* | Local/dev passcode fallback when `GOOGLE_CLIENT_ID` is unset |
 | `GITHUB_REPO` | `sivaedupuganti/chilling-with-chai` | Target GitHub repo for player feedback & bug reports |
 | `GITHUB_TOKEN` | *(unset)* | Fine-grained PAT (`Issues: Read and write`) for live issue creation & upvoting |
 | `GEMINI_API_KEY` | *(unset)* | Optional Gemini API key for Shooting Stars live fact-checking & semantic issue matching |
@@ -94,18 +101,40 @@ See [`.env.example`](./.env.example) for the configuration template:
 
 ---
 
-## Zero-Downtime Blue/Green Deployment (Cloud Run)
+## Owner Admin, Staging Previews & Zero-Downtime Blue/Green Deployment
+
+### Single Admin Dashboard (`chillinwithchai.fun/admin`)
+
+Production hosts the single owner-only Admin dashboard (secured via Google Sign-In for `ADMIN_EMAIL`; visiting `/admin` on Staging automatically redirects to `https://chillinwithchai.fun/admin#releases`):
+
+- **📊 Analytics (`/admin#analytics`)**: Live active rooms, players, SSE connections, 30-day game activity trends, daily Arcade Hub ranking recalculation, and deployment capacity health.
+- **🚀 Releases & PRs (`/admin#releases`)**:
+  - **Change Management — 6 PM Publish Queue**: Reads live staged PRs from Staging's `/api/health`, links straight to the Staging Preview app for playtesting, and lets you **Mark Publish** / **Hold** individual PRs (or **Approve All Staged**) for the automated 6:00 PM Blue/Green production rollout. Already-merged PRs automatically move to the **Done** list.
+  - **Issue Triage — 9 AM Daily Fix Queue**: Confirm and label open player feedback issues (`P0`, `P1`, or `prioritized`) so the daily 9:00 AM issue-fixer picks up only owner-approved work.
+
+### Isolated Staging Previews (`great-minds-staging`)
+
+Staging runs on a dedicated Cloud Run service (`great-minds-staging`, backed by the isolated `gs://great-minds-party-8472-staging-data` bucket) so open PRs can be previewed together without touching Production:
+
+```bash
+./scripts/deploy_staging.sh --all-open-prs             # Merge & preview all open PRs on isolated Staging
+./scripts/deploy_staging.sh --prs 4,7 --skip-tests     # Preview a specific subset of open PRs
+./scripts/deploy_staging.sh                            # Test & deploy the current branch to Staging
+```
+
+### Zero-Downtime Blue/Green Production Rollout (`great-minds`)
 
 Production runs on Google Cloud Run (`great-minds` in `us-central1`) with a persistent GCS bucket mounted at `/data` (`ARCADE_DATA_DIR`). Active rooms persist atomically to `/data/rooms/<CODE>.json`, and `SIGTERM` triggers a graceful flush + silent SSE reconnect so live games continue seamlessly across revision cutovers.
 
 Use [`scripts/deploy_blue_green.sh`](./scripts/deploy_blue_green.sh):
 
 ```bash
-./scripts/deploy_blue_green.sh              # Run tests, tag Blue, stage & smoke-test Green, hand off & switch 100%
-./scripts/deploy_blue_green.sh --wait       # Wait until activeRooms == 0 (between games) before flipping traffic
-./scripts/deploy_blue_green.sh --stage-only # Deploy & verify Green preview URL with 0% live traffic
-./scripts/deploy_blue_green.sh --promote    # Promote an already-staged Green revision to 100%
-./scripts/deploy_blue_green.sh --rollback   # Instant ~2-second rollback to Blue
+./scripts/deploy_blue_green.sh                   # Run tests, tag Blue, stage & smoke-test Green, hand off & switch 100%
+./scripts/deploy_blue_green.sh --wait            # Wait until activeRooms == 0 (between games) before flipping traffic
+./scripts/deploy_blue_green.sh --stage-only      # Deploy & verify Green preview URL with 0% live traffic
+./scripts/deploy_blue_green.sh --promote         # Promote an already-staged Green revision to 100%
+./scripts/deploy_blue_green.sh --rollback        # Instant ~2-second rollback to Blue
+./scripts/deploy_blue_green.sh --clear-promotion # Clear queued 6 PM publish approvals on Production
 ```
 
 Check live service health and active room counts anytime:
@@ -130,12 +159,13 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 
 ```text
 ├── server/
-│   ├── app.py                  # ArcadeHTTPServer, REST API, /api/health, SSE stream & SIGTERM drain
+│   ├── app.py                  # ArcadeHTTPServer, REST API, /api/health, Admin/Releases API, SSE & SIGTERM drain
+│   ├── auth.py                 # Owner-only Google Sign-In verification & signed HttpOnly admin sessions
 │   ├── game_logic.py           # Multi-template room state machine & viewer-scoped serialization
 │   ├── spell_fix.py            # Great Minds offline spell-check, US/UK & OOV typo grouping engine
 │   ├── room_persistence.py     # Per-room atomic JSON snapshots (/data/rooms/<CODE>.json) for handoff
-│   ├── store.py                # Atomic JSON persistence, built-in catalog, daily ranking & seeding
-│   ├── github_feedback.py      # Direct GitHub Issues feedback, similarity matcher & auto-upvoting
+│   ├── store.py                # Atomic JSON persistence, analytics, promotion queue, daily ranking & seeding
+│   ├── github_feedback.py      # Direct GitHub Issues feedback, PR listing, issue priority labels & auto-upvoting
 │   ├── live_validator.py       # Optional Gemini live fact-checker with caching & offline fallback
 │   ├── security.py             # Shared-Wi-Fi rate limiter, abuse guard, kid-safe filter & origin checks
 │   ├── prompts.py              # 267 Great Minds cue cards
@@ -149,15 +179,17 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 ├── public/
 │   ├── index.html              # SPA shell, How to Play & Rename modals
 │   ├── app.js                  # Arcade Hub, multiplayer views, silent SSE reconnect & URL router
-│   ├── styles.css              # Modern Minimal Light Theme & responsive TV/mobile layout
+│   ├── admin.js                # Unified Production Admin dashboard (Analytics, Releases & Issue Triage)
+│   ├── styles.css              # Light & dark themes and responsive TV/mobile layout
 │   ├── starshot.js             # Shooting Stars space-launch visuals & UI
 │   ├── bubble-hop.js           # 60fps HTML5 Canvas Bubble Hop game
 │   ├── feedback.js             # Non-intrusive Help Me Improve drawer
 │   ├── audio.js                # Web Audio API synthesized sound effects
 │   └── qr.js                   # Offline QR code generator
 ├── scripts/
-│   └── deploy_blue_green.sh    # Zero-downtime Cloud Run Blue/Green deploy, smoke-test & rollback script
-├── tests/                      # Standard-library unittest suite (75 tests)
+│   ├── deploy_blue_green.sh    # Zero-downtime Cloud Run Blue/Green deploy, smoke-test & rollback script
+│   └── deploy_staging.sh       # Isolated Staging preview deployment script (single branch or combined PRs)
+├── tests/                      # Standard-library unittest suite (78 tests)
 ├── docs/specs/                 # Design & architecture specifications (historical reference)
 ├── Dockerfile                  # Zero-dependency python:3.12-slim container
 └── .env.example                # Configuration reference
@@ -167,7 +199,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 
 ## Tests
 
-Run the full standard-library test suite (75 tests covering game logic, trivia banks, spell-fixing, Codenames, Shooting Stars, feedback, security/shared-Wi-Fi limits, and Blue/Green handoff):
+Run the full standard-library test suite (78 tests covering game logic, trivia banks, spell-fixing, Codenames, Shooting Stars, feedback, admin analytics & release management, security/shared-Wi-Fi limits, and Blue/Green handoff):
 
 ```bash
 python3 -m unittest discover -s tests -v

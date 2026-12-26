@@ -455,6 +455,77 @@ class TestAdminAnalytics(unittest.TestCase):
         finally:
             app_mod.verify_google_id_token = orig_verify
 
+    def test_production_unified_releases_reads_staging_health_and_staging_admin_redirects(self):
+        # 1. On Staging, GET /admin redirects straight to Production /admin#releases
+        with mock.patch.dict(os.environ, {"APP_ENV": "staging"}, clear=False):
+            st_red, _, hdrs_red = self._invoke("GET", "/admin")
+            self.assertEqual(st_red, 302)
+            self.assertEqual(hdrs_red.get("Location"), f"{app_mod.PRODUCTION_URL}/admin#releases")
+
+        # 2. On Production, /api/analytics/overview reads live stagedPrNumbers from Staging /api/health
+        st_ok, ok_raw, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})
+        self.assertEqual(st_ok, 200)
+        token = json.loads(ok_raw)["token"]
+
+        fake_staging_health = {
+            "status": "ok",
+            "environment": "staging",
+            "revision": "great-minds-staging-00008-cj9",
+            "gitRef": "fix/issue-2",
+            "gitSha": "2affec6471887d85065b9dc6405d1f7a315d2fc0",
+            "stagedPrNumbers": [4],
+        }
+        fake_open_prs = {
+            "githubOk": True,
+            "repo": "sivaedupuganti/chilling-with-chai",
+            "pullRequests": [
+                {"number": 4, "title": "Fix #2: Leave room visibility", "branch": "fix/issue-2", "sha": "2affec6", "draft": True},
+                {"number": 5, "title": "Unstaged WIP PR", "branch": "fix/issue-9", "sha": "deadbee", "draft": True},
+            ],
+        }
+        fake_merged = {"githubOk": True, "repo": "sivaedupuganti/chilling-with-chai", "pullRequests": []}
+
+        with mock.patch.dict(os.environ, {"APP_ENV": "production", "K_REVISION": "great-minds-00010-abc"}, clear=False), \
+             mock.patch.object(app_mod, "fetch_staging_health", return_value=fake_staging_health), \
+             mock.patch.object(app_mod.feedback_service, "list_open_pull_requests", return_value=fake_open_prs), \
+             mock.patch.object(app_mod.feedback_service, "list_merged_pull_requests", return_value=fake_merged):
+            st_ov, ov_raw, _ = self._invoke(
+                "GET",
+                "/api/analytics/overview",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(st_ov, 200)
+            ov = json.loads(ov_raw)
+            dep = ov["deployment"]
+            self.assertEqual(dep["stagedPrNumbers"], [4])
+            self.assertEqual(dep["stagingRevision"], "great-minds-staging-00008-cj9")
+            pr4 = next(p for p in dep["openPrs"] if p["number"] == 4)
+            pr5 = next(p for p in dep["openPrs"] if p["number"] == 5)
+            self.assertTrue(pr4["onStaging"])
+            self.assertFalse(pr5["onStaging"])
+
+            # Approving unstaged PR #5 on Production is blocked (400)
+            st_bad, _, _ = self._invoke(
+                "POST",
+                "/api/analytics/promotion",
+                body={"action": "approve_pr", "prNumber": 5},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(st_bad, 400)
+
+            # Approving staged PR #4 directly from Production succeeds and updates Production /api/health
+            st_app, app_raw, _ = self._invoke(
+                "POST",
+                "/api/analytics/promotion",
+                body={"action": "approve_pr", "prNumber": 4, "branch": "fix/issue-2", "title": "Fix #2"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(st_app, 200)
+            app_ov = json.loads(app_raw)
+            self.assertTrue(app_ov["health"]["promotionPending"])
+            self.assertEqual(app_ov["health"]["promotionPrNumbers"], [4])
+            self.assertEqual(app_ov["health"]["promotionRevision"], "great-minds-staging-00008-cj9")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,12 +17,14 @@
 #   ./scripts/deploy_blue_green.sh --stage-only # Deploy & verify Green without shifting traffic
 #   ./scripts/deploy_blue_green.sh --promote    # Promote already-staged Green to 100%
 #   ./scripts/deploy_blue_green.sh --rollback   # Instantly roll back 100% traffic to Blue
+#   ./scripts/deploy_blue_green.sh --clear-promotion  # Clear queued 6 PM publish approvals on Production
 
 set -euo pipefail
 
 SERVICE="great-minds"
 REGION="us-central1"
 PROJECT="great-minds-party-8472"
+PROD_BUCKET="gs://great-minds-party-8472-data"
 LIVE_DOMAIN="https://chillinwithchai.fun"
 STAGING_URL="https://great-minds-staging-4tmq3f3fcq-uc.a.run.app"
 CONCURRENCY="400"
@@ -36,6 +38,7 @@ fi
 MODE="deploy"
 WAIT_FOR_IDLE="false"
 SKIP_TESTS="false"
+CLEAR_PROMOTION="false"
 
 for arg in "$@"; do
   case "$arg" in
@@ -44,6 +47,7 @@ for arg in "$@"; do
     --promote) MODE="promote" ;;
     --rollback) MODE="rollback" ;;
     --skip-tests) SKIP_TESTS="true" ;;
+    --clear-promotion) CLEAR_PROMOTION="true" ;;
     -h|--help)
       sed -n '2,23p' "$0"
       exit 0
@@ -79,6 +83,14 @@ check_health_url() {
   local url="$1"
   curl -fsS --max-time 10 "${url}/api/health"
 }
+
+if [[ "$CLEAR_PROMOTION" == "true" ]]; then
+  echo "🧹 Clearing Production 6 PM publish approval in ${PROD_BUCKET}/promotion_approval.json..."
+  IDLE_JSON='{"status":"idle","revision":"","gitRef":"","gitSha":"","prNumber":"","approvedPrs":[],"approvedAt":0,"approvedBy":"","notes":""}'
+  printf '%s\n' "$IDLE_JSON" | gcloud storage cp - "${PROD_BUCKET}/promotion_approval.json" --project "$PROJECT" --content-type "application/json" --quiet
+  echo "✅ Production publish approval cleared."
+  exit 0
+fi
 
 if [[ "$MODE" == "rollback" ]]; then
   echo "⏪ Rolling back 100% traffic to tagged 'blue' revision..."

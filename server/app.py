@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
+import urllib.request
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -131,6 +132,73 @@ def get_deploy_git_info() -> Dict:
         "gitSha": (os.environ.get("STAGING_GIT_SHA") or os.environ.get("DEPLOY_GIT_SHA") or "").strip()[:64],
         "prNumber": resolved_single,
         "stagedPrNumbers": staged_prs,
+    }
+
+
+_staging_health_lock = threading.Lock()
+_staging_health_cache: Dict = {"ts": 0.0, "data": {}}
+STAGING_HEALTH_CACHE_TTL_SEC = 10.0
+
+
+def fetch_staging_health(force_refresh: bool = False) -> Dict:
+    """Fetch Staging /api/health (read-only) so Production's single Admin UI knows what is staged."""
+    if is_staging_env() or not STAGING_URL:
+        return {}
+    now = time.time()
+    with _staging_health_lock:
+        if not force_refresh and (now - _staging_health_cache["ts"]) < STAGING_HEALTH_CACHE_TTL_SEC:
+            return dict(_staging_health_cache["data"])
+    data: Dict = {}
+    try:
+        req = urllib.request.Request(
+            f"{STAGING_URL}/api/health",
+            headers={"Accept": "application/json", "User-Agent": "ChillingWithChai-Admin/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=4.0) as resp:
+            if getattr(resp, "status", 200) == 200:
+                parsed = json.loads(resp.read().decode("utf-8", errors="replace"))
+                if isinstance(parsed, dict):
+                    data = parsed
+    except Exception:
+        data = {}
+    with _staging_health_lock:
+        _staging_health_cache["ts"] = time.time()
+        _staging_health_cache["data"] = dict(data)
+    return data
+
+
+def get_effective_staging_info(force_refresh: bool = False) -> Dict:
+    """Return live Staging deployment info (from local env on Staging, or Staging /api/health on Production)."""
+    git_info = get_deploy_git_info()
+    if is_staging_env():
+        return {
+            "stagedPrNumbers": list(git_info["stagedPrNumbers"]),
+            "revision": (os.environ.get("K_REVISION") or "local").strip(),
+            "gitRef": git_info["gitRef"],
+            "gitSha": git_info["gitSha"],
+            "reachable": True,
+        }
+    sh = fetch_staging_health(force_refresh=force_refresh)
+    raw_prs = sh.get("stagedPrNumbers")
+    staged_prs: List[int] = []
+    if isinstance(raw_prs, list):
+        staged_prs = sorted(
+            {
+                int(x)
+                for x in raw_prs
+                if str(x).strip().lstrip("#").isdigit() and int(str(x).strip().lstrip("#")) > 0
+            }
+        )
+    elif sh.get("prNumber"):
+        staged_prs = _parse_pr_numbers(str(sh.get("prNumber")))
+    if not staged_prs and git_info["stagedPrNumbers"]:
+        staged_prs = list(git_info["stagedPrNumbers"])
+    return {
+        "stagedPrNumbers": staged_prs,
+        "revision": str(sh.get("revision") or "").strip(),
+        "gitRef": str(sh.get("gitRef") or "").strip(),
+        "gitSha": str(sh.get("gitSha") or "").strip(),
+        "reachable": bool(sh.get("status")),
     }
 ALLOWED_ORIGINS = tuple(
     o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()
@@ -301,7 +369,8 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
     promo = store.get_promotion_approval()
     staging_env = is_staging_env()
     git_info = get_deploy_git_info()
-    staged_pr_nums = list(git_info["stagedPrNumbers"])
+    staging_info = get_effective_staging_info()
+    staged_pr_nums = list(staging_info["stagedPrNumbers"])
     staged_pr_set = set(staged_pr_nums)
     approved_pr_set = set(health.get("promotionPrNumbers") or [])
     approved_pr_meta = {
@@ -411,6 +480,10 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
             "gitSha": git_info["gitSha"],
             "prNumber": git_info["prNumber"],
             "stagedPrNumbers": staged_pr_nums,
+            "stagingRevision": staging_info["revision"],
+            "stagingGitRef": staging_info["gitRef"],
+            "stagingGitSha": staging_info["gitSha"],
+            "stagingReachable": staging_info["reachable"],
             "openPrs": open_prs_list,
             "mergedPrs": merged_prs_list,
             "promotion": promo,
@@ -1401,6 +1474,13 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                         broadcast_room(room)
             return
 
+        if pathname in ("/admin", "/analytics") and is_staging_env() and PRODUCTION_URL:
+            self.send_response(302)
+            self.send_header("Location", f"{PRODUCTION_URL}/admin#releases")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+
         if pathname in ("/", "/tv", "/play", "/host", "/feedback", "/report", "/bugs", "/ideas", "/studio", "/invites", "/admin", "/analytics") or pathname.startswith(("/studio/", "/game/", "/room/", "/play/")):
             self._serve_file(PUBLIC_DIR / "index.html")
             return
@@ -1527,8 +1607,13 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 return
             action = str(body.get("action") or "").strip().lower()
             git_info = get_deploy_git_info()
+            staging_info = get_effective_staging_info(force_refresh=True)
             server_rev = (os.environ.get("K_REVISION") or "").strip()
-            rev = server_rev if (is_staging_env() and server_rev) else str(body.get("revision") or server_rev or "local").strip()
+            rev = (
+                staging_info["revision"]
+                or (server_rev if (is_staging_env() and server_rev) else "")
+                or str(body.get("revision") or server_rev or "local").strip()
+            )
             admin_email = admin_user.get("email") or ADMIN_EMAIL
 
             if action == "approve_pr":
@@ -1539,8 +1624,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 if pr_num <= 0:
                     self._send_json(400, {"error": "Valid prNumber is required."})
                     return
-                staged_prs = git_info["stagedPrNumbers"]
-                if is_staging_env() and staged_prs and pr_num not in staged_prs:
+                staged_prs = staging_info["stagedPrNumbers"]
+                if staged_prs and pr_num not in staged_prs:
                     self._send_json(400, {"error": f"PR #{pr_num} is not deployed on Staging yet. Deploy it to Staging before approving."})
                     return
                 try:
@@ -1561,8 +1646,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                         branch=pr_branch,
                         sha=pr_sha,
                         title=pr_title,
-                        git_ref=git_info["gitRef"] or str(body.get("gitRef") or "").strip(),
-                        git_sha=git_info["gitSha"] or str(body.get("gitSha") or "").strip(),
+                        git_ref=staging_info["gitRef"] or git_info["gitRef"] or str(body.get("gitRef") or "").strip(),
+                        git_sha=staging_info["gitSha"] or git_info["gitSha"] or str(body.get("gitSha") or "").strip(),
                     )
                 except ValueError as exc:
                     self._send_json(400, {"error": str(exc)})
@@ -1583,13 +1668,13 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 return
 
             if action in ("approve", "approve_all"):
-                git_ref = git_info["gitRef"] or str(body.get("gitRef") or "").strip()
-                git_sha = git_info["gitSha"] or str(body.get("gitSha") or "").strip()
+                git_ref = staging_info["gitRef"] or git_info["gitRef"] or str(body.get("gitRef") or "").strip()
+                git_sha = staging_info["gitSha"] or git_info["gitSha"] or str(body.get("gitSha") or "").strip()
                 pr_number = git_info["prNumber"] or str(body.get("prNumber") or "").strip()
                 notes = str(body.get("notes") or "").strip()
                 approved_prs = body.get("approvedPrs") if isinstance(body.get("approvedPrs"), list) else None
                 if not approved_prs:
-                    target_nums = git_info["stagedPrNumbers"]
+                    target_nums = staging_info["stagedPrNumbers"]
                     if not target_nums and isinstance(body.get("prNumbers"), list):
                         target_nums = _parse_pr_numbers(",".join(str(x) for x in body["prNumbers"]))
                     if target_nums:

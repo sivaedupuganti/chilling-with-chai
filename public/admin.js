@@ -389,10 +389,12 @@
     const openPrBranches = new Set(openPrs.map((p) => String(p.branch || "").toLowerCase()));
     const approvedPrNumbers = Array.isArray(h.promotionPrNumbers) ? h.promotionPrNumbers : [];
     const prUrl = prNumber ? `https://github.com/sivaedupuganti/chilling-with-chai/pull/${encodeURIComponent(prNumber)}` : "";
-    const isApprovedHere = promo.status === "approved" && promo.revision === currentRev;
-    const isPendingProd = Boolean(h.promotionPending) || (onStaging && isApprovedHere);
+    const isApprovedHere = promo.status === "approved" && Boolean(promo.revision);
+    const isPendingProd = Boolean(h.promotionPending) || isApprovedHere;
     const promoTimeStr = promo.approvedAt ? new Date(promo.approvedAt).toLocaleString() : "";
-    const stagingAdminUrl = dep.stagingUrl ? `${dep.stagingUrl}/admin` : "";
+    const stagingRev = dep.stagingRevision || "";
+    const stagingGitRef = dep.stagingGitRef || "";
+    const stagingShortSha = dep.stagingGitSha ? String(dep.stagingGitSha).slice(0, 7) : "";
     const stagedOpenPrs = openPrs.filter((p) => p.onStaging);
     const allStagedApproved =
       stagedOpenPrs.length > 0 && stagedOpenPrs.every((p) => p.approved);
@@ -421,63 +423,48 @@
         <div class="admin-panel">
           <div class="admin-panel-head">
             <div>
-              <h2>${onStaging ? "Staging Change Management — 6 PM Publish Queue" : "Open Changes & Staging Queue"}</h2>
-              <p class="admin-panel-sub">${
-                onStaging
-                  ? `Review each change deployed on Staging and mark only the PRs you want promoted to Production at 6:00 PM. (${approvedPrNumbers.length} of ${stagedOpenPrs.length} staged PR${stagedOpenPrs.length === 1 ? "" : "s"} approved)`
-                  : "Approvals happen on isolated Staging after testing. Open Staging Change Management to approve PRs for the 6:00 PM Blue/Green rollout."
-              }</p>
+              <h2>Change Management — 6 PM Publish Queue</h2>
+              <p class="admin-panel-sub">Review each change deployed on Staging and mark only the PRs you want promoted to Production at 6:00 PM. (${approvedPrNumbers.length} of ${stagedOpenPrs.length} staged PR${stagedOpenPrs.length === 1 ? "" : "s"} approved)</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               ${
-                onStaging
-                  ? `
-                    ${
-                      stagedOpenPrs.length > 0 && !allStagedApproved
-                        ? `<button type="button" class="btn btn-teal btn-sm" data-admin-publish="true" ${adminState.loading ? "disabled" : ""}>✅ Approve All Staged (${stagedOpenPrs.length})</button>`
-                        : ""
-                    }
-                    ${
-                      isPendingProd
-                        ? `<button type="button" class="btn btn-ghost btn-sm" data-admin-cancel-publish="true" ${adminState.loading ? "disabled" : ""}>Clear Queue</button>`
-                        : ""
-                    }
-                  `
-                  : stagingAdminUrl
-                  ? `<a class="btn btn-teal btn-sm" href="${esc(stagingAdminUrl)}#releases" target="_blank" rel="noopener">🧪 Open Staging Change Management ↗</a>`
+                dep.stagingUrl
+                  ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.stagingUrl)}" target="_blank" rel="noopener">🧪 Open Staging Preview ↗</a>`
+                  : ""
+              }
+              ${
+                stagedOpenPrs.length > 0 && !allStagedApproved
+                  ? `<button type="button" class="btn btn-teal btn-sm" data-admin-publish="true" ${adminState.loading ? "disabled" : ""}>✅ Approve All Staged (${stagedOpenPrs.length})</button>`
+                  : ""
+              }
+              ${
+                isPendingProd
+                  ? `<button type="button" class="btn btn-ghost btn-sm" data-admin-cancel-publish="true" ${adminState.loading ? "disabled" : ""}>Clear Queue</button>`
                   : ""
               }
             </div>
           </div>
 
           <div class="admin-cap-list" style="margin-bottom:16px;">
-            <div class="admin-cap-kv"><span>Current Environment</span><strong>${onStaging ? "🧪 Isolated Staging" : "🚀 Production"} · <code>${esc(currentRev)}</code></strong></div>
+            <div class="admin-cap-kv"><span>Production Live</span><strong>🚀 Production · <code>${esc(currentRev)}</code></strong></div>
             ${
-              gitRef || shortSha
-                ? `<div class="admin-cap-kv"><span>Deployed Ref / Commit</span><span>${gitRef ? `<code>${esc(gitRef)}</code>` : ""}${shortSha ? ` · <code>${esc(shortSha)}</code>` : ""}</span></div>`
+              stagingRev || stagingGitRef || stagedPrNumbers.length > 0
+                ? `<div class="admin-cap-kv"><span>Staging Preview</span><span>${stagingRev ? `<code>${esc(stagingRev)}</code>` : ""}${stagingGitRef ? ` · <code>${esc(stagingGitRef)}</code>` : ""}${stagingShortSha ? ` · <code>${esc(stagingShortSha)}</code>` : ""}${stagedPrNumbers.length > 0 ? ` · Staged PRs: ${stagedPrNumbers.map((n) => `#${n}`).join(", ")}` : ""}</span></div>`
                 : ""
             }
-            ${
-              onStaging
-                ? `<div class="admin-cap-kv">
-                     <span>6 PM Prod Rollout Queue</span>
-                     <span>${
-                       isPendingProd
-                         ? `<strong>✅ Approved: <code>${esc(approvedSummaryLabel)}</code></strong>${promoTimeStr ? ` <span class="admin-muted">(${esc(promoTimeStr)})</span>` : ""}`
-                         : `<span class="admin-muted">Nothing marked for publish yet — mark individual PRs below.</span>`
-                     }</span>
-                   </div>`
-                : ""
-            }
+            <div class="admin-cap-kv">
+              <span>6 PM Prod Rollout Queue</span>
+              <span>${
+                isPendingProd
+                  ? `<strong>✅ Approved: <code>${esc(approvedSummaryLabel)}</code></strong>${promoTimeStr ? ` <span class="admin-muted">(${esc(promoTimeStr)})</span>` : ""}`
+                  : `<span class="admin-muted">Nothing marked for publish yet — test on Staging and mark individual PRs below.</span>`
+              }</span>
+            </div>
           </div>
 
           ${
             openPrs.length === 0
-              ? `<div class="admin-empty">No open pull requests found on GitHub.${
-                  onStaging
-                    ? ` Deploy PR branches via <code>./scripts/deploy_staging.sh --all-open-prs</code> to verify and approve them here.`
-                    : ""
-                }</div>`
+              ? `<div class="admin-empty">No open pull requests found on GitHub. Deploy PR branches via <code>./scripts/deploy_staging.sh --all-open-prs</code> to preview on Staging and approve them here.</div>`
               : `<div class="admin-fb-list">
                    ${openPrs
                      .map((pr) => {
@@ -508,16 +495,12 @@
                        </div>
                        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;padding-top:2px;">
                          ${
-                           onStaging
-                             ? pr.approved
-                               ? `<span class="admin-safe-deploy-pill">✅ Queued for 6 PM</span>
-                                  <button type="button" class="btn btn-ghost btn-sm" data-unapprove-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>Hold</button>`
-                               : pr.onStaging
-                               ? `<button type="button" class="btn btn-teal btn-sm" data-approve-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>✅ Mark Publish</button>`
-                               : `<span class="admin-muted" style="font-size:0.82rem;">Deploy to Staging first</span>`
-                             : stagingAdminUrl
-                             ? `<a class="btn btn-ghost btn-sm" href="${esc(stagingAdminUrl)}#releases" target="_blank" rel="noopener">Review on Staging ↗</a>`
-                             : ""
+                           pr.approved
+                             ? `<span class="admin-safe-deploy-pill">✅ Queued for 6 PM</span>
+                                <button type="button" class="btn btn-ghost btn-sm" data-unapprove-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>Hold</button>`
+                             : pr.onStaging
+                             ? `<button type="button" class="btn btn-teal btn-sm" data-approve-pr="${esc(pr.number)}" ${adminState.loading ? "disabled" : ""}>✅ Mark Publish</button>`
+                             : `<span class="admin-muted" style="font-size:0.82rem;">Deploy to Staging first</span>`
                          }
                        </div>
                      </div>
@@ -680,17 +663,15 @@
           <div class="admin-actions">
             <div class="admin-seg" role="tablist" aria-label="Admin sections">
               <button class="admin-seg-btn ${isReleasesTab ? "active" : ""}" data-admin-tab="releases" role="tab" aria-selected="${isReleasesTab}">
-                🚀 Releases &amp; PRs${onStaging && approvedPrNumbers.length > 0 ? ` (${approvedPrNumbers.length})` : openPrs.length > 0 ? ` (${openPrs.length})` : ""}
+                🚀 Releases &amp; PRs${approvedPrNumbers.length > 0 ? ` (${approvedPrNumbers.length})` : openPrs.length > 0 ? ` (${openPrs.length})` : ""}
               </button>
               <button class="admin-seg-btn ${!isReleasesTab ? "active" : ""}" data-admin-tab="analytics" role="tab" aria-selected="${!isReleasesTab}">
                 📊 Analytics
               </button>
             </div>
             ${
-              onStaging && dep.productionUrl
-                ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.productionUrl)}/admin" target="_blank" rel="noopener" title="Open Production Admin">🚀 Prod ↗</a>`
-                : dep.stagingUrl
-                ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.stagingUrl)}/admin#releases" target="_blank" rel="noopener" title="Verify & approve staged changes on Staging">🧪 Staging ↗</a>`
+              dep.stagingUrl
+                ? `<a class="btn btn-ghost btn-sm" href="${esc(dep.stagingUrl)}" target="_blank" rel="noopener" title="Open isolated Staging game preview">🧪 Staging Preview ↗</a>`
                 : ""
             }
             <button id="btn-admin-autorefresh" class="btn btn-ghost btn-sm">
@@ -942,11 +923,11 @@
                        <span>6 PM Prod Publish Queue</span>
                        <span>
                          ${
-                           onStaging
-                             ? isPendingProd
-                               ? `<strong>✅ Approved: <code>${esc(approvedSummaryLabel)}</code></strong>${promoTimeStr ? ` <span class="admin-muted">(${esc(promoTimeStr)})</span>` : ""} <button type="button" class="btn btn-ghost btn-sm" data-admin-cancel-publish="true" ${adminState.loading ? "disabled" : ""} style="margin-left:6px;">Clear</button>`
-                               : `<button type="button" class="btn btn-teal btn-sm" data-admin-publish="true" ${adminState.loading ? "disabled" : ""}>✅ Mark Publish for Prod</button>`
-                             : `<span class="admin-muted">Managed on Staging · <a href="${esc(stagingAdminUrl)}" target="_blank" rel="noopener">Open Staging /admin ↗</a></span>`
+                           isPendingProd
+                             ? `<strong>✅ Approved: <code>${esc(approvedSummaryLabel)}</code></strong>${promoTimeStr ? ` <span class="admin-muted">(${esc(promoTimeStr)})</span>` : ""} <button type="button" class="btn btn-ghost btn-sm" data-admin-cancel-publish="true" ${adminState.loading ? "disabled" : ""} style="margin-left:6px;">Clear</button>`
+                             : stagedOpenPrs.length > 0
+                             ? `<button type="button" class="btn btn-teal btn-sm" data-admin-publish="true" ${adminState.loading ? "disabled" : ""}>✅ Approve All Staged (${stagedOpenPrs.length})</button>`
+                             : `<span class="admin-muted">No PRs queued — open the Releases tab to review.</span>`
                          }
                        </span>
                      </div>`
