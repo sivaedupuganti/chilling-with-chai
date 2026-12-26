@@ -384,6 +384,9 @@
     const stagedPrNumbers = Array.isArray(dep.stagedPrNumbers) ? dep.stagedPrNumbers : [];
     const openPrs = Array.isArray(dep.openPrs) ? dep.openPrs : [];
     const mergedPrs = Array.isArray(dep.mergedPrs) ? dep.mergedPrs : [];
+    const openIssues = Array.isArray(fb.issues) ? fb.issues : Array.isArray(fb.recent) ? fb.recent : [];
+    const prioritizedIssuesCount = openIssues.filter((i) => i.isPrioritized).length;
+    const openPrBranches = new Set(openPrs.map((p) => String(p.branch || "").toLowerCase()));
     const approvedPrNumbers = Array.isArray(h.promotionPrNumbers) ? h.promotionPrNumbers : [];
     const prUrl = prNumber ? `https://github.com/sivaedupuganti/chilling-with-chai/pull/${encodeURIComponent(prNumber)}` : "";
     const isApprovedHere = promo.status === "approved" && promo.revision === currentRev;
@@ -514,6 +517,87 @@
                                : `<span class="admin-muted" style="font-size:0.82rem;">Deploy to Staging first</span>`
                              : stagingAdminUrl
                              ? `<a class="btn btn-ghost btn-sm" href="${esc(stagingAdminUrl)}#releases" target="_blank" rel="noopener">Review on Staging ↗</a>`
+                             : ""
+                         }
+                       </div>
+                     </div>
+                   `;
+                     })
+                     .join("")}
+                 </div>`
+          }
+        </div>
+
+        <div class="admin-panel" style="margin-top:16px;">
+          <div class="admin-panel-head">
+            <div>
+              <h2>Issue Triage — 9 AM Daily Fix Queue</h2>
+              <p class="admin-panel-sub">Only issues confirmed with a priority label (<code>P0</code>, <code>P1</code>, or <code>prioritized</code>) are picked up by the 9:00 AM daily fixer. (${prioritizedIssuesCount} of ${openIssues.length} open issue${openIssues.length === 1 ? "" : "s"} prioritized)</p>
+            </div>
+            ${
+              fb.repoIssuesUrl
+                ? `<a class="btn btn-ghost btn-sm" href="${esc(fb.repoIssuesUrl)}" target="_blank" rel="noopener">All GitHub Issues ↗</a>`
+                : ""
+            }
+          </div>
+          ${
+            openIssues.length === 0
+              ? `<div class="admin-empty">No open GitHub issues found.</div>`
+              : `<div class="admin-fb-list">
+                   ${openIssues
+                     .map((issue) => {
+                       const num = Number(issue.number || 0);
+                       const prio = String(issue.priority || "");
+                       const isPrio = Boolean(issue.isPrioritized || prio);
+                       const hasPr = num > 0 && openPrBranches.has(`fix/issue-${num}`);
+                       const canLabel = Boolean(fb.githubConfigured) && num > 0;
+                       const prioBadge =
+                         prio === "P0"
+                           ? `<span class="admin-safe-deploy-pill" style="background:rgba(239,68,68,0.18);color:#fca5a5;border-color:rgba(239,68,68,0.4);">🔥 P0 · Queued for 9 AM</span>`
+                           : prio === "P1"
+                           ? `<span class="admin-safe-deploy-pill" style="background:rgba(249,115,22,0.18);color:#fdba74;border-color:rgba(249,115,22,0.4);">⚡ P1 · Queued for 9 AM</span>`
+                           : isPrio
+                           ? `<span class="admin-safe-deploy-pill">✅ ${esc(prio || "prioritized")} · Queued for 9 AM</span>`
+                           : `<span class="admin-meta-chip">Needs Triage</span>`;
+                       return `
+                     <div class="admin-fb-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;padding:14px 16px;">
+                       <div style="flex:1;min-width:260px;">
+                         <div class="admin-fb-top" style="margin-bottom:6px;gap:8px;flex-wrap:wrap;">
+                           ${
+                             num > 0
+                               ? `<a href="${esc(issue.url)}" target="_blank" rel="noopener"><strong>Issue #${esc(num)}</strong> ↗</a>`
+                               : `<strong>Local Ask</strong>`
+                           }
+                           ${prioBadge}
+                           <span class="admin-meta-chip">${issue.kind === "bug" ? "🐞 Bug" : "✨ Feature"}</span>
+                           ${issue.game ? `<span class="admin-meta-chip">${esc(issue.game)}</span>` : ""}
+                           ${hasPr ? `<span class="admin-safe-deploy-pill">PR Open</span>` : ""}
+                           <span class="admin-muted">👍 ${esc(issue.votes || 1)}</span>
+                         </div>
+                         <div class="admin-fb-title" style="font-size:1rem;font-weight:700;margin-bottom:4px;">
+                           ${esc(issue.title)}
+                         </div>
+                         ${
+                           issue.summary
+                             ? `<div class="admin-muted" style="font-size:0.86rem;line-height:1.45;">${esc(issue.summary)}</div>`
+                             : ""
+                         }
+                       </div>
+                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;padding-top:2px;">
+                         ${
+                           canLabel
+                             ? `
+                               <button type="button" class="btn ${prio === "P0" ? "btn-teal" : "btn-ghost"} btn-sm" data-set-issue-priority="${esc(num)}" data-priority-val="P0" ${adminState.loading ? "disabled" : ""}>P0</button>
+                               <button type="button" class="btn ${prio === "P1" ? "btn-teal" : "btn-ghost"} btn-sm" data-set-issue-priority="${esc(num)}" data-priority-val="P1" ${adminState.loading ? "disabled" : ""}>P1</button>
+                               <button type="button" class="btn ${prio.toLowerCase() === "prioritized" ? "btn-teal" : "btn-ghost"} btn-sm" data-set-issue-priority="${esc(num)}" data-priority-val="prioritized" ${adminState.loading ? "disabled" : ""}>✓ Prioritize</button>
+                               ${
+                                 isPrio
+                                   ? `<button type="button" class="btn btn-ghost btn-sm" data-set-issue-priority="${esc(num)}" data-priority-val="" ${adminState.loading ? "disabled" : ""}>Clear</button>`
+                                   : ""
+                               }
+                             `
+                             : num > 0
+                             ? `<a class="btn btn-ghost btn-sm" href="${esc(issue.url)}" target="_blank" rel="noopener">Label on GitHub ↗</a>`
                              : ""
                          }
                        </div>
@@ -1050,6 +1134,26 @@
       repaint();
     };
 
+    const handleSetIssuePriority = async (issueNum, priorityVal) => {
+      adminState.loading = true;
+      adminState.error = "";
+      repaint();
+      const res = await apiJson("/api/analytics/issue-priority", {
+        method: "POST",
+        body: JSON.stringify({
+          issueNumber: Number(issueNum),
+          priority: String(priorityVal || ""),
+        }),
+      });
+      adminState.loading = false;
+      if (res.ok) {
+        adminState.data = res.data;
+      } else {
+        adminState.error = res.data?.error || `Could not update priority for issue #${issueNum}.`;
+      }
+      repaint();
+    };
+
     document.querySelectorAll("[data-admin-tab]").forEach((el) =>
       el.addEventListener("click", () => {
         const nextTab = el.dataset.adminTab || "analytics";
@@ -1070,6 +1174,11 @@
     );
     document.querySelectorAll("[data-unapprove-pr]").forEach((el) =>
       el.addEventListener("click", () => handleUnapproveSinglePr(el.dataset.unapprovePr))
+    );
+    document.querySelectorAll("[data-set-issue-priority]").forEach((el) =>
+      el.addEventListener("click", () =>
+        handleSetIssuePriority(el.dataset.setIssuePriority, el.dataset.priorityVal || "")
+      )
     );
 
     document.getElementById("btn-admin-logout")?.addEventListener("click", async () => {

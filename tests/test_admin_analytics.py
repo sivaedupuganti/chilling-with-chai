@@ -314,6 +314,73 @@ class TestAdminAnalytics(unittest.TestCase):
             self.assertEqual(st_app, 400)
             self.assertIn("already merged", json.loads(app_raw)["error"].lower())
 
+    def test_admin_issue_priority_labeling_endpoint(self):
+        st_login, login_raw, _ = self._invoke(
+            "POST",
+            "/api/analytics/login",
+            body={"code": "CHAI-ADMIN-TEST-99"},
+        )
+        self.assertEqual(st_login, 200)
+        token = json.loads(login_raw)["token"]
+
+        # Unauthenticated request must be rejected
+        st_unauth, _, _ = self._invoke(
+            "POST",
+            "/api/analytics/issue-priority",
+            body={"issueNumber": 12, "priority": "P1"},
+        )
+        self.assertEqual(st_unauth, 401)
+
+        # Invalid priority label must be rejected
+        st_bad, _, _ = self._invoke(
+            "POST",
+            "/api/analytics/issue-priority",
+            body={"issueNumber": 12, "priority": "super-high"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(st_bad, 400)
+
+        # Valid priority update calls GitHub API and preserves non-priority labels
+        calls = []
+
+        def fake_gh(method, path, payload=None, require_token=False, timeout=7.0):
+            calls.append((method, path, payload))
+            if method == "GET" and path.endswith("/issues/12"):
+                return 200, {"number": 12, "labels": [{"name": "bug"}, {"name": "P0"}]}
+            if method == "POST" and path.endswith("/labels"):
+                return 422, {"message": "Validation Failed"}
+            if method == "PATCH" and path.endswith("/issues/12"):
+                return 200, {"number": 12, "labels": [{"name": n} for n in (payload or {}).get("labels", [])]}
+            return 200, []
+
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_test_token"}, clear=False), mock.patch.object(
+            app_mod.feedback_service, "_github_request", side_effect=fake_gh
+        ):
+            st_ok, ok_raw, _ = self._invoke(
+                "POST",
+                "/api/analytics/issue-priority",
+                body={"issueNumber": 12, "priority": "P1"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(st_ok, 200)
+            ov = json.loads(ok_raw)
+            self.assertIn("feedback", ov)
+            patch_calls = [c for c in calls if c[0] == "PATCH"]
+            self.assertEqual(len(patch_calls), 1)
+            self.assertEqual(patch_calls[0][2]["labels"], ["bug", "P1"])
+
+            # Clearing priority removes P0/P1/prioritized while keeping bug
+            calls.clear()
+            st_clr, _, _ = self._invoke(
+                "POST",
+                "/api/analytics/issue-priority",
+                body={"issueNumber": 12, "priority": ""},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(st_clr, 200)
+            patch_calls = [c for c in calls if c[0] == "PATCH"]
+            self.assertEqual(patch_calls[0][2]["labels"], ["bug"])
+
     def test_strict_owner_only_access_blocks_other_users_and_bypass(self):
         from server.auth import create_session_token
 

@@ -510,6 +510,28 @@ def extract_clean_summary(body: str) -> str:
     return snippet[:260]
 
 
+PRIORITY_LABELS = ("P0", "P1", "prioritized")
+ACCEPTED_PRIORITY_LABELS = ("p0", "p1", "urgent", "priority:high", "prioritized")
+PRIORITY_LABEL_META = {
+    "P0": {"color": "b60205", "description": "Critical priority — confirmed for immediate daily auto-fix"},
+    "P1": {"color": "d93f0b", "description": "High priority — confirmed for daily auto-fix"},
+    "prioritized": {"color": "0e8a16", "description": "Confirmed by owner for daily auto-fix"},
+}
+
+
+def extract_issue_priority(labels: List[str]) -> str:
+    """Return the highest priority label on an issue, or '' if unprioritized."""
+    by_lower = {str(lbl).strip().lower(): str(lbl).strip() for lbl in (labels or []) if str(lbl).strip()}
+    for key in ACCEPTED_PRIORITY_LABELS:
+        if key in by_lower:
+            if key == "p0":
+                return "P0"
+            if key == "p1":
+                return "P1"
+            return by_lower[key]
+    return ""
+
+
 def normalize_github_issue(raw: Dict, repo: str) -> Dict:
     """Convert a raw GitHub REST API issue object into our clean frontend/matcher shape."""
     body = str(raw.get("body") or "")
@@ -537,6 +559,7 @@ def normalize_github_issue(raw: Dict, repo: str) -> Dict:
             game_name = re.sub(r"\(`[^`]+`\)", "", m_row.group(1)).strip()
 
     number = int(raw.get("number") or 0)
+    priority = extract_issue_priority(labels)
     return {
         "id": f"gh-{number}",
         "number": number,
@@ -545,6 +568,8 @@ def normalize_github_issue(raw: Dict, repo: str) -> Dict:
         "summary": extract_clean_summary(body),
         "kind": kind,
         "labels": labels,
+        "priority": priority,
+        "isPrioritized": bool(priority),
         "game": game_name,
         "votes": votes,
         "comments": int(raw.get("comments") or 0),
@@ -1166,6 +1191,82 @@ class GitHubFeedbackService:
             self.invalidate_cache()
         return synced
 
+    def set_issue_priority(self, issue_number: int, priority: str = "") -> Tuple[int, Dict[str, Any]]:
+        """Add, change, or clear a priority label (P0, P1, prioritized) on a GitHub issue."""
+        try:
+            num = int(issue_number)
+        except (TypeError, ValueError):
+            return 400, {"error": "Valid issueNumber is required."}
+        if num <= 0:
+            return 400, {"error": "Valid issueNumber is required."}
+
+        raw_p = str(priority or "").strip()
+        norm_p = raw_p.lower()
+        canonical_map = {
+            "": "",
+            "none": "",
+            "clear": "",
+            "p0": "P0",
+            "p1": "P1",
+            "prioritized": "prioritized",
+        }
+        if norm_p not in canonical_map:
+            return 400, {"error": "Priority must be one of: P0, P1, prioritized, or empty to clear."}
+        target_label = canonical_map[norm_p]
+
+        if not is_github_write_configured():
+            return 400, {"error": "GITHUB_TOKEN is not configured on this server; update the label directly on GitHub."}
+
+        repo = get_github_repo()
+        status, issue_data = self._github_request("GET", f"/repos/{repo}/issues/{num}", require_token=True, timeout=6.0)
+        if status != 200 or not isinstance(issue_data, dict):
+            msg = issue_data.get("message") if isinstance(issue_data, dict) else "Could not fetch issue from GitHub."
+            return (status if 400 <= status < 600 else 502), {"error": f"GitHub issue lookup failed: {msg}"}
+
+        existing_labels = [
+            str(lbl.get("name") if isinstance(lbl, dict) else lbl).strip()
+            for lbl in (issue_data.get("labels") or [])
+            if lbl
+        ]
+        next_labels = [lbl for lbl in existing_labels if lbl.lower() not in ACCEPTED_PRIORITY_LABELS]
+
+        if target_label:
+            meta = PRIORITY_LABEL_META.get(target_label)
+            if meta:
+                # Ensure label exists in repository (422 already_exists is expected and harmless)
+                self._github_request(
+                    "POST",
+                    f"/repos/{repo}/labels",
+                    payload={
+                        "name": target_label,
+                        "color": meta["color"],
+                        "description": meta["description"],
+                    },
+                    require_token=True,
+                    timeout=5.0,
+                )
+            next_labels.append(target_label)
+
+        p_status, p_data = self._github_request(
+            "PATCH",
+            f"/repos/{repo}/issues/{num}",
+            payload={"labels": next_labels},
+            require_token=True,
+            timeout=6.0,
+        )
+        if p_status not in (200, 201):
+            msg = p_data.get("message") if isinstance(p_data, dict) else "Could not update issue labels."
+            return (p_status if 400 <= p_status < 600 else 502), {"error": f"GitHub label update failed: {msg}"}
+
+        self.invalidate_cache()
+        return 200, {
+            "ok": True,
+            "issueNumber": num,
+            "priority": target_label,
+            "isPrioritized": bool(target_label),
+            "labels": next_labels,
+        }
+
     def list_open_issues(
         self,
         kind: str = "",
@@ -1175,6 +1276,7 @@ class GitHubFeedbackService:
         force_refresh: bool = False,
         compact: bool = False,
         relevant_only: bool = False,
+        limit: Optional[int] = None,
     ) -> Dict[str, Any]:
         gh_issues, gh_ok = self._fetch_open_github_issues(force_refresh=force_refresh)
         st = self._get_store()
@@ -1229,10 +1331,13 @@ class GitHubFeedbackService:
         )
         for x in filtered:
             x.pop("_gameMatch", None)
+        total_count = len(filtered)
+        if limit is not None and int(limit) > 0:
+            filtered = filtered[: int(limit)]
 
         return {
             "issues": filtered,
-            "total": len(filtered),
+            "total": total_count,
             "githubReachable": gh_ok,
             **self.get_config_info(),
         }

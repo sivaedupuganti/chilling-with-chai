@@ -271,26 +271,31 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
 
     # Feedback snapshot (non-blocking, uses cached list)
     try:
-        fb = feedback_service.list_open_issues(limit=15, force_refresh=False)
+        fb = feedback_service.list_open_issues(limit=30, force_refresh=False)
         fb_issues = fb.get("issues") or []
         bugs_cnt = sum(1 for i in fb_issues if i.get("kind") == "bug")
         feat_cnt = sum(1 for i in fb_issues if i.get("kind") != "bug")
+        prio_cnt = sum(1 for i in fb_issues if i.get("isPrioritized"))
         feedback_summary = {
             "total": int(fb.get("total", len(fb_issues))),
             "bugs": bugs_cnt,
             "features": feat_cnt,
+            "prioritized": prio_cnt,
             "githubConfigured": bool(fb.get("githubConfigured")),
             "repoIssuesUrl": fb.get("repoIssuesUrl") or "",
             "recent": fb_issues[:10],
+            "issues": fb_issues,
         }
     except Exception:
         feedback_summary = {
             "total": 0,
             "bugs": 0,
             "features": 0,
+            "prioritized": 0,
             "githubConfigured": False,
             "repoIssuesUrl": "",
             "recent": [],
+            "issues": [],
         }
 
     promo = store.get_promotion_approval()
@@ -1494,6 +1499,22 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 self._send_json(401, {"error": "Admin sign-in required."})
                 return
             store.refresh_daily_ranking_if_needed(force=True)
+            self._send_json(200, build_admin_analytics_payload(days=30))
+            return
+
+        if pathname == "/api/analytics/issue-priority":
+            if not self._check_rate_limit("analytics_write", self._client_ip(), 30, 60, strike=False):
+                return
+            admin_user = self._current_admin()
+            if not admin_user:
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            issue_num = body.get("issueNumber")
+            priority = str(body.get("priority") or "").strip()
+            st_code, res = feedback_service.set_issue_priority(issue_num, priority)
+            if st_code != 200:
+                self._send_json(st_code, res)
+                return
             self._send_json(200, build_admin_analytics_payload(days=30))
             return
 
