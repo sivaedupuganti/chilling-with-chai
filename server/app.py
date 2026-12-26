@@ -289,7 +289,7 @@ def get_health_payload() -> Dict:
     }
 
 
-def build_admin_analytics_payload(days: int = 30) -> Dict:
+def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -> Dict:
     """Build complete real-time + historical analytics payload for the /admin dashboard."""
     now_ms = int(time.time() * 1000)
     health = get_health_payload()
@@ -335,16 +335,16 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
         g["liveRooms"] = live_slot["rooms"]
         g["livePlayers"] = live_slot["players"]
 
-    # Feedback snapshot (non-blocking, uses cached list)
+    # Feedback snapshot (non-blocking, uses cached list unless force_refresh=True)
     closed_issues_list: List[Dict] = []
     try:
-        closed_res = feedback_service.list_closed_issues(limit=20, force_refresh=False)
+        closed_res = feedback_service.list_closed_issues(limit=20, force_refresh=force_refresh)
         closed_issues_list = list(closed_res.get("issues") or [])
     except Exception:
         closed_issues_list = []
 
     try:
-        fb = feedback_service.list_open_issues(limit=30, force_refresh=False)
+        fb = feedback_service.list_open_issues(limit=30, force_refresh=force_refresh)
         fb_issues = fb.get("issues") or []
         bugs_cnt = sum(1 for i in fb_issues if i.get("kind") == "bug")
         feat_cnt = sum(1 for i in fb_issues if i.get("kind") != "bug")
@@ -376,7 +376,7 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
     promo = store.get_promotion_approval()
     staging_env = is_staging_env()
     git_info = get_deploy_git_info()
-    staging_info = get_effective_staging_info()
+    staging_info = get_effective_staging_info(force_refresh=force_refresh)
     raw_staged_pr_nums = list(staging_info["stagedPrNumbers"])
     raw_approved_pr_nums = list(health.get("promotionPrNumbers") or [])
     approved_pr_meta = {
@@ -391,7 +391,7 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
     open_github_ok = False
     open_pr_nums = set()
     try:
-        pr_res = feedback_service.list_open_pull_requests(limit=25, force_refresh=False)
+        pr_res = feedback_service.list_open_pull_requests(limit=25, force_refresh=force_refresh)
         gh_repo = pr_res.get("repo") or gh_repo
         open_github_ok = bool(pr_res.get("githubOk"))
         for pr in pr_res.get("pullRequests") or []:
@@ -403,7 +403,7 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
 
     merged_pr_nums = set()
     try:
-        merged_res = feedback_service.list_merged_pull_requests(limit=20, force_refresh=False)
+        merged_res = feedback_service.list_merged_pull_requests(limit=20, force_refresh=force_refresh)
         gh_repo = merged_res.get("repo") or gh_repo
         for pr in merged_res.get("pullRequests") or []:
             num = int(pr["number"])
@@ -1294,7 +1294,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 days = int((qs.get("days", ["30"])[0] or "30").strip())
             except ValueError:
                 days = 30
-            self._send_json(200, build_admin_analytics_payload(days=days))
+            force_refresh = str((qs.get("refresh", [""])[0] or "")).strip().lower() in ("1", "true", "yes")
+            self._send_json(200, build_admin_analytics_payload(days=days, force_refresh=force_refresh))
             return
 
         if pathname == "/api/server-info":

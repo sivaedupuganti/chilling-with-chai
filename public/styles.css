@@ -7110,13 +7110,28 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
 /* --- Issues & Releases Pipeline Redesign --- */
 .admin-env-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 10px;
 }
 
-@media (max-width: 820px) {
+.admin-env-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 1rem;
+  font-weight: 700;
+  opacity: 0.55;
+  user-select: none;
+}
+
+@media (max-width: 860px) {
   .admin-env-strip {
     grid-template-columns: 1fr;
+  }
+  .admin-env-arrow {
+    display: none;
   }
 }
 
@@ -7131,9 +7146,33 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
   box-shadow: var(--shadow-xs);
 }
 
+.admin-env-card.is-active-stage {
+  border-color: var(--primary-border);
+  background: linear-gradient(180deg, var(--primary-soft) 0%, var(--surface) 75%);
+}
+
 .admin-env-card.is-queued {
   border-color: rgba(13, 148, 136, 0.45);
-  background: linear-gradient(180deg, rgba(13, 148, 136, 0.06) 0%, var(--surface) 75%);
+  background: linear-gradient(180deg, rgba(13, 148, 136, 0.08) 0%, var(--surface) 75%);
+}
+
+.admin-env-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-env-link {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.admin-env-link:hover {
+  text-decoration: underline;
 }
 
 .admin-env-eyebrow {
@@ -7323,12 +7362,81 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
   box-shadow: var(--shadow-xs);
 }
 
+/* Inline Segmented Priority Control in Release Pipeline */
+.admin-prio-seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.admin-prio-opt {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  line-height: 1.2;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.admin-prio-opt:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.admin-prio-opt.is-p0-active {
+  background: rgba(239, 68, 68, 0.15);
+  color: #dc2626;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.admin-prio-opt.is-p1-active {
+  background: rgba(249, 115, 22, 0.15);
+  color: #c2410c;
+  border-color: rgba(249, 115, 22, 0.35);
+}
+
+.admin-prio-opt.is-prio-active {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.admin-prio-opt.admin-prio-clear {
+  padding: 3px 6px;
+  font-size: 0.78rem;
+}
+
+.admin-prio-opt.admin-prio-clear:hover {
+  color: #be123c;
+}
+
 /* 4-step Release Pipeline Stepper */
 .admin-stepper {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
+}
+
+.admin-step-line {
+  width: 10px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.admin-step-line.is-filled {
+  background: #10b981;
 }
 
 .admin-step {
@@ -7342,7 +7450,7 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
   border-radius: 999px;
   background: var(--surface-elevated);
   border: 1px solid var(--border);
-  opacity: 0.6;
+  opacity: 0.58;
 }
 
 .admin-step-dot {
@@ -7354,7 +7462,7 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
 }
 
 .admin-step.is-done {
-  opacity: 0.9;
+  opacity: 0.92;
   color: #047857;
   background: rgba(16, 185, 129, 0.1);
   border-color: rgba(16, 185, 129, 0.28);
@@ -7366,6 +7474,12 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
   color: var(--primary);
   background: var(--primary-soft);
   border-color: var(--primary-border);
+}
+
+.admin-stepper.is-ready-ship .admin-step.is-current {
+  color: #047857;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
 }
 
 .admin-rel-pr-line {
@@ -7426,6 +7540,11 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
   border-radius: 13px;
   background: var(--surface-elevated);
   border: 1px solid var(--border);
+  transition: opacity 0.15s ease;
+}
+
+.admin-triage-row.is-busy {
+  opacity: 0.65;
 }
 
 .admin-triage-main {
@@ -7486,10 +7605,20 @@ html[data-theme="dark"] .admin-safe-deploy-pill {
   border-color: rgba(16, 185, 129, 0.35);
 }
 
-html[data-theme="dark"] .admin-step.is-done {
-  background: rgba(16, 185, 129, 0.14);
+html[data-theme="dark"] .admin-step.is-done,
+html[data-theme="dark"] .admin-stepper.is-ready-ship .admin-step.is-current,
+html[data-theme="dark"] .admin-prio-opt.is-prio-active {
+  background: rgba(16, 185, 129, 0.16);
   color: #6ee7b7;
-  border-color: rgba(16, 185, 129, 0.32);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html[data-theme="dark"] .admin-prio-opt.is-p0-active {
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .admin-prio-opt.is-p1-active {
+  color: #fdba74;
 }
 
 html[data-theme="dark"] .admin-filter-pill.is-active {
