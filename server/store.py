@@ -855,6 +855,136 @@ class ArcadeStore:
     def increment_plays(self, game_id: str, today: Optional[date] = None) -> None:
         self.record_game_activity(game_id, rooms=1, today=today)
 
+    def get_analytics_summary(self, days: int = 30, today: Optional[date] = None) -> Dict:
+        """Aggregate all-time, daily, 7d, and 30d arcade analytics for the admin dashboard."""
+        days = max(7, min(STATS_RETENTION_DAYS, int(days or 30)))
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        day_keys = [(today_date - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
+        last7_set = set(day_keys[-7:])
+        last30_set = set(day_keys)
+
+        with self.lock:
+            if self._refresh_daily_ranking_locked(today=today_date):
+                self._save_locked()
+            ranking = self.data.get("dailyRanking") or {}
+            rank_order = ranking.get("order") or []
+            rank_pos = {gid: idx + 1 for idx, gid in enumerate(rank_order)}
+            rank_scores = ranking.get("scores") or {}
+
+            timeline_map: Dict[str, Dict[str, int]] = {
+                d: {"date": d, "rooms": 0, "players": 0, "rounds": 0} for d in day_keys
+            }
+            totals_today = {"rooms": 0, "players": 0, "rounds": 0}
+            totals_7d = {"rooms": 0, "players": 0, "rounds": 0}
+            totals_30d = {"rooms": 0, "players": 0, "rounds": 0}
+            all_time_plays = 0
+            published_count = 0
+            games_out: List[Dict] = []
+
+            for g in self.data.get("games", []):
+                live = g.get("live") or g.get("draft") or {}
+                is_pub = bool(g.get("published"))
+                if is_pub:
+                    published_count += 1
+                plays = int(g.get("plays", 0) or 0)
+                all_time_plays += plays
+
+                g_today = {"rooms": 0, "players": 0, "rounds": 0}
+                g_7d = {"rooms": 0, "players": 0, "rounds": 0}
+                g_30d = {"rooms": 0, "players": 0, "rounds": 0}
+
+                stats = g.get("dailyStats") if isinstance(g.get("dailyStats"), dict) else {}
+                for d_str, counts in stats.items():
+                    if not isinstance(counts, dict) or d_str not in last30_set:
+                        continue
+                    r_cnt = int(counts.get("rooms", 0) or 0)
+                    p_cnt = int(counts.get("players", 0) or 0)
+                    rd_cnt = int(counts.get("rounds", 0) or 0)
+
+                    timeline_map[d_str]["rooms"] += r_cnt
+                    timeline_map[d_str]["players"] += p_cnt
+                    timeline_map[d_str]["rounds"] += rd_cnt
+
+                    g_30d["rooms"] += r_cnt
+                    g_30d["players"] += p_cnt
+                    g_30d["rounds"] += rd_cnt
+                    totals_30d["rooms"] += r_cnt
+                    totals_30d["players"] += p_cnt
+                    totals_30d["rounds"] += rd_cnt
+
+                    if d_str in last7_set:
+                        g_7d["rooms"] += r_cnt
+                        g_7d["players"] += p_cnt
+                        g_7d["rounds"] += rd_cnt
+                        totals_7d["rooms"] += r_cnt
+                        totals_7d["players"] += p_cnt
+                        totals_7d["rounds"] += rd_cnt
+
+                    if d_str == today_str:
+                        g_today["rooms"] += r_cnt
+                        g_today["players"] += p_cnt
+                        g_today["rounds"] += rd_cnt
+                        totals_today["rooms"] += r_cnt
+                        totals_today["players"] += p_cnt
+                        totals_today["rounds"] += rd_cnt
+
+                games_out.append(
+                    {
+                        "id": g["id"],
+                        "title": live.get("title") or g["id"],
+                        "icon": live.get("icon") or "🎮",
+                        "template": live.get("template") or "",
+                        "published": is_pub,
+                        "featured": bool(g.get("featured")),
+                        "rank": rank_pos.get(g["id"]),
+                        "popularityScore": float(rank_scores.get(g["id"], self._compute_popularity_score_locked(g, today_date))),
+                        "maxPlayers": int(live.get("maxPlayers", 40) or 40),
+                        "plays": plays,
+                        "today": g_today,
+                        "last7d": g_7d,
+                        "last30d": g_30d,
+                        "itemCount": len(
+                            live.get("content", {}).get("questions")
+                            or live.get("content", {}).get("prompts")
+                            or live.get("content", {}).get("words")
+                            or []
+                        ),
+                    }
+                )
+
+            games_out.sort(
+                key=lambda x: (
+                    0 if x["published"] else 1,
+                    x["rank"] if x["rank"] is not None else 9999,
+                    -x["plays"],
+                    x["title"].lower(),
+                )
+            )
+            timeline = [timeline_map[d] for d in day_keys]
+            peak_day = max(timeline, key=lambda item: (item["players"], item["rooms"]), default={"date": today_str, "players": 0, "rooms": 0})
+
+            return {
+                "summary": {
+                    "allTimePlays": all_time_plays,
+                    "publishedGames": published_count,
+                    "totalGames": len(games_out),
+                    "today": totals_today,
+                    "last7d": totals_7d,
+                    "last30d": totals_30d,
+                    "peakDailyPlayers": peak_day["players"],
+                    "peakDailyDate": peak_day["date"] if peak_day["players"] > 0 else "",
+                },
+                "timeline": timeline,
+                "games": games_out,
+                "ranking": {
+                    "date": str(ranking.get("date") or today_str),
+                    "initializedAt": str(ranking.get("initializedAt") or today_str),
+                    "windowDays": RANKING_WINDOW_DAYS,
+                    "retentionDays": STATS_RETENTION_DAYS,
+                },
+            }
+
     def create_game(self, owner_email: str, config: Dict, publish_now: bool = False) -> Dict:
         now = _now_ms()
         base_slug = "".join(ch if ch.isalnum() else "-" for ch in config.get("title", "game").lower())

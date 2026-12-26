@@ -1,0 +1,209 @@
+"""Unit tests for the Admin Analytics view & endpoints (/admin, /api/analytics/*)."""
+
+import io
+import json
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+import server.app as app_mod
+from server.store import ADMIN_EMAIL, ArcadeStore
+
+
+class TestAdminAnalytics(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.test_store = ArcadeStore(Path(self._tmp.name) / "arcade.json")
+        self._orig_store = app_mod.store
+        self._orig_invite = app_mod.ADMIN_INVITE_CODE
+        self._orig_google_id = app_mod.GOOGLE_CLIENT_ID
+        app_mod.store = self.test_store
+        app_mod.ADMIN_INVITE_CODE = "CHAI-ADMIN-TEST-99"
+        app_mod.GOOGLE_CLIENT_ID = ""
+
+    def tearDown(self):
+        app_mod.store = self._orig_store
+        app_mod.ADMIN_INVITE_CODE = self._orig_invite
+        app_mod.GOOGLE_CLIENT_ID = self._orig_google_id
+        self._tmp.cleanup()
+
+    def _invoke(self, method: str, path: str, body=None, headers=None):
+        h = app_mod.GreatMindsHandler.__new__(app_mod.GreatMindsHandler)
+        h.path = path
+        h.headers = {"Host": "localhost:3000", "User-Agent": "Mozilla/5.0"}
+        if headers:
+            h.headers.update(headers)
+        h.client_address = ("127.0.0.1", 12345)
+        h._status = None
+        h._resp_headers = {}
+        h.wfile = io.BytesIO()
+        if body is not None:
+            raw = json.dumps(body).encode("utf-8")
+            h.headers["Content-Length"] = str(len(raw))
+            h.rfile = io.BytesIO(raw)
+        else:
+            h.rfile = io.BytesIO(b"")
+        h.send_response = lambda code: setattr(h, "_status", code)
+        h.send_header = lambda k, v: h._resp_headers.__setitem__(k, v)
+        h.end_headers = lambda: None
+        if method == "GET":
+            h.do_GET()
+        else:
+            h.do_POST()
+        return h._status, h.wfile.getvalue().decode("utf-8"), h._resp_headers
+
+    def test_store_analytics_summary_aggregation(self):
+        today = date(2026, 12, 25)
+        self.test_store.record_game_activity("great-minds", rooms=3, players=25, rounds=12, today=today)
+        self.test_store.record_game_activity("starshot", rooms=2, players=18, rounds=8, today=today - timedelta(days=2))
+        self.test_store.record_game_activity("trivia-pulse", rooms=1, players=10, rounds=5, today=today - timedelta(days=15))
+
+        res = self.test_store.get_analytics_summary(days=30, today=today)
+        self.assertEqual(len(res["timeline"]), 30)
+        self.assertEqual(res["summary"]["today"]["rooms"], 3)
+        self.assertEqual(res["summary"]["today"]["players"], 25)
+        self.assertEqual(res["summary"]["today"]["rounds"], 12)
+        self.assertEqual(res["summary"]["last7d"]["players"], 43)
+        self.assertEqual(res["summary"]["last30d"]["players"], 53)
+        self.assertEqual(res["summary"]["peakDailyPlayers"], 25)
+        self.assertEqual(res["summary"]["peakDailyDate"], "2026-12-25")
+
+        gm = next(g for g in res["games"] if g["id"] == "great-minds")
+        self.assertEqual(gm["today"]["players"], 25)
+        self.assertEqual(gm["last7d"]["rooms"], 3)
+
+    def test_admin_auth_guard_login_and_overview(self):
+        # 1. SPA routes serve index.html with admin.js
+        for spa_path in ("/admin", "/analytics"):
+            st, html, _ = self._invoke("GET", spa_path)
+            self.assertEqual(st, 200)
+            self.assertIn("admin.js", html)
+
+        # 2. Overview rejects unauthenticated requests
+        st_unauth, _, _ = self._invoke("GET", "/api/analytics/overview")
+        self.assertEqual(st_unauth, 401)
+
+        # 3. Config reports passcodeEnabled=True and authenticated=False
+        st_cfg, cfg_raw, _ = self._invoke("GET", "/api/analytics/config")
+        self.assertEqual(st_cfg, 200)
+        cfg = json.loads(cfg_raw)
+        self.assertTrue(cfg["passcodeEnabled"])
+        self.assertFalse(cfg["authenticated"])
+
+        # 4. Bad passcode rejected
+        st_bad, _, _ = self._invoke("POST", "/api/analytics/login", body={"code": "WRONG"})
+        self.assertEqual(st_bad, 401)
+
+        # 5. Valid admin passcode succeeds and sets HttpOnly cookie + token
+        st_ok, ok_raw, ok_hdrs = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})
+        self.assertEqual(st_ok, 200)
+        login_data = json.loads(ok_raw)
+        self.assertEqual(login_data["user"]["email"], ADMIN_EMAIL)
+        self.assertEqual(login_data["user"]["role"], "admin")
+        token = login_data["token"]
+        self.assertIn("chai_admin_session=", ok_hdrs.get("Set-Cookie", ""))
+        self.assertIn("SameSite=Lax", ok_hdrs.get("Set-Cookie", ""))
+        self.assertIn("overview", login_data)
+        self.assertEqual(login_data["overview"]["health"]["status"], "ok")
+
+        # 6. Create an active live room and fetch authenticated overview (via Cookie AND Bearer)
+        st_room, created = app_mod.handle_action({"type": "create_room", "clientId": "host-an", "gameId": "great-minds"})
+        self.assertEqual(st_room, 200)
+        code = created["code"]
+        try:
+            app_mod.handle_action({"type": "join_room", "clientId": "p1", "code": code, "name": "Maya"})
+            app_mod.handle_action({"type": "join_room", "clientId": "p2", "code": code, "name": "Leo"})
+
+            st_ov, ov_raw, _ = self._invoke(
+                "GET",
+                "/api/analytics/overview?days=14",
+                headers={"Cookie": f"chai_admin_session={token}"},
+            )
+            self.assertEqual(st_ov, 200)
+            ov = json.loads(ov_raw)
+            self.assertEqual(ov["health"]["status"], "ok")
+            self.assertGreaterEqual(ov["health"]["activeRooms"], 1)
+            self.assertGreaterEqual(ov["health"]["activePlayers"], 2)
+            self.assertEqual(len(ov["timeline"]), 14)
+            live_entry = next((r for r in ov["liveRooms"] if r["code"] == code), None)
+            self.assertIsNotNone(live_entry)
+            self.assertEqual(live_entry["playerCount"], 2)
+            gm_row = next(g for g in ov["games"] if g["id"] == "great-minds")
+            self.assertGreaterEqual(gm_row["liveRooms"], 1)
+
+            # Manual ranking refresh endpoint works for admin
+            st_ref, _, _ = self._invoke(
+                "POST",
+                "/api/analytics/refresh-ranking",
+                body={},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(st_ref, 200)
+        finally:
+            app_mod.rooms.pop(code, None)
+
+    def test_strict_owner_only_access_blocks_other_users_and_bypass(self):
+        from server.auth import create_session_token
+
+        # 1. localDev bypass must never be allowed
+        st_dev, _, _ = self._invoke("POST", "/api/analytics/login", body={"localDev": True})
+        self.assertEqual(st_dev, 400)
+
+        # 2. Another user — even with role='admin' in store — must be rejected (401)
+        other_admin = self.test_store.upsert_user("someoneelse@example.com", "Other Admin", "admin")
+        other_tok = create_session_token(other_admin)
+        st_other, _, _ = self._invoke(
+            "GET",
+            "/api/analytics/overview",
+            headers={"Authorization": f"Bearer {other_tok}"},
+        )
+        self.assertEqual(st_other, 401)
+
+        # 3. When GOOGLE_CLIENT_ID is configured (production), passcode login is blocked
+        #    and ONLY verified Google Sign-In as ADMIN_EMAIL is accepted
+        orig_verify = app_mod.verify_google_id_token
+        try:
+            app_mod.GOOGLE_CLIENT_ID = "test-google-client.apps.googleusercontent.com"
+
+            st_cfg, cfg_raw, _ = self._invoke("GET", "/api/analytics/config")
+            self.assertEqual(st_cfg, 200)
+            cfg = json.loads(cfg_raw)
+            self.assertTrue(cfg["googleEnabled"])
+            self.assertFalse(cfg["passcodeEnabled"])
+            self.assertNotIn("localDevOpen", cfg)
+
+            # Passcode rejected when Google OAuth is active
+            st_code, _, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})
+            self.assertEqual(st_code, 403)
+
+            # Non-owner Google account rejected with 403
+            app_mod.verify_google_id_token = lambda tok: {
+                "email": "friend@gmail.com",
+                "name": "Friend",
+                "picture": "",
+            }
+            st_friend, _, _ = self._invoke("POST", "/api/analytics/login", body={"idToken": "fake-friend-tok"})
+            self.assertEqual(st_friend, 403)
+
+            # Owner Google account (ADMIN_EMAIL) succeeds with 200
+            app_mod.verify_google_id_token = lambda tok: {
+                "email": ADMIN_EMAIL,
+                "name": "Siva",
+                "picture": "",
+            }
+            st_owner, owner_raw, _ = self._invoke("POST", "/api/analytics/login", body={"idToken": "fake-owner-tok"})
+            self.assertEqual(st_owner, 200)
+            owner_tok = json.loads(owner_raw)["token"]
+            st_ov, _, _ = self._invoke(
+                "GET",
+                "/api/analytics/overview",
+                headers={"Authorization": f"Bearer {owner_tok}"},
+            )
+            self.assertEqual(st_ov, 200)
+        finally:
+            app_mod.verify_google_id_token = orig_verify
+
+
+if __name__ == "__main__":
+    unittest.main()

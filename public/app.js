@@ -407,6 +407,7 @@
     const nameLabel = document.getElementById("my-name-label");
     const nameDot = document.getElementById("my-name-dot");
     const navArcade = document.getElementById("btn-nav-arcade");
+    const navAdmin = document.getElementById("btn-nav-admin");
     const navFeedback = document.getElementById("btn-nav-feedback");
     const ingameFeedback = document.getElementById("btn-ingame-feedback");
 
@@ -417,6 +418,7 @@
       roomPill.textContent = `${state.room.gameIcon || "🎮"} ${state.room.code}`;
       leaveBtn.classList.remove("hidden");
       navArcade.classList.add("hidden");
+      navAdmin?.classList.add("hidden");
       navFeedback?.classList.add("hidden");
       ingameFeedback?.classList.remove("hidden");
       if (state.room.round > 0) {
@@ -439,6 +441,8 @@
       leaveBtn.classList.add("hidden");
       editNameBtn.classList.add("hidden");
       navArcade.classList.toggle("hidden", state.view === "arcade" && !state.pendingJoinCode);
+      navAdmin?.classList.toggle("hidden", !state.isOwnerAdmin || inActiveGame);
+      navAdmin?.classList.toggle("is-active", state.view === "admin");
       navFeedback?.classList.toggle("hidden", inActiveGame);
       navFeedback?.classList.toggle("is-active", state.view === "feedback");
       ingameFeedback?.classList.toggle("hidden", !inActiveGame);
@@ -2452,6 +2456,9 @@
     if (state.view === "feedback") {
       return "/feedback";
     }
+    if (state.view === "admin") {
+      return "/admin";
+    }
     if (state.view === "arcade" && state.pendingJoinCode) {
       return `/?room=${encodeURIComponent(state.pendingJoinCode)}`;
     }
@@ -2469,6 +2476,13 @@
 
   async function applyRouteFromUrl() {
     const pathname = window.location.pathname || "/";
+
+    if (pathname === "/admin" || pathname === "/analytics") {
+      state.view = "admin";
+      state.customFrameGame = null;
+      clearPendingJoin();
+      return;
+    }
 
     if (
       pathname === "/feedback" ||
@@ -2663,10 +2677,18 @@
       return;
     }
 
+    if (state.view !== "admin") {
+      window.ChaiAdmin?.unmount();
+    }
     if (state.view === "bubble") {
       stopStarshotLaunch();
       root.innerHTML = renderBubbleView();
       mountBubbleGame();
+    } else if (state.view === "admin" && window.ChaiAdmin) {
+      stopBubbleGame();
+      stopStarshotLaunch();
+      root.innerHTML = window.ChaiAdmin.renderFullView();
+      window.ChaiAdmin.mountFullView();
     } else if (state.view === "feedback" && window.ChaiFeedback) {
       stopBubbleGame();
       stopStarshotLaunch();
@@ -2976,6 +2998,13 @@
       await loadArcadeGames();
       render();
     });
+    document.getElementById("btn-nav-admin")?.addEventListener("click", () => {
+      if (!state.isOwnerAdmin) return;
+      stopBubbleGame();
+      clearPendingJoin();
+      state.view = "admin";
+      render();
+    });
     document.getElementById("btn-nav-feedback")?.addEventListener("click", () => {
       stopBubbleGame();
       clearPendingJoin();
@@ -3046,6 +3075,17 @@
     await loadArcadeGames();
     // Warm open GitHub issue count quietly in the background
     window.ChaiFeedback?.loadOpenIssues(false);
+
+    window.ChaiAdminOnAuthChange = (authed) => {
+      state.isOwnerAdmin = Boolean(authed);
+      updateTopbar();
+    };
+    apiFetch("/api/analytics/config").then((res) => {
+      if (res.ok && res.data?.authenticated) {
+        state.isOwnerAdmin = true;
+        updateTopbar();
+      }
+    }).catch(() => {});
 
     const urlRoom = extractRoomCodeFromLocation();
 

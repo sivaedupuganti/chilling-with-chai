@@ -9,6 +9,7 @@ import socket
 import sys
 import threading
 import time
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -18,6 +19,14 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from server.auth import (
+    ADMIN_INVITE_CODE,
+    GOOGLE_CLIENT_ID,
+    SESSION_TTL_SEC,
+    create_session_token,
+    verify_google_id_token,
+    verify_session_token,
+)
 from server.game_logic import (
     Phases,
     add_bot_players,
@@ -67,7 +76,7 @@ from server.security import (
     rate_limiter,
     resolve_client_ip,
 )
-from server.store import THEMES, store
+from server.store import ADMIN_EMAIL, THEMES, store
 
 PUBLIC_DIR = ROOT_DIR / "public"
 PORT = int(os.environ.get("PORT", "3000"))
@@ -113,6 +122,7 @@ def get_health_payload() -> Dict:
         active_rooms = sum(1 for r in rooms.values() if not r.get("isPreview"))
         active_players = sum(len(r.get("players") or []) for r in rooms.values() if not r.get("isPreview"))
         active_sse = sum(sse_ip_counts.values())
+        unique_ips = len(sse_ip_counts)
     return {
         "status": "draining" if is_draining else "ok",
         "revision": os.environ.get("K_REVISION") or "local",
@@ -120,7 +130,98 @@ def get_health_payload() -> Dict:
         "activeRooms": active_rooms,
         "activePlayers": active_players,
         "activeSse": active_sse,
+        "uniqueLiveIps": unique_ips,
         "uptimeSeconds": int(max(0, time.time() - SERVER_STARTED_AT)),
+    }
+
+
+def build_admin_analytics_payload(days: int = 30) -> Dict:
+    """Build complete real-time + historical analytics payload for the /admin dashboard."""
+    now_ms = int(time.time() * 1000)
+    health = get_health_payload()
+    store_data = store.get_analytics_summary(days=days)
+
+    live_rooms_list: List[Dict] = []
+    live_by_game: Dict[str, Dict[str, int]] = {}
+    with state_lock:
+        for code, room in rooms.items():
+            if room.get("isPreview"):
+                continue
+            players = room.get("players") or []
+            connected = sum(1 for p in players if p.get("connected", True))
+            sse_cnt = len(subscribers.get(code, []))
+            gid = str(room.get("gameId") or "")
+            raw_max = room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or DEFAULT_MAX_PLAYERS
+            live_rooms_list.append(
+                {
+                    "code": code,
+                    "gameId": gid,
+                    "gameTitle": room.get("gameTitle") or gid or "Party Game",
+                    "gameIcon": room.get("gameIcon") or "🎮",
+                    "template": room.get("template") or "",
+                    "phase": room.get("phase") or Phases.LOBBY,
+                    "round": int(room.get("round") or 0),
+                    "playerCount": len(players),
+                    "connectedCount": connected,
+                    "sseCount": sse_cnt,
+                    "maxPlayers": max(2, min(MAX_PLAYERS_PER_ROOM, int(raw_max))),
+                    "createdAt": int(room.get("createdAt") or now_ms),
+                    "updatedAt": int(room.get("updatedAt") or now_ms),
+                    "idleSeconds": max(0, int((now_ms - int(room.get("updatedAt") or now_ms)) / 1000)),
+                }
+            )
+            if gid:
+                slot = live_by_game.setdefault(gid, {"rooms": 0, "players": 0})
+                slot["rooms"] += 1
+                slot["players"] += len(players)
+
+    live_rooms_list.sort(key=lambda r: (-r["playerCount"], -r["updatedAt"]))
+    for g in store_data.get("games", []):
+        live_slot = live_by_game.get(g["id"]) or {"rooms": 0, "players": 0}
+        g["liveRooms"] = live_slot["rooms"]
+        g["livePlayers"] = live_slot["players"]
+
+    # Feedback snapshot (non-blocking, uses cached list)
+    try:
+        fb = feedback_service.list_open_issues(limit=15, force_refresh=False)
+        fb_issues = fb.get("issues") or []
+        bugs_cnt = sum(1 for i in fb_issues if i.get("kind") == "bug")
+        feat_cnt = sum(1 for i in fb_issues if i.get("kind") != "bug")
+        feedback_summary = {
+            "total": int(fb.get("total", len(fb_issues))),
+            "bugs": bugs_cnt,
+            "features": feat_cnt,
+            "githubConfigured": bool(fb.get("githubConfigured")),
+            "repoIssuesUrl": fb.get("repoIssuesUrl") or "",
+            "recent": fb_issues[:10],
+        }
+    except Exception:
+        feedback_summary = {
+            "total": 0,
+            "bugs": 0,
+            "features": 0,
+            "githubConfigured": False,
+            "repoIssuesUrl": "",
+            "recent": [],
+        }
+
+    return {
+        "generatedAt": now_ms,
+        "health": health,
+        "limits": {
+            "maxRooms": MAX_ROOMS,
+            "maxSseGlobal": MAX_SSE_GLOBAL,
+            "maxSsePerRoom": MAX_SSE_PER_ROOM,
+            "maxSsePerIp": MAX_SSE_PER_IP,
+            "defaultMaxPlayers": DEFAULT_MAX_PLAYERS,
+            "maxPlayersPerRoom": MAX_PLAYERS_PER_ROOM,
+        },
+        "liveRooms": live_rooms_list,
+        "summary": store_data["summary"],
+        "timeline": store_data["timeline"],
+        "games": store_data["games"],
+        "ranking": store_data["ranking"],
+        "feedback": feedback_summary,
     }
 
 
@@ -686,7 +787,45 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             super().log_message(format, *args)
 
     def _current_user(self) -> Optional[Dict]:
+        return self._current_admin()
+
+    def _extract_admin_token(self) -> str:
+        auth_hdr = (self.headers.get("Authorization") or "").strip()
+        if auth_hdr.lower().startswith("bearer "):
+            return auth_hdr[7:].strip()
+        cookie_hdr = self.headers.get("Cookie") or ""
+        if cookie_hdr:
+            try:
+                jar = SimpleCookie()
+                jar.load(cookie_hdr)
+                morsel = jar.get("chai_admin_session")
+                if morsel and morsel.value:
+                    return morsel.value.strip()
+            except Exception:
+                pass
+        return ""
+
+    def _current_admin(self) -> Optional[Dict]:
+        tok = self._extract_admin_token()
+        if not tok:
+            return None
+        user = verify_session_token(tok, store)
+        if (
+            user
+            and user.get("role") == "admin"
+            and str(user.get("email") or "").strip().lower() == ADMIN_EMAIL
+        ):
+            return user
         return None
+
+    def _cookie_flags(self) -> str:
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        host = (self.headers.get("Host") or "").strip().lower()
+        is_https = proto == "https" or (
+            bool(host) and not host.startswith(("localhost", "127.0.0.1", "192.168.", "10.", "172."))
+        )
+        secure = "; Secure" if is_https else ""
+        return f"Path=/; HttpOnly; SameSite=Lax{secure}"
 
     def _read_json(self) -> Optional[Dict]:
         try:
@@ -753,13 +892,15 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _send_json(self, status: int, obj: Dict) -> None:
+    def _send_json(self, status: int, obj: Dict, extra_headers: Optional[List[Tuple[str, str]]] = None) -> None:
         raw = json.dumps(obj).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self._send_security_headers()
         self.send_header("Cache-Control", "no-store")
+        for hk, hv in (extra_headers or []):
+            self.send_header(hk, hv)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -791,6 +932,42 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
 
         if pathname == "/api/health":
             self._send_json(200, get_health_payload())
+            return
+
+        if pathname == "/api/analytics/config":
+            if not self._check_rate_limit("analytics_cfg", self._client_ip(), 120, 60, strike=False):
+                return
+            admin_user = self._current_admin()
+            google_on = bool(GOOGLE_CLIENT_ID)
+            self._send_json(
+                200,
+                {
+                    "googleEnabled": google_on,
+                    "googleClientId": GOOGLE_CLIENT_ID if google_on else "",
+                    "passcodeEnabled": bool(ADMIN_INVITE_CODE) and not google_on,
+                    "authenticated": bool(admin_user),
+                    "user": (
+                        {"email": admin_user["email"], "name": admin_user["name"], "role": admin_user["role"]}
+                        if admin_user
+                        else None
+                    ),
+                },
+            )
+            return
+
+        if pathname == "/api/analytics/overview":
+            if not self._check_rate_limit("analytics_read", self._client_ip(), 120, 60, strike=False):
+                return
+            admin_user = self._current_admin()
+            if not admin_user:
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            qs = parse_qs(parsed.query)
+            try:
+                days = int((qs.get("days", ["30"])[0] or "30").strip())
+            except ValueError:
+                days = 30
+            self._send_json(200, build_admin_analytics_payload(days=days))
             return
 
         if pathname == "/api/server-info":
@@ -1013,7 +1190,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                         broadcast_room(room)
             return
 
-        if pathname in ("/", "/tv", "/play", "/host", "/feedback", "/report", "/bugs", "/ideas", "/studio", "/invites") or pathname.startswith(("/studio/", "/game/", "/room/", "/play/")):
+        if pathname in ("/", "/tv", "/play", "/host", "/feedback", "/report", "/bugs", "/ideas", "/studio", "/invites", "/admin", "/analytics") or pathname.startswith(("/studio/", "/game/", "/room/", "/play/")):
             self._serve_file(PUBLIC_DIR / "index.html")
             return
 
@@ -1043,6 +1220,75 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         body = self._read_json()
         if body is None:
             self._send_json(400, {"error": "Invalid JSON body."})
+            return
+
+        # --- Admin Analytics Auth & Controls (strictly owner-only) ---
+        if pathname == "/api/analytics/login":
+            client_ip = self._client_ip()
+            if not self._check_rate_limit("analytics_login", client_ip, 12, 60, strike=True):
+                return
+            id_token = str(body.get("idToken") or "").strip()
+            code_val = str(body.get("code") or "").strip().upper()
+            google_on = bool(GOOGLE_CLIENT_ID)
+
+            admin_user = None
+            if id_token:
+                if not google_on:
+                    self._send_json(400, {"error": "Google sign-in is not configured."})
+                    return
+                info = verify_google_id_token(id_token)
+                if not info or not info.get("email"):
+                    self._send_json(401, {"error": "Invalid Google sign-in token."})
+                    return
+                if info["email"].lower() != ADMIN_EMAIL:
+                    self._send_json(403, {"error": "Access restricted to the arcade owner."})
+                    return
+                admin_user = store.upsert_user(
+                    ADMIN_EMAIL,
+                    info.get("name") or "Arcade Admin",
+                    "admin",
+                    info.get("picture") or "",
+                )
+            elif code_val:
+                if google_on:
+                    self._send_json(403, {"error": "Please sign in with the owner Google account."})
+                    return
+                import hmac as _hmac
+
+                if not ADMIN_INVITE_CODE or not _hmac.compare_digest(code_val, ADMIN_INVITE_CODE):
+                    self._send_json(401, {"error": "Invalid admin passcode."})
+                    return
+                admin_user = store.upsert_user(ADMIN_EMAIL, "Arcade Admin", "admin")
+            else:
+                self._send_json(400, {"error": "Owner authentication required."})
+                return
+
+            tok = create_session_token(admin_user)
+            cookie_val = f"chai_admin_session={tok}; Max-Age={SESSION_TTL_SEC}; {self._cookie_flags()}"
+            self._send_json(
+                200,
+                {
+                    "token": tok,
+                    "user": {"email": admin_user["email"], "name": admin_user["name"], "role": admin_user["role"]},
+                    "overview": build_admin_analytics_payload(days=30),
+                },
+                extra_headers=[("Set-Cookie", cookie_val)],
+            )
+            return
+
+        if pathname == "/api/analytics/logout":
+            clear_cookie = f"chai_admin_session=; Max-Age=0; {self._cookie_flags()}"
+            self._send_json(200, {"ok": True}, extra_headers=[("Set-Cookie", clear_cookie)])
+            return
+
+        if pathname == "/api/analytics/refresh-ranking":
+            if not self._check_rate_limit("analytics_write", self._client_ip(), 20, 60, strike=False):
+                return
+            if not self._current_admin():
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            store.refresh_daily_ranking_if_needed(force=True)
+            self._send_json(200, build_admin_analytics_payload(days=30))
             return
 
         # --- Track solo / standalone game play for daily popularity ranking ---

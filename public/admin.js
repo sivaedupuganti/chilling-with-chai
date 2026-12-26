@@ -1,0 +1,767 @@
+(() => {
+  "use strict";
+
+  const adminState = {
+    loading: false,
+    token: "",
+    config: null,
+    data: null,
+    error: "",
+    metric: "players", // players | rooms | rounds
+    rangeDays: 14, // 14 | 30
+    sortBy: "rank", // rank | plays | p7 | r7 | rd7 | p30 | pop | live
+    sortDir: "asc",
+    autoRefresh: true,
+    refreshTimer: null,
+    gsiLoading: false,
+    mounted: false,
+  };
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtNum(n) {
+    return Number(n || 0).toLocaleString();
+  }
+
+  function fmtUptime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec || 0)));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    if (m > 0) return `${m}m ${s % 60}s`;
+    return `${s}s`;
+  }
+
+  function fmtIdle(sec) {
+    const s = Math.max(0, Math.floor(Number(sec || 0)));
+    if (s < 10) return "just now";
+    if (s < 60) return `${s}s ago`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ago`;
+    return `${Math.floor(m / 60)}h ${m % 60}m ago`;
+  }
+
+  function fmtShortDate(iso) {
+    if (!iso) return "";
+    const parts = String(iso).split("-");
+    if (parts.length !== 3) return iso;
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const m = months[Number(parts[1]) - 1] || parts[1];
+    return `${m} ${Number(parts[2])}`;
+  }
+
+  async function apiJson(url, opts = {}) {
+    const authHeaders = adminState.token ? { Authorization: `Bearer ${adminState.token}` } : {};
+    const res = await fetch(url, {
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...authHeaders, ...(opts.headers || {}) },
+      ...opts,
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  function stopAutoRefresh() {
+    if (adminState.refreshTimer) {
+      clearInterval(adminState.refreshTimer);
+      adminState.refreshTimer = null;
+    }
+  }
+
+  function syncAutoRefresh() {
+    stopAutoRefresh();
+    if (!adminState.mounted || !adminState.autoRefresh || !adminState.config?.authenticated) return;
+    adminState.refreshTimer = setInterval(() => {
+      if (adminState.mounted && adminState.config?.authenticated && document.visibilityState !== "hidden") {
+        fetchOverview({ silent: true });
+      }
+    }, 10000);
+  }
+
+  function repaint() {
+    if (!adminState.mounted) return;
+    const container = document.getElementById("admin-analytics-root");
+    if (!container) return;
+    container.innerHTML = renderInner();
+    bindInnerEvents();
+    if (!adminState.loading && !adminState.config?.authenticated && adminState.config?.googleEnabled) {
+      initGoogleSignInButton();
+    }
+  }
+
+  function loadGoogleScript() {
+    if (window.google?.accounts?.id) return Promise.resolve();
+    if (adminState.gsiLoading) {
+      return new Promise((resolve) => {
+        const iv = setInterval(() => {
+          if (window.google?.accounts?.id) {
+            clearInterval(iv);
+            resolve();
+          }
+        }, 120);
+        setTimeout(() => {
+          clearInterval(iv);
+          resolve();
+        }, 5000);
+      });
+    }
+    adminState.gsiLoading = true;
+    return new Promise((resolve) => {
+      const s = document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client";
+      s.async = true;
+      s.defer = true;
+      s.onload = () => {
+        adminState.gsiLoading = false;
+        resolve();
+      };
+      s.onerror = () => {
+        adminState.gsiLoading = false;
+        resolve();
+      };
+      document.head.appendChild(s);
+    });
+  }
+
+  async function initGoogleSignInButton() {
+    const clientId = adminState.config?.googleClientId;
+    if (!clientId) return;
+    await loadGoogleScript();
+    const mount = document.getElementById("admin-google-btn");
+    if (!mount || !window.google?.accounts?.id) return;
+    mount.innerHTML = "";
+    window.google.accounts.id.initialize({
+      client_id: clientId,
+      callback: async (resp) => {
+        if (!resp?.credential) return;
+        adminState.error = "";
+        adminState.loading = true;
+        repaint();
+        try {
+          const r = await apiJson("/api/analytics/login", {
+            method: "POST",
+            body: JSON.stringify({ idToken: resp.credential }),
+          });
+          adminState.loading = false;
+          if (!r.ok) {
+            adminState.error = r.data?.error || "Google sign-in failed.";
+            repaint();
+            return;
+          }
+          adminState.token = r.data?.token || "";
+          adminState.config = { ...(adminState.config || {}), authenticated: true, user: r.data.user };
+          window.ChaiAdminOnAuthChange?.(true);
+          if (r.data?.overview) {
+            adminState.data = r.data.overview;
+            repaint();
+          } else {
+            await fetchOverview();
+          }
+          syncAutoRefresh();
+        } catch {
+          adminState.loading = false;
+          adminState.error = "Sign-in request failed. Please try again.";
+          repaint();
+        }
+      },
+    });
+    window.google.accounts.id.renderButton(mount, {
+      theme: "outline",
+      size: "large",
+      width: 280,
+      text: "signin_with",
+    });
+  }
+
+  async function fetchConfig() {
+    adminState.loading = true;
+    adminState.error = "";
+    repaint();
+    const res = await apiJson("/api/analytics/config");
+    adminState.loading = false;
+    if (!res.ok) {
+      adminState.error = res.data?.error || "Unable to load admin settings.";
+      repaint();
+      return;
+    }
+    adminState.config = res.data;
+    window.ChaiAdminOnAuthChange?.(Boolean(adminState.config.authenticated));
+    if (adminState.config.authenticated) {
+      await fetchOverview();
+      syncAutoRefresh();
+    } else {
+      repaint();
+    }
+  }
+
+  async function fetchOverview({ silent = false } = {}) {
+    if (!silent) {
+      adminState.loading = true;
+      adminState.error = "";
+      repaint();
+    }
+    const res = await apiJson("/api/analytics/overview?days=30");
+    adminState.loading = false;
+    if (res.status === 401 || res.status === 403) {
+      adminState.token = "";
+      adminState.config = { ...(adminState.config || {}), authenticated: false, user: null };
+      adminState.data = null;
+      window.ChaiAdminOnAuthChange?.(false);
+      stopAutoRefresh();
+      repaint();
+      return;
+    }
+    if (!res.ok) {
+      adminState.error = res.data?.error || "Failed to load analytics.";
+      repaint();
+      return;
+    }
+    adminState.data = res.data;
+    repaint();
+  }
+
+  function renderAuthGate() {
+    const cfg = adminState.config || {};
+    return `
+      <section class="admin-auth-wrap">
+        <div class="admin-auth-card">
+          <div class="admin-auth-badge">🔒 Owner Only</div>
+          <h1>Arcade Admin</h1>
+          <p class="admin-auth-sub">This view is restricted to the authenticated arcade owner.</p>
+          ${adminState.error ? `<div class="admin-alert-err">${esc(adminState.error)}</div>` : ""}
+
+          ${
+            adminState.loading
+              ? `<div class="admin-loading" style="padding:18px 0;">Signing you in…</div>`
+              : cfg.googleEnabled
+              ? `<div class="admin-google-wrap"><div id="admin-google-btn"></div></div>`
+              : ""
+          }
+
+          ${
+            cfg.passcodeEnabled
+              ? `<form id="admin-code-form" class="admin-code-form">
+                   <label class="field-label" for="admin-passcode">Owner Passcode</label>
+                   <input id="admin-passcode" class="text-input" type="password" placeholder="Enter owner passcode" autocomplete="current-password" required />
+                   <button type="submit" class="btn btn-gold" ${adminState.loading ? "disabled" : ""}>
+                     ${adminState.loading ? "Signing in..." : "Sign In"}
+                   </button>
+                 </form>`
+              : ""
+          }
+
+          ${
+            !cfg.googleEnabled && !cfg.passcodeEnabled
+              ? `<div class="admin-alert-err">Owner authentication is not configured on this server (set <code>GOOGLE_CLIENT_ID</code> or <code>ADMIN_INVITE_CODE</code>).</div>`
+              : ""
+          }
+        </div>
+      </section>
+    `;
+  }
+
+  function sortGames(games) {
+    const list = [...(games || [])];
+    const dir = adminState.sortDir === "asc" ? 1 : -1;
+    const valOf = (g) => {
+      switch (adminState.sortBy) {
+        case "plays":
+          return g.plays || 0;
+        case "p7":
+          return g.last7d?.players || 0;
+        case "r7":
+          return g.last7d?.rooms || 0;
+        case "rd7":
+          return g.last7d?.rounds || 0;
+        case "p30":
+          return g.last30d?.players || 0;
+        case "pop":
+          return g.popularityScore || 0;
+        case "live":
+          return (g.livePlayers || 0) * 100 + (g.liveRooms || 0);
+        case "rank":
+        default:
+          return g.rank != null ? g.rank : 9999;
+      }
+    };
+    list.sort((a, b) => {
+      const diff = valOf(a) - valOf(b);
+      if (diff !== 0) return diff * dir;
+      return String(a.title || "").localeCompare(String(b.title || ""));
+    });
+    return list;
+  }
+
+  function renderTimelineChart(timeline) {
+    const slice = (timeline || []).slice(-adminState.rangeDays);
+    const metric = adminState.metric;
+    const metricLabel = metric === "players" ? "Players" : metric === "rooms" ? "Rooms" : "Rounds";
+    const maxVal = Math.max(1, ...slice.map((d) => Number(d[metric] || 0)));
+    const totalVal = slice.reduce((acc, d) => acc + Number(d[metric] || 0), 0);
+
+    return `
+      <div class="admin-panel">
+        <div class="admin-panel-head">
+          <div>
+            <h2>Daily ${metricLabel} Trend</h2>
+            <p class="admin-panel-sub">${fmtNum(totalVal)} total ${metricLabel.toLowerCase()} in the last ${slice.length} days (UTC)</p>
+          </div>
+          <div class="admin-chart-controls">
+            <div class="admin-seg">
+              <button class="admin-seg-btn ${metric === "players" ? "active" : ""}" data-admin-metric="players">Players</button>
+              <button class="admin-seg-btn ${metric === "rooms" ? "active" : ""}" data-admin-metric="rooms">Rooms</button>
+              <button class="admin-seg-btn ${metric === "rounds" ? "active" : ""}" data-admin-metric="rounds">Rounds</button>
+            </div>
+            <div class="admin-seg">
+              <button class="admin-seg-btn ${adminState.rangeDays === 14 ? "active" : ""}" data-admin-range="14">14d</button>
+              <button class="admin-seg-btn ${adminState.rangeDays === 30 ? "active" : ""}" data-admin-range="30">30d</button>
+            </div>
+          </div>
+        </div>
+        <div class="admin-chart" style="--cols:${slice.length}">
+          ${slice
+            .map((d, idx) => {
+              const val = Number(d[metric] || 0);
+              const pct = Math.max(val > 0 ? 6 : 2, Math.round((val / maxVal) * 100));
+              const showLabel = slice.length <= 14 || idx % 3 === 0 || idx === slice.length - 1;
+              const isToday = idx === slice.length - 1;
+              const tip = `${d.date}: ${d.players} players · ${d.rooms} rooms · ${d.rounds} rounds`;
+              return `
+                <div class="admin-bar-col ${isToday ? "is-today" : ""}" title="${esc(tip)}">
+                  <div class="admin-bar-val">${val > 0 ? fmtNum(val) : ""}</div>
+                  <div class="admin-bar-track">
+                    <div class="admin-bar-fill ${val === 0 ? "is-zero" : ""}" style="height:${pct}%"></div>
+                  </div>
+                  <div class="admin-bar-lbl">${showLabel ? esc(fmtShortDate(d.date)) : ""}</div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderDashboard() {
+    const d = adminState.data;
+    if (!d) {
+      return `<div class="admin-loading">Loading analytics...</div>`;
+    }
+    const h = d.health || {};
+    const s = d.summary || {};
+    const lim = d.limits || {};
+    const liveRooms = d.liveRooms || [];
+    const games = sortGames(d.games || []);
+    const fb = d.feedback || {};
+    const maxPlays = Math.max(1, ...games.map((g) => Number(g.plays || 0)));
+    const updatedStr = d.generatedAt ? new Date(d.generatedAt).toLocaleTimeString() : "";
+
+    const sortIcon = (col) =>
+      adminState.sortBy === col ? (adminState.sortDir === "asc" ? " ▲" : " ▼") : "";
+
+    return `
+      <section class="admin-wrap">
+        <div class="admin-header">
+          <div>
+            <div class="admin-status-row">
+              <span class="admin-live-pill ${h.draining ? "is-draining" : ""}">
+                <span class="admin-live-dot"></span>
+                ${h.draining ? "Draining" : "Live"} · ${esc(h.revision || "local")}
+              </span>
+              <span class="admin-meta-chip">Uptime: ${esc(fmtUptime(h.uptimeSeconds))}</span>
+              ${updatedStr ? `<span class="admin-meta-chip">Updated ${esc(updatedStr)}</span>` : ""}
+            </div>
+            <h1>Arcade Analytics</h1>
+            <p class="admin-sub">Signed in as <strong>${esc(adminState.config?.user?.email || "Admin")}</strong></p>
+          </div>
+          <div class="admin-actions">
+            <button id="btn-admin-autorefresh" class="btn btn-ghost btn-sm">
+              ${adminState.autoRefresh ? "⏱ Auto 10s: On" : "⏱ Auto 10s: Off"}
+            </button>
+            <button id="btn-admin-refresh" class="btn btn-ghost btn-sm" ${adminState.loading ? "disabled" : ""}>
+              ${adminState.loading ? "Refreshing..." : "↻ Refresh"}
+            </button>
+            <button id="btn-admin-recalc" class="btn btn-ghost btn-sm" title="Recompute daily Arcade Hub ranking now">
+              🏆 Recalc Ranks
+            </button>
+            <button id="btn-admin-logout" class="btn btn-ghost btn-sm">Sign Out</button>
+          </div>
+        </div>
+
+        ${adminState.error ? `<div class="admin-alert-err">${esc(adminState.error)}</div>` : ""}
+
+        <!-- KPI Cards -->
+        <div class="admin-kpi-grid">
+          <div class="admin-kpi-card is-highlight">
+            <div class="admin-kpi-label">Live Right Now</div>
+            <div class="admin-kpi-val">${fmtNum(h.activePlayers)} <span class="admin-kpi-unit">players</span></div>
+            <div class="admin-kpi-sub">${fmtNum(h.activeRooms)} room(s) · ${fmtNum(h.activeSse)} SSE · ${fmtNum(h.uniqueLiveIps)} IP(s)</div>
+          </div>
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">All-Time Plays</div>
+            <div class="admin-kpi-val">${fmtNum(s.allTimePlays)}</div>
+            <div class="admin-kpi-sub">${fmtNum(s.publishedGames)} published games</div>
+          </div>
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">Today (UTC)</div>
+            <div class="admin-kpi-val">${fmtNum(s.today?.players)} <span class="admin-kpi-unit">players</span></div>
+            <div class="admin-kpi-sub">${fmtNum(s.today?.rooms)} rooms · ${fmtNum(s.today?.rounds)} rounds</div>
+          </div>
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">Last 7 Days</div>
+            <div class="admin-kpi-val">${fmtNum(s.last7d?.players)} <span class="admin-kpi-unit">players</span></div>
+            <div class="admin-kpi-sub">${fmtNum(s.last7d?.rooms)} rooms · ${fmtNum(s.last7d?.rounds)} rounds</div>
+          </div>
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">Last 30 Days</div>
+            <div class="admin-kpi-val">${fmtNum(s.last30d?.players)} <span class="admin-kpi-unit">players</span></div>
+            <div class="admin-kpi-sub">${
+              s.peakDailyPlayers > 0
+                ? `Peak: ${fmtNum(s.peakDailyPlayers)} on ${esc(fmtShortDate(s.peakDailyDate))}`
+                : `${fmtNum(s.last30d?.rooms)} rooms · ${fmtNum(s.last30d?.rounds)} rounds`
+            }</div>
+          </div>
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">Player Feedback</div>
+            <div class="admin-kpi-val">${fmtNum(fb.total)} <span class="admin-kpi-unit">open</span></div>
+            <div class="admin-kpi-sub">${fmtNum(fb.bugs)} bugs · ${fmtNum(fb.features)} ideas${fb.githubConfigured ? " · GitHub live" : " · Local fallback"}</div>
+          </div>
+        </div>
+
+        <!-- Live Rooms -->
+        <div class="admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <h2>Live Rooms (${liveRooms.length})</h2>
+              <p class="admin-panel-sub">Real-time active rooms on this revision</p>
+            </div>
+            ${
+              liveRooms.length === 0
+                ? `<span class="admin-safe-deploy-pill">✓ 0 active rooms — safe window for deploy</span>`
+                : `<span class="admin-active-deploy-pill">● ${liveRooms.length} game(s) in progress</span>`
+            }
+          </div>
+          ${
+            liveRooms.length === 0
+              ? `<div class="admin-empty">No live rooms are open right now.</div>`
+              : `<div class="admin-table-wrap">
+                   <table class="admin-table">
+                     <thead>
+                       <tr>
+                         <th>Room</th>
+                         <th>Game</th>
+                         <th>Phase</th>
+                         <th>Round</th>
+                         <th>Players</th>
+                         <th>SSE</th>
+                         <th>Last Activity</th>
+                       </tr>
+                     </thead>
+                     <tbody>
+                       ${liveRooms
+                         .map(
+                           (r) => `
+                         <tr>
+                           <td><code class="admin-room-code">${esc(r.code)}</code></td>
+                           <td><span class="admin-game-cell">${esc(r.gameIcon)} <strong>${esc(r.gameTitle)}</strong></span></td>
+                           <td><span class="admin-phase-pill phase-${esc(r.phase)}">${esc(r.phase)}</span></td>
+                           <td>${r.round > 0 ? `#${r.round}` : "—"}</td>
+                           <td><strong>${r.playerCount}</strong> / ${r.maxPlayers} <span class="admin-muted">(${r.connectedCount} online)</span></td>
+                           <td>${r.sseCount}</td>
+                           <td class="admin-muted">${esc(fmtIdle(r.idleSeconds))}</td>
+                         </tr>
+                       `
+                         )
+                         .join("")}
+                     </tbody>
+                   </table>
+                 </div>`
+          }
+        </div>
+
+        <!-- Daily Activity Chart -->
+        ${renderTimelineChart(d.timeline)}
+
+        <!-- Per-Game Breakdown Table -->
+        <div class="admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <h2>Game Performance (${games.length})</h2>
+              <p class="admin-panel-sub">Daily ranking snapshot: ${esc(d.ranking?.date || "today")} (${d.ranking?.windowDays || 14}d decayed popularity)</p>
+            </div>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table admin-sortable">
+              <thead>
+                <tr>
+                  <th data-sort="rank">Rank${sortIcon("rank")}</th>
+                  <th>Game</th>
+                  <th data-sort="live">Live${sortIcon("live")}</th>
+                  <th data-sort="plays">All-Time Plays${sortIcon("plays")}</th>
+                  <th data-sort="r7">7d Rooms${sortIcon("r7")}</th>
+                  <th data-sort="p7">7d Players${sortIcon("p7")}</th>
+                  <th data-sort="rd7">7d Rounds${sortIcon("rd7")}</th>
+                  <th data-sort="p30">30d Players${sortIcon("p30")}</th>
+                  <th data-sort="pop">Pop Score${sortIcon("pop")}</th>
+                  <th>Max</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${games
+                  .map((g) => {
+                    const sharePct = Math.round(((g.plays || 0) / maxPlays) * 100);
+                    return `
+                      <tr>
+                        <td>${g.rank != null ? `<span class="admin-rank-badge">#${g.rank}</span>` : "—"}</td>
+                        <td>
+                          <div class="admin-game-cell">
+                            <span>${esc(g.icon)}</span>
+                            <div>
+                              <strong>${esc(g.title)}</strong>
+                              <div class="admin-muted">${esc(g.template)} · ${fmtNum(g.itemCount)} items${g.published ? "" : " · draft"}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td>${
+                          g.liveRooms > 0
+                            ? `<span class="admin-live-inline">● ${g.liveRooms}r / ${g.livePlayers}p</span>`
+                            : `<span class="admin-muted">—</span>`
+                        }</td>
+                        <td>
+                          <div class="admin-plays-cell">
+                            <strong>${fmtNum(g.plays)}</strong>
+                            <div class="admin-mini-bar"><div style="width:${sharePct}%"></div></div>
+                          </div>
+                        </td>
+                        <td>${fmtNum(g.last7d?.rooms)}</td>
+                        <td><strong>${fmtNum(g.last7d?.players)}</strong></td>
+                        <td>${fmtNum(g.last7d?.rounds)}</td>
+                        <td>${fmtNum(g.last30d?.players)}</td>
+                        <td>${Number(g.popularityScore || 0).toFixed(1)}</td>
+                        <td>${g.maxPlayers}</td>
+                      </tr>
+                    `;
+                  })
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Bottom Grid: Feedback + Capacity -->
+        <div class="admin-two-col">
+          <div class="admin-panel">
+            <div class="admin-panel-head">
+              <div>
+                <h2>Recent Player Feedback</h2>
+                <p class="admin-panel-sub">${
+                  fb.githubConfigured
+                    ? "Synced live with GitHub Issues"
+                    : "Stored on server /data fallback (set GITHUB_TOKEN to auto-sync)"
+                }</p>
+              </div>
+              ${
+                fb.repoIssuesUrl
+                  ? `<a class="btn btn-ghost btn-sm" href="${esc(fb.repoIssuesUrl)}" target="_blank" rel="noopener">GitHub ↗</a>`
+                  : ""
+              }
+            </div>
+            ${
+              (fb.recent || []).length === 0
+                ? `<div class="admin-empty">No open player issues or feature requests right now.</div>`
+                : `<div class="admin-fb-list">
+                     ${(fb.recent || [])
+                       .map(
+                         (item) => `
+                       <div class="admin-fb-item">
+                         <div class="admin-fb-top">
+                           <span class="admin-fb-kind ${item.kind === "bug" ? "is-bug" : "is-feat"}">${
+                             item.kind === "bug" ? "🐛 Bug" : "✨ Idea"
+                           }</span>
+                           <span class="admin-muted">${esc(item.game || "General")} · 👍 ${fmtNum(item.votes || 1)}</span>
+                         </div>
+                         <div class="admin-fb-title">
+                           ${
+                             item.url
+                               ? `<a href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.title)}</a>`
+                               : esc(item.title)
+                           }
+                         </div>
+                       </div>
+                     `
+                       )
+                       .join("")}
+                   </div>`
+            }
+          </div>
+
+          <div class="admin-panel">
+            <div class="admin-panel-head">
+              <div>
+                <h2>Server Capacity &amp; Limits</h2>
+                <p class="admin-panel-sub">Shared-Wi-Fi &amp; party headroom</p>
+              </div>
+            </div>
+            <div class="admin-cap-list">
+              ${renderCapRow("Active Rooms", h.activeRooms || 0, lim.maxRooms || 2000)}
+              ${renderCapRow("Global Live SSE Connections", h.activeSse || 0, lim.maxSseGlobal || 3000)}
+              <div class="admin-cap-kv"><span>Default / Hard Max Players per Room</span><strong>${lim.defaultMaxPlayers || 40} / ${lim.maxPlayersPerRoom || 50}</strong></div>
+              <div class="admin-cap-kv"><span>Max SSE per Room</span><strong>${fmtNum(lim.maxSsePerRoom || 120)}</strong></div>
+              <div class="admin-cap-kv"><span>Max SSE per Shared Wi-Fi IP</span><strong>${fmtNum(lim.maxSsePerIp || 200)}</strong></div>
+              <div class="admin-cap-kv"><span>Active Revision</span><code>${esc(h.revision || "local")}</code></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderCapRow(label, cur, max) {
+    const pct = Math.min(100, Math.round((Number(cur || 0) / Math.max(1, Number(max || 1))) * 100));
+    return `
+      <div class="admin-cap-row">
+        <div class="admin-cap-head">
+          <span>${esc(label)}</span>
+          <strong>${fmtNum(cur)} / ${fmtNum(max)} (${pct}%)</strong>
+        </div>
+        <div class="admin-cap-bar"><div style="width:${pct}%"></div></div>
+      </div>
+    `;
+  }
+
+  function renderInner() {
+    if (!adminState.config) {
+      return `<div class="admin-loading">${adminState.error ? esc(adminState.error) : "Loading Admin Analytics..."}</div>`;
+    }
+    if (!adminState.config.authenticated) {
+      return renderAuthGate();
+    }
+    return renderDashboard();
+  }
+
+  function bindInnerEvents() {
+    document.getElementById("admin-code-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = (document.getElementById("admin-passcode")?.value || "").trim();
+      if (!code) return;
+      adminState.loading = true;
+      adminState.error = "";
+      repaint();
+      const res = await apiJson("/api/analytics/login", {
+        method: "POST",
+        body: JSON.stringify({ code }),
+      });
+      adminState.loading = false;
+      if (!res.ok) {
+        adminState.error = res.data?.error || "Invalid passcode.";
+        repaint();
+        return;
+      }
+      adminState.token = res.data?.token || "";
+      adminState.config = { ...(adminState.config || {}), authenticated: true, user: res.data.user };
+      window.ChaiAdminOnAuthChange?.(true);
+      if (res.data?.overview) {
+        adminState.data = res.data.overview;
+        repaint();
+      } else {
+        await fetchOverview();
+      }
+      syncAutoRefresh();
+    });
+
+    document.getElementById("btn-admin-refresh")?.addEventListener("click", () => fetchOverview());
+
+    document.getElementById("btn-admin-autorefresh")?.addEventListener("click", () => {
+      adminState.autoRefresh = !adminState.autoRefresh;
+      syncAutoRefresh();
+      repaint();
+    });
+
+    document.getElementById("btn-admin-recalc")?.addEventListener("click", async () => {
+      adminState.loading = true;
+      repaint();
+      const res = await apiJson("/api/analytics/refresh-ranking", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      adminState.loading = false;
+      if (res.ok) {
+        adminState.data = res.data;
+      } else {
+        adminState.error = res.data?.error || "Could not refresh ranking.";
+      }
+      repaint();
+    });
+
+    document.getElementById("btn-admin-logout")?.addEventListener("click", async () => {
+      stopAutoRefresh();
+      await apiJson("/api/analytics/logout", { method: "POST", body: JSON.stringify({}) });
+      try {
+        window.google?.accounts?.id?.disableAutoSelect();
+      } catch {}
+      adminState.token = "";
+      adminState.config = { ...(adminState.config || {}), authenticated: false, user: null };
+      adminState.data = null;
+      window.ChaiAdminOnAuthChange?.(false);
+      repaint();
+    });
+
+    document.querySelectorAll("[data-admin-metric]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        adminState.metric = btn.dataset.adminMetric || "players";
+        repaint();
+      });
+    });
+
+    document.querySelectorAll("[data-admin-range]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        adminState.rangeDays = Number(btn.dataset.adminRange) === 30 ? 30 : 14;
+        repaint();
+      });
+    });
+
+    document.querySelectorAll("[data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const col = th.dataset.sort;
+        if (adminState.sortBy === col) {
+          adminState.sortDir = adminState.sortDir === "asc" ? "desc" : "asc";
+        } else {
+          adminState.sortBy = col;
+          adminState.sortDir = col === "rank" ? "asc" : "desc";
+        }
+        repaint();
+      });
+    });
+  }
+
+  window.ChaiAdmin = {
+    renderFullView() {
+      return `<div id="admin-analytics-root">${renderInner()}</div>`;
+    },
+    mountFullView() {
+      adminState.mounted = true;
+      if (!adminState.config) {
+        fetchConfig();
+      } else {
+        repaint();
+        if (adminState.config.authenticated) {
+          fetchOverview({ silent: Boolean(adminState.data) });
+          syncAutoRefresh();
+        }
+      }
+    },
+    unmount() {
+      adminState.mounted = false;
+      stopAutoRefresh();
+    },
+  };
+})();

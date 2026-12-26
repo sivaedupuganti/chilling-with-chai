@@ -79,6 +79,8 @@ def verify_google_id_token(id_token: str) -> Optional[Dict]:
             return None
         if info.get("email_verified") not in ("true", True):
             return None
+        if info.get("exp") and int(info.get("exp", 0)) < int(time.time()):
+            return None
         return {
             "email": str(info.get("email") or "").lower(),
             "name": str(info.get("name") or "").strip(),
