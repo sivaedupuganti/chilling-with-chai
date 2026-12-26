@@ -162,8 +162,8 @@ class TestGitHubFeedback(unittest.TestCase):
             initial_issues=[
                 {
                     "number": 7,
-                    "title": "Add buzzer mode to Trivia Pulse",
-                    "body": "<!-- chai-votes: 3 -->\n<!-- chai-game: Trivia Pulse -->\n**Type:** ✨ Feature · 👍 **Player Votes:** 3\n\n### Description\nLet fastest player buzz in to answer.",
+                    "title": "Add buzzer mode to Trivia Showdown",
+                    "body": "<!-- chai-votes: 3 -->\n<!-- chai-game: Trivia Showdown -->\n**Type:** ✨ Feature · 👍 **Player Votes:** 3\n\n### Description\nLet fastest player buzz in to answer.",
                     "labels": ["enhancement", "player-feedback"],
                     "plus1": 1,
                 }
@@ -175,9 +175,9 @@ class TestGitHubFeedback(unittest.TestCase):
             # 1. Submitting a similar feature request auto-upvotes #7 on GitHub!
             status, resp = svc.submit_feedback(
                 kind="feature",
-                title="Buzzer mode for Trivia Pulse",
+                title="Buzzer mode for Trivia Showdown",
                 details="Would love a fastest-finger buzzer in Trivia!",
-                context={"gameId": "trivia-pulse", "gameTitle": "Trivia Pulse", "screen": "Player screen"},
+                context={"gameId": "trivia-showdown", "gameTitle": "Trivia Showdown", "screen": "Player screen"},
                 client_id="player-A",
             )
             self.assertEqual(status, 200)
@@ -190,14 +190,14 @@ class TestGitHubFeedback(unittest.TestCase):
             self.assertIn("<!-- chai-votes: 4 -->", fake_gh.issues[7]["body"])
             self.assertIn("👍 **Player Votes:** 4", fake_gh.issues[7]["body"])
             self.assertEqual(len(fake_gh.comments[7]), 1)
-            self.assertIn("Trivia Pulse", fake_gh.comments[7][0])
+            self.assertIn("Trivia Showdown", fake_gh.comments[7][0])
 
             # 2. Same client submitting again does not double-vote
             status2, resp2 = svc.submit_feedback(
                 kind="feature",
-                title="Add buzzer mode to Trivia Pulse",
+                title="Add buzzer mode to Trivia Showdown",
                 details="Still want buzzer!",
-                context={"gameTitle": "Trivia Pulse"},
+                context={"gameTitle": "Trivia Showdown"},
                 client_id="player-A",
             )
             self.assertEqual(status2, 200)
@@ -207,9 +207,9 @@ class TestGitHubFeedback(unittest.TestCase):
             # 3. forceNew=True creates a brand-new GitHub issue even if similar
             status3, resp3 = svc.submit_feedback(
                 kind="feature",
-                title="Buzzer mode for Trivia Pulse with team steal",
+                title="Buzzer mode for Trivia Showdown with team steal",
                 details="Specifically with steal mechanics.",
-                context={"gameTitle": "Trivia Pulse"},
+                context={"gameTitle": "Trivia Showdown"},
                 client_id="player-B",
                 force_new=True,
             )
@@ -334,8 +334,8 @@ class TestGitHubFeedback(unittest.TestCase):
                 },
                 {
                     "number": 21,
-                    "title": "Trivia Pulse dark theme",
-                    "body": "<!-- chai-votes: 5 -->\n<!-- chai-game: Trivia Pulse -->\nDark mode.",
+                    "title": "Trivia Showdown dark theme",
+                    "body": "<!-- chai-votes: 5 -->\n<!-- chai-game: Trivia Showdown -->\nDark mode.",
                     "labels": ["enhancement"],
                 },
             ]
@@ -413,6 +413,64 @@ class TestGitHubFeedback(unittest.TestCase):
             self.assertNotIn(21, nums)
             for item in compact_res["issues"]:
                 self.assertNotIn("summary", item)
+
+    def test_sync_local_issues_to_github_dedupes_and_pushes(self):
+        fake_gh = FakeGitHubAPI(
+            initial_issues=[
+                {
+                    "number": 1,
+                    "title": "Switch between dark and light mode",
+                    "body": "<!-- chai-votes: 2 -->\n<!-- chai-game: Shooting Stars -->\nDark mode.",
+                    "labels": ["enhancement", "player-feedback"],
+                }
+            ]
+        )
+        # Seed two local fallback issues: one matching #1 by title, and one brand-new unsynced item
+        self.store.add_local_feedback_issue(
+            {
+                "id": "local-dup1",
+                "number": None,
+                "title": "Switch between dark and light mode",
+                "summary": "",
+                "kind": "feature",
+                "labels": ["enhancement"],
+                "game": "Shooting Stars",
+                "votes": 2,
+                "state": "open",
+                "source": "local",
+                "context": {"gameTitle": "Shooting Stars"},
+            }
+        )
+        self.store.record_feedback_vote("local-dup1", "voter-a")
+        self.store.add_local_feedback_issue(
+            {
+                "id": "local-new2",
+                "number": None,
+                "title": "Add rematch shortcut button",
+                "summary": "Quick rematch from end screen.",
+                "kind": "feature",
+                "labels": ["enhancement"],
+                "game": "Great Minds",
+                "votes": 3,
+                "state": "open",
+                "source": "local",
+                "context": {"gameTitle": "Great Minds"},
+            }
+        )
+        self.store.record_feedback_vote("local-new2", "voter-b")
+
+        svc = GitHubFeedbackService(store_ref=self.store, http_fn=fake_gh)
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "tok", "GEMINI_API_KEY": ""}, clear=False):
+            res = svc.list_open_issues(client_id="voter-b")
+            # Local fallback list is now empty; GitHub has #1 (deduped) + #2 (newly pushed with 3 votes!)
+            self.assertEqual(self.store.list_local_feedback_issues(), [])
+            self.assertEqual(len(fake_gh.issues), 2)
+            self.assertEqual(res["total"], 2)
+            self.assertTrue(self.store.has_feedback_vote("gh-1", "voter-a"))
+            self.assertTrue(self.store.has_feedback_vote("gh-2", "voter-b"))
+            pushed = next(i for i in res["issues"] if i["number"] == 2)
+            self.assertEqual(pushed["votes"], 3)
+            self.assertTrue(pushed["upvotedByMe"])
 
 
 if __name__ == "__main__":

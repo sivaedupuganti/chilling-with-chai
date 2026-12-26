@@ -57,7 +57,7 @@ class TestAdminAnalytics(unittest.TestCase):
         today = date(2026, 12, 25)
         self.test_store.record_game_activity("great-minds", rooms=3, players=25, rounds=12, today=today)
         self.test_store.record_game_activity("starshot", rooms=2, players=18, rounds=8, today=today - timedelta(days=2))
-        self.test_store.record_game_activity("trivia-pulse", rooms=1, players=10, rounds=5, today=today - timedelta(days=15))
+        self.test_store.record_game_activity("trivia-showdown", rooms=1, players=10, rounds=5, today=today - timedelta(days=15))
 
         res = self.test_store.get_analytics_summary(days=30, today=today)
         self.assertEqual(len(res["timeline"]), 30)

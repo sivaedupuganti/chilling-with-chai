@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from server.english_words import ENGLISH_CODENAMES_WORDS
+from server.flag_bank import FLAG_QUESTIONS
+from server.melody_bank import MELODY_QUESTIONS
 from server.prompts import RAW_PROMPTS
 from server.starshot_bank import STARSHOT_QUESTIONS
 from server.telugu_words import TELUGU_CODENAMES_WORDS
@@ -36,7 +38,7 @@ TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", 
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
 
 # Curated starting order for daily popularity ranking.
-# Matches by game id, slug, or normalized title (so creator games like Lightning Trivia match reliably).
+# Matches by game id, slug, or normalized title.
 INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
     ("english-codenames", "english codenames"),
     ("telugu-codenames", "telugu codenames", "తెలుగు codenames"),
@@ -44,9 +46,7 @@ INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
     ("starshot", "shooting stars", "shooting-stars"),
     ("melody-movie-maestro", "melody-maestro", "melody maestro", "melody movie maestro"),
     ("flag-quest", "flag quest", "flagquest"),
-    ("bubble-hop", "bubble hop", "bubble pop", "bubble-pop"),
-    ("cosmic-creature-quiz", "lightning-trivia", "lightning trivia"),
-    ("trivia-pulse", "trivia pulse"),
+    ("trivia-showdown", "trivia showdown"),
     ("quick-bluff", "quick bluff"),
 ]
 
@@ -97,7 +97,7 @@ def _default_games() -> List[Dict]:
         "id": "great-minds",
         "slug": "great-minds",
         "title": "Great Minds",
-        "tagline": "Match exactly one player's word to score +3. Think alike — not too obvious!",
+        "tagline": "Match exactly one friend's word to score +3. Think alike — not too obvious! Includes auto spell-check.",
         "icon": "🧠",
         "template": "blank-slate",
         "theme": "midnight",
@@ -180,22 +180,61 @@ def _default_games() -> List[Dict]:
         },
     }
 
-    trivia_pulse_live = {
-        "id": "trivia-pulse",
-        "slug": "trivia-pulse",
-        "title": "Trivia Pulse",
-        "tagline": "Quick-fire 4-choice trivia showdown for living-room TVs and phones.",
+    trivia_showdown_live = {
+        "id": "trivia-showdown",
+        "slug": "trivia-showdown",
+        "title": "Trivia Showdown",
+        "tagline": "Play Solo Sprint (speed bonus, first to target wins) or Team Blitz (rapid-fire timed rounds, most points wins) across 555 questions!",
         "icon": "🎯",
         "template": "trivia",
         "theme": "forest",
         "minPlayers": 2,
         "maxPlayers": 40,
         "settings": {
-            "targetScore": 12,
-            "timerSeconds": 25,
+            "targetScore": 15,
+            "timerSeconds": 20,
+            "pointsCorrect": 2,
+            "allowModeSwitch": True,
+            "teamMode": False,
+            "teamCount": 2,
+            "roundsPerTeam": 2,
+            "lightningMode": False,
+            "scribeMode": False,
+            "alternatingTurns": False,
+            "speedBonus": True,
+            "streakBonus": False,
         },
         "content": {
             "questions": copy.deepcopy(TRIVIA_QUESTIONS),
+        },
+    }
+
+    melody_maestro_live = {
+        "id": "melody-movie-maestro",
+        "slug": "melody-maestro",
+        "title": "Melody Maestro",
+        "tagline": "Listen to the movie song clip on the host screen and guess the film fast! 74 Hollywood, Bollywood & Telugu hits with speed & streak bonuses.",
+        "icon": "🎵",
+        "template": "trivia",
+        "theme": "purple",
+        "minPlayers": 1,
+        "maxPlayers": 40,
+        "settings": {
+            "targetScore": 25,
+            "timerSeconds": 30,
+            "teamMode": False,
+            "teamCount": 2,
+            "lightningMode": False,
+            "scribeMode": False,
+            "alternatingTurns": False,
+            "speedBonus": True,
+            "streakBonus": True,
+            "audioMode": True,
+            "audioHostOnly": True,
+            "pointsCorrect": 2,
+        },
+        "content": {
+            "questions": copy.deepcopy(MELODY_QUESTIONS),
         },
     }
 
@@ -231,14 +270,15 @@ def _default_games() -> List[Dict]:
         },
     }
 
-    def wrap(cfg: Dict, featured: bool = False) -> Dict:
+    def wrap(cfg: Dict, featured: bool = False, published: bool = True, stage: str = "live") -> Dict:
         return {
             "id": cfg["id"],
             "slug": cfg["slug"],
             "ownerEmail": ADMIN_EMAIL,
             "editors": [ADMIN_EMAIL],
-            "published": True,
+            "published": published,
             "featured": featured,
+            "stage": stage,
             "version": 1,
             "plays": 0,
             "createdAt": now,
@@ -255,7 +295,7 @@ def _default_games() -> List[Dict]:
         "id": "flag-quest",
         "slug": "flag-quest",
         "title": "Flag Quest",
-        "tagline": "Guess each world flag! Right answer scores +3 points. Wrong answer earns 0 — lose nothing!",
+        "tagline": "Guess from 155 world flags! Right answer scores +3 points; wrong answer earns 0 — lose nothing!",
         "icon": "🏁",
         "template": "trivia",
         "theme": "ocean",
@@ -267,44 +307,7 @@ def _default_games() -> List[Dict]:
             "pointsCorrect": 3,
         },
         "content": {
-            "questions": [
-                {"id": "fl-1", "text": "Which country does this flag belong to?", "flagCode": "jp", "flagEmoji": "🇯🇵", "options": ["China", "Japan", "South Korea", "Taiwan"], "answerIndex": 1},
-                {"id": "fl-2", "text": "Which country does this flag belong to?", "flagCode": "br", "flagEmoji": "🇧🇷", "options": ["Brazil", "Argentina", "Portugal", "Colombia"], "answerIndex": 0},
-                {"id": "fl-3", "text": "Which country does this flag belong to?", "flagCode": "ca", "flagEmoji": "🇨🇦", "options": ["Peru", "Canada", "Switzerland", "Austria"], "answerIndex": 1},
-                {"id": "fl-4", "text": "Which country does this flag belong to?", "flagCode": "fr", "flagEmoji": "🇫🇷", "options": ["Netherlands", "Russia", "France", "Luxembourg"], "answerIndex": 2},
-                {"id": "fl-5", "text": "Which country does this flag belong to?", "flagCode": "it", "flagEmoji": "🇮🇹", "options": ["Italy", "Ireland", "Mexico", "Hungary"], "answerIndex": 0},
-                {"id": "fl-6", "text": "Which country does this flag belong to?", "flagCode": "de", "flagEmoji": "🇩🇪", "options": ["Belgium", "Germany", "Spain", "Sweden"], "answerIndex": 1},
-                {"id": "fl-7", "text": "Which country does this flag belong to?", "flagCode": "gb", "flagEmoji": "🇬🇧", "options": ["Australia", "New Zealand", "United Kingdom", "Iceland"], "answerIndex": 2},
-                {"id": "fl-8", "text": "Which country does this flag belong to?", "flagCode": "in", "flagEmoji": "🇮🇳", "options": ["Ireland", "India", "Niger", "Ivory Coast"], "answerIndex": 1},
-                {"id": "fl-9", "text": "Which country does this flag belong to?", "flagCode": "au", "flagEmoji": "🇦🇺", "options": ["Australia", "New Zealand", "Fiji", "United Kingdom"], "answerIndex": 0},
-                {"id": "fl-10", "text": "Which country does this flag belong to?", "flagCode": "mx", "flagEmoji": "🇲🇽", "options": ["Italy", "Mexico", "Spain", "Chile"], "answerIndex": 1},
-                {"id": "fl-11", "text": "Which country does this flag belong to?", "flagCode": "es", "flagEmoji": "🇪🇸", "options": ["Portugal", "Colombia", "Spain", "Romania"], "answerIndex": 2},
-                {"id": "fl-12", "text": "Which country does this flag belong to?", "flagCode": "kr", "flagEmoji": "🇰🇷", "options": ["Japan", "South Korea", "Mongolia", "Vietnam"], "answerIndex": 1},
-                {"id": "fl-13", "text": "Which country does this flag belong to?", "flagCode": "ar", "flagEmoji": "🇦🇷", "options": ["Uruguay", "Greece", "Argentina", "Guatemala"], "answerIndex": 2},
-                {"id": "fl-14", "text": "Which country does this flag belong to?", "flagCode": "se", "flagEmoji": "🇸🇪", "options": ["Sweden", "Norway", "Finland", "Denmark"], "answerIndex": 0},
-                {"id": "fl-15", "text": "Which country does this flag belong to?", "flagCode": "no", "flagEmoji": "🇳🇴", "options": ["Iceland", "Denmark", "Norway", "Finland"], "answerIndex": 2},
-                {"id": "fl-16", "text": "Which country does this flag belong to?", "flagCode": "ch", "flagEmoji": "🇨🇭", "options": ["Switzerland", "Austria", "Denmark", "Poland"], "answerIndex": 0},
-                {"id": "fl-17", "text": "Which country does this flag belong to?", "flagCode": "gr", "flagEmoji": "🇬🇷", "options": ["Cyprus", "Greece", "Uruguay", "Israel"], "answerIndex": 1},
-                {"id": "fl-18", "text": "Which country does this flag belong to?", "flagCode": "tr", "flagEmoji": "🇹🇷", "options": ["Tunisia", "Morocco", "Turkey", "Pakistan"], "answerIndex": 2},
-                {"id": "fl-19", "text": "Which country does this flag belong to?", "flagCode": "eg", "flagEmoji": "🇪🇬", "options": ["Iraq", "Syria", "Egypt", "Jordan"], "answerIndex": 2},
-                {"id": "fl-20", "text": "Which country does this flag belong to?", "flagCode": "za", "flagEmoji": "🇿🇦", "options": ["South Africa", "Kenya", "Jamaica", "Ghana"], "answerIndex": 0},
-                {"id": "fl-21", "text": "Which country does this flag belong to?", "flagCode": "ke", "flagEmoji": "🇰🇪", "options": ["Tanzania", "Kenya", "Uganda", "Ethiopia"], "answerIndex": 1},
-                {"id": "fl-22", "text": "Which country does this flag belong to?", "flagCode": "ng", "flagEmoji": "🇳🇬", "options": ["Pakistan", "Nigeria", "Saudi Arabia", "Ghana"], "answerIndex": 1},
-                {"id": "fl-23", "text": "Which country does this flag belong to?", "flagCode": "nz", "flagEmoji": "🇳🇿", "options": ["Australia", "New Zealand", "Fiji", "Iceland"], "answerIndex": 1},
-                {"id": "fl-24", "text": "Which country does this flag belong to?", "flagCode": "ie", "flagEmoji": "🇮🇪", "options": ["Italy", "Ivory Coast", "Ireland", "India"], "answerIndex": 2},
-                {"id": "fl-25", "text": "Which country does this flag belong to?", "flagCode": "pt", "flagEmoji": "🇵🇹", "options": ["Portugal", "Spain", "Brazil", "Morocco"], "answerIndex": 0},
-                {"id": "fl-26", "text": "Which country does this flag belong to?", "flagCode": "pl", "flagEmoji": "🇵🇱", "options": ["Indonesia", "Monaco", "Poland", "Austria"], "answerIndex": 2},
-                {"id": "fl-27", "text": "Which country does this flag belong to?", "flagCode": "nl", "flagEmoji": "🇳🇱", "options": ["France", "Netherlands", "Croatia", "Luxembourg"], "answerIndex": 1},
-                {"id": "fl-28", "text": "Which country does this flag belong to?", "flagCode": "ua", "flagEmoji": "🇺🇦", "options": ["Ukraine", "Sweden", "Kazakhstan", "Poland"], "answerIndex": 0},
-                {"id": "fl-29", "text": "Which country does this flag belong to?", "flagCode": "th", "flagEmoji": "🇹🇭", "options": ["Costa Rica", "Thailand", "Cambodia", "Malaysia"], "answerIndex": 1},
-                {"id": "fl-30", "text": "Which country does this flag belong to?", "flagCode": "vn", "flagEmoji": "🇻🇳", "options": ["China", "Vietnam", "Morocco", "Turkey"], "answerIndex": 1},
-                {"id": "fl-31", "text": "Which country does this flag belong to?", "flagCode": "ph", "flagEmoji": "🇵🇭", "options": ["Czechia", "Philippines", "Cuba", "Chile"], "answerIndex": 1},
-                {"id": "fl-32", "text": "Which country does this flag belong to?", "flagCode": "cl", "flagEmoji": "🇨🇱", "options": ["Chile", "Texas", "Czechia", "Cuba"], "answerIndex": 0},
-                {"id": "fl-33", "text": "Which country does this flag belong to?", "flagCode": "co", "flagEmoji": "🇨🇴", "options": ["Venezuela", "Ecuador", "Colombia", "Romania"], "answerIndex": 2},
-                {"id": "fl-34", "text": "Which country does this flag belong to?", "flagCode": "pe", "flagEmoji": "🇵🇪", "options": ["Canada", "Austria", "Peru", "Switzerland"], "answerIndex": 2},
-                {"id": "fl-35", "text": "Which country does this flag belong to?", "flagCode": "us", "flagEmoji": "🇺🇸", "options": ["Liberia", "Malaysia", "United States", "Chile"], "answerIndex": 2},
-                {"id": "fl-36", "text": "Which country does this flag belong to?", "flagCode": "id", "flagEmoji": "🇮🇩", "options": ["Poland", "Indonesia", "Singapore", "Austria"], "answerIndex": 1},
-            ]
+            "questions": copy.deepcopy(FLAG_QUESTIONS),
         },
     }
 
@@ -370,11 +373,12 @@ def _default_games() -> List[Dict]:
         wrap(starshot_live, featured=True),
         wrap(english_codenames_live, featured=True),
         wrap(telugu_codenames_live, featured=True),
+        wrap(melody_maestro_live, featured=True),
         wrap(flag_quest_live, featured=True),
-        wrap(bubble_hop_live, featured=True),
+        wrap(bubble_hop_live, featured=False, published=False, stage="staging"),
         wrap(great_minds_live, featured=True),
+        wrap(trivia_showdown_live, featured=True),
         wrap(quick_bluff_live, featured=True),
-        wrap(trivia_pulse_live, featured=True),
     ]
 
 
@@ -415,42 +419,62 @@ class ArcadeStore:
                             if default_game["id"] not in existing_ids:
                                 self.data["games"].insert(0, default_game)
                                 added = True
-                        # Keep built-in & featured games upgraded to support 40 players simultaneously
-                        builtin_ids = {d["id"] for d in _default_games()} | {"melody-movie-maestro"}
+                        # Keep built-in & featured games upgraded to support 40 players & expanded question banks
+                        defaults_by_id = {d["id"]: d for d in _default_games()}
+                        builtin_ids = set(defaults_by_id.keys())
+                        upgraded_question_banks = {
+                            "trivia-showdown": TRIVIA_QUESTIONS,
+                            "flag-quest": FLAG_QUESTIONS,
+                            "melody-movie-maestro": MELODY_QUESTIONS,
+                        }
                         for g in self.data["games"]:
-                            if g["id"] in builtin_ids:
+                            gid = g["id"]
+                            if gid in builtin_ids:
                                 if g.get("live", {}).get("maxPlayers", 1) < 40:
                                     g.setdefault("live", {})["maxPlayers"] = 40
                                     added = True
                                 if g.get("draft", {}).get("maxPlayers", 1) < 40:
                                     g.setdefault("draft", {})["maxPlayers"] = 40
                                     added = True
-                            if g["id"] == "trivia-pulse" and len(g.get("live", {}).get("content", {}).get("questions", [])) < len(TRIVIA_QUESTIONS):
-                                g["live"].setdefault("content", {})["questions"] = copy.deepcopy(TRIVIA_QUESTIONS)
-                                g["draft"].setdefault("content", {})["questions"] = copy.deepcopy(TRIVIA_QUESTIONS)
-                                added = True
-                            if g["id"] == "starshot":
+                            if gid in upgraded_question_banks:
+                                bank = upgraded_question_banks[gid]
+                                fresh_cfg = defaults_by_id[gid]["live"]
+                                if len(g.get("live", {}).get("content", {}).get("questions", [])) < len(bank):
+                                    g["live"].setdefault("content", {})["questions"] = copy.deepcopy(bank)
+                                    g["draft"].setdefault("content", {})["questions"] = copy.deepcopy(bank)
+                                    g["live"]["tagline"] = fresh_cfg["tagline"]
+                                    g["draft"]["tagline"] = fresh_cfg["tagline"]
+                                    added = True
+                            if gid == "starshot":
                                 if (
                                     len(g.get("live", {}).get("content", {}).get("questions", [])) < len(STARSHOT_QUESTIONS)
                                     or g.get("live", {}).get("title") != "Shooting Stars"
                                     or g.get("live", {}).get("icon") != "🌠"
                                 ):
-                                    fresh_ss = next((d for d in _default_games() if d["id"] == "starshot"), None)
+                                    fresh_ss = defaults_by_id.get("starshot")
                                     if fresh_ss:
                                         g["live"] = copy.deepcopy(fresh_ss["live"])
                                         g["draft"] = copy.deepcopy(fresh_ss["draft"])
                                         added = True
-                            if g["id"] == "melody-movie-maestro":
+                            if gid == "melody-movie-maestro":
                                 if str(g.get("live", {}).get("title") or "").strip().lower() == "melody movie maestro":
                                     g["live"]["title"] = "Melody Maestro"
                                     added = True
                                 if str(g.get("draft", {}).get("title") or "").strip().lower() == "melody movie maestro":
                                     g["draft"]["title"] = "Melody Maestro"
                                     added = True
-                        # Remove deprecated / rebranded built-in games so production never shows duplicates
+                            if gid == "bubble-hop":
+                                if g.get("published") is not False or g.get("featured") is not False or g.get("stage") != "staging":
+                                    g["published"] = False
+                                    g["featured"] = False
+                                    g["stage"] = "staging"
+                                    added = True
+                        # Remove deprecated / superseded built-in games so production never shows duplicates
                         before_len = len(self.data["games"])
                         self.data["games"] = [
-                            g for g in self.data["games"] if g["id"] not in ("word-blitz", "deep-dive")
+                            g
+                            for g in self.data["games"]
+                            if g["id"] not in ("word-blitz", "deep-dive", "cosmic-creature-quiz", "trivia-pulse")
                         ]
                         if len(self.data["games"]) != before_len:
                             added = True
@@ -1459,6 +1483,34 @@ class ArcadeStore:
                 target["comments"] = int(target.get("comments") or 0) + 1
             self._save_locked()
             return copy.deepcopy(target)
+
+    def remove_local_feedback_issue(self, issue_id: str) -> bool:
+        with self.lock:
+            items = self.data.get("feedbackIssues") or []
+            before = len(items)
+            self.data["feedbackIssues"] = [i for i in items if str(i.get("id")) != str(issue_id)]
+            if len(self.data["feedbackIssues"]) != before:
+                self._save_locked()
+                return True
+            return False
+
+    def migrate_feedback_votes(self, old_key: str, new_key: str) -> None:
+        old_k = str(old_key or "").strip()
+        new_k = str(new_key or "").strip()
+        if not old_k or not new_k or old_k == new_k:
+            return
+        with self.lock:
+            votes_map = self.data.setdefault("feedbackVotes", {})
+            old_voters = votes_map.pop(old_k, None)
+            if not old_voters:
+                return
+            dest = votes_map.setdefault(new_k, [])
+            for cid in old_voters:
+                if cid not in dest:
+                    dest.append(cid)
+            if len(dest) > 500:
+                votes_map[new_k] = dest[-500:]
+            self._save_locked()
 
 
 store = ArcadeStore()

@@ -16,20 +16,22 @@ Play live at **[chillinwithchai.fun](https://chillinwithchai.fun)**.
 
 ## Built-In Arcade Games
 
-All built-in games support **up to 40 simultaneous players** and are ranked daily on the Arcade Hub based on live room activity:
+All **8 published games** support **up to 40 simultaneous players** and are ranked daily on the Arcade Hub based on live room activity:
 
-| Game | Template | Players | Highlights |
-| --- | --- | :---: | --- |
-| **🌠 Shooting Stars** | `starshot` | 2–40 | Niche space-launch trivia with **225 prompts** across 7 altitude tiers (`+10` to `+100 pts` / `1,000 km`), auto spell-check, and optional live Gemini fact-checking |
-| **🕵️ English Codenames** | `codenames` | 2–40 | Classic 5×5 two-team word association (**1,015 words**, **48 clue themes**) with separate Spymaster color key & Operatives board |
-| **🕵️ తెలుగు Codenames** | `codenames` | 2–40 | 5×5 Telugu-in-English Codenames (**808 words**, **72 clue themes**) with private Spymaster color key & safe team hints |
-| **🧠 Great Minds** | `blank-slate` | 2–40 | Fill-in-the-blank word matching (`+3` exact pair, `+1` crowd match) with **267 cue cards**, **automatic spell-fixing & variant matching**, and host merge/split controls |
-| **🏁 Flag Quest** | `trivia` | 1–40 | 36 world flags — `+3` per right answer, `0` for wrong (lose nothing) |
-| **🫧 Bubble Hop** | `bubble-pop` | 1–40 | Stick-figure bubble-typing survival (solo HTML5 Canvas or live multiplayer race) |
-| **🎭 Quick Bluff** | `prompt-vote` | 3–40 | Secretly write the funniest answer, then vote anonymously (`+2` per vote) |
-| **🎯 Trivia Pulse** | `trivia` | 2–40 | **105 kid-safe** 4-choice trivia questions (`+2` per right answer) with optional Teams, Lightning Rounds, Scribes, Speed/Streak bonuses & Host-only Song Clips |
+| Game | Mode | Players | Bank Size | Description |
+| --- | --- | :---: | :---: | --- |
+| **🧠 Great Minds** | Word Match (`blank-slate`) | 2–40 | **267** cue cards | Fill in the blank with one word — match **exact 1 friend** for `+3` or a crowd of 3+ for `+1`. Includes automatic spell-check, variant matching, and host merge/split controls. |
+| **🌠 Shooting Stars** | Space-Launch Trivia (`starshot`) | 2–40 | **225** prompts | Think obscure! Type the rarest valid answer you know to blast your rocket farthest across 7 altitude tiers (`+10` to `+100 pts` / `1,000 km`), with auto spell-check and optional live Gemini fact-checking. |
+| **🎵 Melody Maestro** | Audio Movie Trivia (`trivia`) | 1–40 | **74** song clips | Listen to 15-second Hollywood, Bollywood, and Telugu movie song clips played on the host TV/laptop and guess the film fast on your phone, with speed and streak bonuses. |
+| **🕵️ English Codenames** | Team Word Grid (`codenames`) | 2–40 | **1,015** words (48 themes) | Classic 5×5 Red vs. Blue word association with a private Spymaster color key, Operatives board, and safe 2-per-game Spymaster clue hints. |
+| **🕵️ తెలుగు Codenames** | Team Word Grid (`codenames`) | 2–40 | **808** words (72 themes) | 5×5 Telugu-in-English Codenames (with Telugu script support), separate Spymaster color key & Operatives board, and curated Telugu clue-theme hints. |
+| **🎯 Trivia Showdown** | Solo Sprint / Team Blitz (`trivia`) | 2–40 | **555** questions | Switch between **Solo Sprint** (answer fast for `+1` speed bonus, first to reach the target score wins) and **Team Blitz** (2–4 teams + Scribes racing a fixed clock across 1–5 equal rounds per team — most points wins!). |
+| **🏁 Flag Quest** | World Flag Trivia (`trivia`) | 1–40 | **155** country flags | Identify flags from 155 countries around the globe — `+3` for every right answer and `0` for wrong (lose nothing!). |
+| **🎭 Quick Bluff** | Prompt & Vote (`prompt-vote`) | 3–40 | **12** prompts | Secretly write the funniest answer to a party prompt, then vote anonymously for your favorite (`+2` per vote received). |
 
-> On container startup, `server/store.py` automatically seeds newly added built-in games, syncs upgraded decks, and upgrades built-in player caps into the persistent `arcade.json` store without overwriting existing user data.
+> **Staging (unpublished):** **🫧 Bubble Hop** (`bubble-pop`) is currently moved to staging (`published: false`) and hidden from the live Arcade Hub.
+>
+> On container startup, `server/store.py` automatically seeds all built-in games, syncs upgraded question/word decks, and enforces 40-player caps into the persistent `arcade.json` store without overwriting existing room stats or user data.
 
 ### Great Minds Auto Spell-Check
 
@@ -137,7 +139,9 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── live_validator.py       # Optional Gemini live fact-checker with caching & offline fallback
 │   ├── security.py             # Shared-Wi-Fi rate limiter, abuse guard, kid-safe filter & origin checks
 │   ├── prompts.py              # 267 Great Minds cue cards
-│   ├── trivia_bank.py          # 105 kid-safe Trivia Pulse questions
+│   ├── trivia_bank.py          # 555 kid-safe Trivia Showdown questions
+│   ├── flag_bank.py            # 155 world country flags for Flag Quest
+│   ├── melody_bank.py          # 74 verified Hollywood, Bollywood & Telugu movie song clips
 │   ├── starshot_bank*.py       # 225 Shooting Stars prompts across core + packs 1–4
 │   ├── english_words.py        # 1,015 English Codenames words & 48 clue themes
 │   ├── telugu_words.py         # 808 Telugu Codenames words (English + Telugu script)
@@ -153,7 +157,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   └── qr.js                   # Offline QR code generator
 ├── scripts/
 │   └── deploy_blue_green.sh    # Zero-downtime Cloud Run Blue/Green deploy, smoke-test & rollback script
-├── tests/                      # Standard-library unittest suite (66 tests)
+├── tests/                      # Standard-library unittest suite (75 tests)
 ├── docs/specs/                 # Design & architecture specifications (historical reference)
 ├── Dockerfile                  # Zero-dependency python:3.12-slim container
 └── .env.example                # Configuration reference
@@ -163,7 +167,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 
 ## Tests
 
-Run the full standard-library test suite (66 tests covering game logic, spell-fixing, Codenames, Shooting Stars, feedback, security/shared-Wi-Fi limits, and Blue/Green handoff):
+Run the full standard-library test suite (75 tests covering game logic, trivia banks, spell-fixing, Codenames, Shooting Stars, feedback, security/shared-Wi-Fi limits, and Blue/Green handoff):
 
 ```bash
 python3 -m unittest discover -s tests -v

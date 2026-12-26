@@ -423,7 +423,18 @@
       ingameFeedback?.classList.remove("hidden");
       if (state.room.round > 0) {
         roundPill.classList.remove("hidden");
-        roundPill.textContent = `Round ${state.room.round} • First to ${state.room.settings.targetScore}`;
+        if (state.room.template === "trivia" && state.room.settings?.lightningMode) {
+          const activeTeams =
+            state.room.lightningActiveTeams && state.room.lightningActiveTeams.length
+              ? state.room.lightningActiveTeams
+              : getTriviaTeamIds(state.room);
+          const rpt = Math.max(1, Math.min(5, Number(state.room.settings.roundsPerTeam || 2)));
+          const totalTurns = Math.max(1, activeTeams.length * rpt);
+          const cycleRound = Math.min(rpt, Math.ceil(state.room.round / Math.max(1, activeTeams.length)));
+          roundPill.textContent = `Round ${cycleRound}/${rpt} • Turn ${state.room.round}/${totalTurns}`;
+        } else {
+          roundPill.textContent = `Round ${state.room.round} • First to ${state.room.settings.targetScore}`;
+        }
       } else {
         roundPill.classList.add("hidden");
       }
@@ -1040,8 +1051,13 @@
     if (s.teamMode) {
       const tc = Math.max(2, Math.min(4, Number(s.teamCount || 2)));
       pills.push(`<span class="pill" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;">${tc} Teams</span>`);
+    } else if (s.allowModeSwitch) {
+      pills.push(`<span class="pill" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;">🏃 Solo Sprint</span>`);
     }
-    if (s.lightningMode) pills.push(`<span class="pill" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;">⚡ Lightning Round (${s.timerSeconds || 30}s/team)</span>`);
+    if (s.lightningMode) {
+      const rpt = Math.max(1, Math.min(5, Number(s.roundsPerTeam || 2)));
+      pills.push(`<span class="pill" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;">⚡ Team Blitz (${s.timerSeconds || 30}s × ${rpt} ${rpt === 1 ? "round" : "rounds"}/team)</span>`);
+    }
     if (s.scribeMode) pills.push(`<span class="pill" style="background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe;">📝 1 Scribe per Team</span>`);
     if (s.alternatingTurns && !s.lightningMode) pills.push(`<span class="pill" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;">⇄ Alternating Turns</span>`);
     if (s.speedBonus && !s.lightningMode) pills.push(`<span class="pill" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;">⚡ +1 Speed Bonus</span>`);
@@ -1126,8 +1142,9 @@
   }
 
   function renderLeaderboard(room) {
-    const target = room.settings.targetScore || 25;
     const topScore = room.players.length ? room.players[0].score : 0;
+    const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
+    const target = isLightning ? Math.max(10, topScore) : (room.settings.targetScore || 25);
     return `
       ${renderTeamScoreBanner(room)}
       <div class="leaderboard">
@@ -1211,13 +1228,29 @@
     const joinUrl = buildJoinUrl(room.code);
     const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 200) : "";
     const canStart = room.players.length >= 2;
-    const timerOptions = [
-      { v: 0, label: "Off" },
-      { v: 20, label: "20s" },
-      { v: 30, label: "30s" },
-      { v: 45, label: "45s" },
-      { v: 60, label: "60s" },
-    ];
+    const isTriviaModeSwitch = room.template === "trivia" && Boolean(room.settings?.allowModeSwitch);
+    const isTeamBlitz = room.template === "trivia" && Boolean(room.settings?.lightningMode);
+    const timerOptions = isTeamBlitz
+      ? [
+          { v: 30, label: "30s" },
+          { v: 45, label: "45s" },
+          { v: 60, label: "60s" },
+        ]
+      : isTriviaModeSwitch
+      ? [
+          { v: 15, label: "15s" },
+          { v: 20, label: "20s" },
+          { v: 25, label: "25s" },
+          { v: 30, label: "30s" },
+          { v: 0, label: "Off" },
+        ]
+      : [
+          { v: 0, label: "Off" },
+          { v: 20, label: "20s" },
+          { v: 30, label: "30s" },
+          { v: 45, label: "45s" },
+          { v: 60, label: "60s" },
+        ];
 
     return `
       <section class="lobby-grid">
@@ -1339,24 +1372,58 @@
                    <p>${esc(room.gameTagline)}</p>
                    ${renderTriviaModifierPills(room)}
                    <div class="settings-row">
+                     ${
+                       isTriviaModeSwitch
+                         ? `<div class="seg-group">
+                              <span class="field-label">Play Mode</span>
+                              <div class="seg-buttons">
+                                <button class="seg-btn ${!room.settings.teamMode ? "active" : ""}" data-trivia-play-mode="solo">🏃 Solo Sprint</button>
+                                <button class="seg-btn ${room.settings.teamMode ? "active" : ""}" data-trivia-play-mode="team">⚡ Team Blitz</button>
+                              </div>
+                            </div>`
+                         : ""
+                     }
+                     ${
+                       isTeamBlitz
+                         ? `<div class="seg-group">
+                              <span class="field-label">Teams</span>
+                              <div class="seg-buttons">
+                                ${[2, 3, 4]
+                                  .map(
+                                    (val) => `<button class="seg-btn ${(room.settings.teamCount || 2) === val ? "active" : ""}" data-trivia-team-count="${val}">${val}</button>`
+                                  )
+                                  .join("")}
+                              </div>
+                            </div>
+                            <div class="seg-group">
+                              <span class="field-label">Rounds per Team</span>
+                              <div class="seg-buttons">
+                                ${[1, 2, 3, 4, 5]
+                                  .map(
+                                    (val) => `<button class="seg-btn ${(room.settings.roundsPerTeam || 2) === val ? "active" : ""}" data-trivia-rounds-per-team="${val}">${val}</button>`
+                                  )
+                                  .join("")}
+                              </div>
+                            </div>`
+                         : `<div class="seg-group">
+                              <span class="field-label">${
+                                room.template === "bubble-pop"
+                                  ? "Words to Win"
+                                  : room.template === "starshot"
+                                  ? "Points to Win (×10 km)"
+                                  : "Points to Win"
+                              }</span>
+                              <div class="seg-buttons">
+                                ${(room.template === "starshot" ? [250, 350, 500, 700] : [10, 15, 25, 35])
+                                  .map(
+                                    (val) => `<button class="seg-btn ${room.settings.targetScore === val ? "active" : ""}" data-target-score="${val}">${val}</button>`
+                                  )
+                                  .join("")}
+                              </div>
+                            </div>`
+                     }
                      <div class="seg-group">
-                       <span class="field-label">${
-                         room.template === "bubble-pop"
-                           ? "Words to Win"
-                           : room.template === "starshot"
-                           ? "Points to Win (×10 km)"
-                           : "Points to Win"
-                       }</span>
-                       <div class="seg-buttons">
-                         ${(room.template === "starshot" ? [250, 350, 500, 700] : [10, 15, 25, 35])
-                           .map(
-                             (val) => `<button class="seg-btn ${room.settings.targetScore === val ? "active" : ""}" data-target-score="${val}">${val}</button>`
-                           )
-                           .join("")}
-                       </div>
-                     </div>
-                     <div class="seg-group">
-                       <span class="field-label">Round Timer</span>
+                       <span class="field-label">${isTeamBlitz ? "Turn Duration" : "Round Timer"}</span>
                        <div class="seg-buttons">
                          ${timerOptions
                            .map(
@@ -1977,30 +2044,78 @@
   }
 
   function renderScored(room) {
+    const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
+    let badgeText = `Round ${room.round} Complete`;
+    let nextBtnText = "Next Round →";
+    let turnSummaryHtml = "";
+    if (isLightning) {
+      const activeTeams =
+        room.lightningActiveTeams && room.lightningActiveTeams.length
+          ? room.lightningActiveTeams
+          : getTriviaTeamIds(room);
+      const rpt = Math.max(1, Math.min(5, Number(room.settings?.roundsPerTeam || 2)));
+      const totalTurns = Math.max(1, activeTeams.length * rpt);
+      const activeMeta = TEAM_META[room.activeTurnTeam];
+      const nextTeam = activeTeams[room.round % Math.max(1, activeTeams.length)];
+      const nextMeta = TEAM_META[nextTeam];
+      badgeText = `${activeMeta ? `${activeMeta.icon} ${activeMeta.label} Team Turn Complete` : "Turn Complete"} • Turn ${room.round} of ${totalTurns}`;
+      nextBtnText = nextMeta ? `Start ${nextMeta.icon} ${nextMeta.label} Team's Turn →` : "Next Team Turn →";
+      const lStats = room.lightningTurnStats;
+      if (lStats) {
+        turnSummaryHtml = `<p style="margin:6px 0 0;color:var(--text-muted);font-weight:700;">✓ ${lStats.correct} right • ${lStats.answered} answered • +${lStats.points} pts</p>`;
+      }
+    }
     return `
       <section class="stage-stack">
         <div class="reveal-banner">
-          <div class="pill pill-code" style="margin-bottom:8px;">Round ${room.round} Complete</div>
+          <div class="pill pill-code" style="margin-bottom:8px;">${esc(badgeText)}</div>
           <h2>Scoreboard</h2>
+          ${turnSummaryHtml}
         </div>
         ${renderLeaderboard(room)}
         <div class="host-controls">
-          ${room.isHost ? `<button id="btn-next-round" class="btn btn-gold btn-lg">Next Round →</button>` : `<span class="pill pill-round">Waiting for host...</span>`}
+          ${room.isHost ? `<button id="btn-next-round" class="btn btn-gold btn-lg">${esc(nextBtnText)}</button>` : `<span class="pill pill-round">Waiting for host...</span>`}
         </div>
       </section>
     `;
   }
 
   function renderFinished(room) {
-    const names = room.winners.map((w) => w.name).join(" & ");
+    const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
+    let winnerHeading = "";
+    let winnerSub = "";
+    if (isLightning) {
+      const rpt = Math.max(1, Math.min(5, Number(room.settings?.roundsPerTeam || 2)));
+      const winningTeamIds =
+        room.winningTeams && room.winningTeams.length
+          ? room.winningTeams
+          : Array.from(new Set((room.winners || []).map((w) => w.team).filter(Boolean)));
+      const teamLabels = winningTeamIds.map((t) => {
+        const m = TEAM_META[t];
+        return m ? `${m.icon} ${m.label} Team` : `${t} Team`;
+      });
+      const topScore = room.winners?.[0]?.score ?? 0;
+      winnerHeading =
+        teamLabels.length > 1
+          ? `${teamLabels.join(" & ")} Tie!`
+          : teamLabels.length === 1
+          ? `${teamLabels[0]} Wins!`
+          : "Game Complete!";
+      const memberNames = (room.winners || []).map((w) => w.name).join(", ");
+      winnerSub = `Most points (${topScore} pts) after ${rpt} ${rpt === 1 ? "round" : "rounds"} per team${memberNames ? ` • ${memberNames}` : ""}`;
+    } else {
+      const names = room.winners.map((w) => w.name).join(" & ");
+      winnerHeading = `${names} ${room.winners.length > 1 ? "Win!" : "Wins!"}`;
+      winnerSub = `Reached ${room.winners[0]?.score || room.settings.targetScore} points${
+        room.template === "starshot" ? ` (${((room.winners[0]?.score || room.settings.targetScore) * 10).toLocaleString()} km altitude)` : ""
+      } in ${room.round} rounds!`;
+    }
     return `
       <section class="stage-stack">
         <div class="victory-card">
           <div class="crown">👑</div>
-          <h1 class="winner-title">${esc(names)} ${room.winners.length > 1 ? "Win!" : "Wins!"}</h1>
-          <p style="color:var(--text-muted); margin:0;">Reached ${room.winners[0]?.score || room.settings.targetScore} points${
-            room.template === "starshot" ? ` (${((room.winners[0]?.score || room.settings.targetScore) * 10).toLocaleString()} km altitude)` : ""
-          } in ${room.round} rounds!</p>
+          <h1 class="winner-title">${esc(winnerHeading)}</h1>
+          <p style="color:var(--text-muted); margin:0;">${esc(winnerSub)}</p>
         </div>
         ${renderLeaderboard(room)}
         <div class="host-controls">
@@ -2876,6 +2991,21 @@
       bindHostJoinForm();
       document.querySelectorAll("[data-kick-id]").forEach((btn) => {
         btn.addEventListener("click", () => sendAction({ type: "kick_player", playerId: btn.dataset.kickId }));
+      });
+      document.querySelectorAll("[data-trivia-play-mode]").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          sendAction({ type: "update_settings", playMode: btn.dataset.triviaPlayMode })
+        );
+      });
+      document.querySelectorAll("[data-trivia-team-count]").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          sendAction({ type: "update_settings", teamCount: Number(btn.dataset.triviaTeamCount) })
+        );
+      });
+      document.querySelectorAll("[data-trivia-rounds-per-team]").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          sendAction({ type: "update_settings", roundsPerTeam: Number(btn.dataset.triviaRoundsPerTeam) })
+        );
       });
       document.querySelectorAll("[data-target-score]").forEach((btn) => {
         btn.addEventListener("click", () => sendAction({ type: "update_settings", targetScore: Number(btn.dataset.targetScore) }));

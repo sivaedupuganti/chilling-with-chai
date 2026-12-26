@@ -62,6 +62,7 @@ from server.game_logic import (
     trivia_randomize_teams,
     trivia_set_scribe,
     trivia_set_team,
+    trivia_update_mode,
     unlock_answer,
 )
 from server.github_feedback import feedback_service
@@ -510,10 +511,26 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if isinstance(target, int) and 3 <= target <= 1000:
                 room["settings"]["targetScore"] = target
             timer = data.get("timerSeconds")
-            if isinstance(timer, int) and timer in (0, 15, 20, 25, 30, 45, 60, 90):
+            timer_provided = isinstance(timer, int) and timer in (0, 15, 20, 25, 30, 45, 60, 90)
+            if timer_provided:
                 room["settings"]["timerSeconds"] = timer
             if isinstance(data.get("liveValidation"), bool):
                 room["settings"]["liveValidation"] = data["liveValidation"]
+            play_mode = data.get("playMode")
+            team_count = data.get("teamCount")
+            rounds_per_team = data.get("roundsPerTeam")
+            if room.get("template") == "trivia" and room.get("phase") == Phases.LOBBY and (
+                play_mode in ("solo", "team")
+                or (isinstance(team_count, int) and 2 <= team_count <= 4)
+                or (isinstance(rounds_per_team, int) and 1 <= rounds_per_team <= 5)
+            ):
+                trivia_update_mode(
+                    room,
+                    play_mode=play_mode if play_mode in ("solo", "team") else None,
+                    team_count=team_count if isinstance(team_count, int) else None,
+                    rounds_per_team=rounds_per_team if isinstance(rounds_per_team, int) else None,
+                    timer_provided=timer_provided,
+                )
             custom = data.get("customPrompts")
             if isinstance(custom, list):
                 room["settings"]["customPrompts"] = [

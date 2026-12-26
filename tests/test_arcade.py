@@ -32,11 +32,15 @@ class TestArcadePlatform(unittest.TestCase):
     def test_default_games_loaded(self):
         games = self.store.list_public_games()
         ids = {g["id"] for g in games}
-        self.assertTrue({"flag-quest", "bubble-hop", "great-minds", "quick-bluff", "trivia-pulse"}.issubset(ids))
+        self.assertEqual(len(games), 8)
+        self.assertTrue({"flag-quest", "great-minds", "quick-bluff", "trivia-showdown"}.issubset(ids))
         self.assertNotIn("word-blitz", ids)
-        bh = next(g for g in games if g["id"] == "bubble-hop")
-        self.assertEqual(bh["template"], "bubble-pop")
-        self.assertGreater(bh["itemCount"], 20)
+        self.assertNotIn("bubble-hop", ids)
+        bh = self.store.get_game("bubble-hop")
+        self.assertIsNotNone(bh)
+        self.assertFalse(bh["published"])
+        self.assertEqual(bh["live"]["template"], "bubble-pop")
+        self.assertGreater(len(bh["live"]["content"]["words"]), 20)
         fq = next(g for g in games if g["id"] == "flag-quest")
         self.assertEqual(fq["settings"]["pointsCorrect"], 3)
         self.assertGreater(fq["itemCount"], 30)
@@ -78,8 +82,8 @@ class TestArcadePlatform(unittest.TestCase):
         self.assertEqual(rolled["draft"]["title"], created["draft"]["title"])
 
     def test_trivia_and_prompt_vote_templates(self):
-        # Trivia
-        trivia_cfg = self.store.get_game("trivia-pulse")["live"]
+        # Trivia (Trivia Showdown Solo Sprint: +2 correct + 1 speed bonus = 3)
+        trivia_cfg = self.store.get_game("trivia-showdown")["live"]
         t_room = create_room("TRIV", "h1", game_config=trivia_cfg)
         add_or_reconnect_player(t_room, "p1", "A")
         add_or_reconnect_player(t_room, "p2", "B")
@@ -92,7 +96,7 @@ class TestArcadePlatform(unittest.TestCase):
         self.assertEqual(t_room["phase"], Phases.REVEAL)
         finalize_round_scores(t_room)
         scores = {p["id"]: p["score"] for p in t_room["players"]}
-        self.assertEqual(scores["p1"], 2)
+        self.assertEqual(scores["p1"], 3)
         self.assertEqual(scores["p2"], 0)
 
         # Prompt & Vote
@@ -165,10 +169,10 @@ class TestArcadePlatform(unittest.TestCase):
         self.assertEqual(scores["p1"], 3)
         self.assertEqual(scores["p2"], 3)  # Earned 0, lost nothing
 
-    def test_trivia_pulse_large_non_repeating_bank(self):
-        tp_cfg = self.store.get_game("trivia-pulse")["live"]
+    def test_trivia_showdown_large_non_repeating_bank(self):
+        tp_cfg = self.store.get_game("trivia-showdown")["live"]
         questions = tp_cfg["content"]["questions"]
-        self.assertGreaterEqual(len(questions), 100)
+        self.assertGreaterEqual(len(questions), 550)
         texts = [q["text"] for q in questions]
         self.assertEqual(len(texts), len(set(texts)))
 
@@ -324,7 +328,7 @@ class TestArcadePlatform(unittest.TestCase):
         from server.builder import agent_build_and_verify_game, build_finalized_description, verify_game_end_to_end
 
         # 1. Design Agent produces full handoff spec for all built-in templates
-        for gid in ("great-minds", "quick-bluff", "trivia-pulse", "bubble-hop"):
+        for gid in ("great-minds", "quick-bluff", "trivia-showdown", "bubble-hop"):
             draft = self.store.get_game(gid)["draft"]
             spec = build_finalized_description(draft)
             self.assertTrue(spec["readyForBuild"], gid)
@@ -813,37 +817,13 @@ class TestArcadePlatform(unittest.TestCase):
     def test_daily_popularity_ranking_seed_and_rollover(self):
         from datetime import date, timedelta
 
-        from server.store import ADMIN_EMAIL
-
-        # Add the two creator games that exist in production (with non-matching slug for Lightning Trivia!)
-        self.store.create_game(
-            ADMIN_EMAIL,
-            {
-                "id": "melody-movie-maestro",
-                "title": "Melody Movie Maestro",
-                "tagline": "Guess the movie from a song clip",
-                "template": "trivia",
-                "content": {"questions": [{"text": "Q1?", "options": ["A", "B", "C", "D"], "answerIndex": 0}]},
-            },
-            publish_now=True,
-        )
-        # Simulate production id="cosmic-creature-quiz" with title="Lightning Trivia"
-        lt_created = self.store.create_game(
-            ADMIN_EMAIL,
-            {
-                "id": "cosmic-creature-quiz",
-                "title": "Cosmic Creature Quiz",
-                "tagline": "Team lightning trivia",
-                "template": "trivia",
-                "content": {"questions": [{"text": "Q1?", "options": ["A", "B", "C", "D"], "answerIndex": 0}]},
-            },
-            publish_now=True,
-        )
+        # Simulate a legacy production arcade.json before dailyRanking existed
+        # (including the old "Melody Movie Maestro" title and higher historical Flag Quest plays)
         with self.store.lock:
             for g in self.store.data["games"]:
-                if g["id"] == lt_created["id"]:
-                    g["live"]["title"] = "Lightning Trivia"
-                    g["draft"]["title"] = "Lightning Trivia"
+                if g["id"] == "melody-movie-maestro":
+                    g["live"]["title"] = "Melody Movie Maestro"
+                    g["draft"]["title"] = "Melody Movie Maestro"
                 # Give Flag Quest higher historical plays to verify Day 0 still uses exact curated starting order
                 if g["id"] == "flag-quest":
                     g["plays"] = 50
@@ -867,20 +847,18 @@ class TestArcadePlatform(unittest.TestCase):
             "starshot",
             "melody-movie-maestro",
             "flag-quest",
-            "bubble-hop",
-            "cosmic-creature-quiz",
-            "trivia-pulse",
+            "trivia-showdown",
             "quick-bluff",
         ]
-        self.assertEqual(ids_day0[:10], expected_day0)
-        self.assertEqual([g["rank"] for g in games_day0[:10]], list(range(1, 11)))
+        self.assertEqual(ids_day0[:8], expected_day0)
+        self.assertEqual([g["rank"] for g in games_day0[:8]], list(range(1, 9)))
 
         # Record heavy live activity on Quick Bluff during Day 0
         self.store.record_game_activity("quick-bluff", rooms=4, players=20, rounds=10, today=day0)
 
         # Same day: tile order stays frozen until the next daily update
         ids_same_day = [g["id"] for g in self.store.list_public_games(today=day0)]
-        self.assertEqual(ids_same_day[:10], expected_day0)
+        self.assertEqual(ids_same_day[:8], expected_day0)
 
         # Next day (Day 1): ranking automatically refreshes and Quick Bluff jumps to #1!
         day1 = day0 + timedelta(days=1)
@@ -889,7 +867,7 @@ class TestArcadePlatform(unittest.TestCase):
         self.assertEqual(games_day1[0]["rank"], 1)
         self.assertEqual(games_day1[0]["rankUpdatedDate"], day1.isoformat())
         # Remaining unplayed games preserve the curated relative order
-        remaining = [g["id"] for g in games_day1[1:10]]
+        remaining = [g["id"] for g in games_day1[1:8]]
         self.assertEqual(remaining, expected_day0[:-1])
 
         # Day 2: Starshot gets even bigger engagement on Day 1 -> overtakes Quick Bluff on Day 2

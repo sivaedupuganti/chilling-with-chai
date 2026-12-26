@@ -321,6 +321,8 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
             or bool(cfg_settings.get("alternatingTurns", False))
             or bool(cfg_settings.get("lightningMode", False)),
             "teamCount": max(2, min(4, int(cfg_settings.get("teamCount", 2) or 2))),
+            "roundsPerTeam": max(1, min(5, int(cfg_settings.get("roundsPerTeam", 2) or 2))),
+            "allowModeSwitch": bool(cfg_settings.get("allowModeSwitch", False)),
             "lightningMode": bool(cfg_settings.get("lightningMode", False)),
             "scribeMode": bool(cfg_settings.get("scribeMode", False)),
             "alternatingTurns": bool(cfg_settings.get("alternatingTurns", False)),
@@ -336,8 +338,10 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
         "currentPrompt": None,
         "roundEndsAt": None,
         "activeTurnTeam": "",
+        "lightningActiveTeams": [],
         "lightningTurnStats": None,
         "lightningLog": [],
+        "winningTeams": [],
         "players": [],
         "groups": [],
         "starshotResults": [],  # For starshot: per-player evaluated space altitude results
@@ -595,8 +599,15 @@ def start_round(room: Dict) -> None:
         room.get("settings", {}).get("alternatingTurns") or room.get("settings", {}).get("lightningMode")
     ):
         teams = get_trivia_teams(room)
-        # Prefer teams that have players; fall back to configured team list
-        active_teams = [t for t in teams if any(p.get("team") == t for p in room["players"])] or teams
+        if room.get("settings", {}).get("lightningMode"):
+            if room["round"] == 1 or not room.get("lightningActiveTeams"):
+                room["lightningActiveTeams"] = [
+                    t for t in teams if any(p.get("team") == t for p in room["players"])
+                ] or teams
+            active_teams = room["lightningActiveTeams"]
+        else:
+            room["lightningActiveTeams"] = []
+            active_teams = [t for t in teams if any(p.get("team") == t for p in room["players"])] or teams
         room["activeTurnTeam"] = active_teams[(room["round"] - 1) % len(active_teams)]
         if room.get("settings", {}).get("lightningMode"):
             room["lightningTurnStats"] = {
@@ -612,6 +623,7 @@ def start_round(room: Dict) -> None:
             room["lightningLog"] = []
     else:
         room["activeTurnTeam"] = ""
+        room["lightningActiveTeams"] = []
         room["lightningTurnStats"] = None
         room["lightningLog"] = []
     if template == "trivia" and room.get("settings", {}).get("scribeMode"):
@@ -860,15 +872,26 @@ def enter_reveal(room: Dict) -> None:
     room["lastRoundEndsAt"] = room.get("roundEndsAt")
     room["roundEndsAt"] = None
     if template == "trivia" and room.get("settings", {}).get("lightningMode"):
-        # Lightning turns are already scored question-by-question; jump straight to Turn Scoreboard!
-        teams = get_trivia_teams(room)
-        team_totals = {t: sum(p["score"] for p in room["players"] if p.get("team") == t) for t in teams}
-        highest = max(team_totals.values(), default=0)
-        target = int(room.get("settings", {}).get("targetScore", 25))
-        if highest >= target and highest > 0:
+        # Lightning turns are already scored question-by-question.
+        # Every active team gets an equal number of turns (roundsPerTeam, 1..5); highest team score wins!
+        teams = room.get("lightningActiveTeams") or [
+            t for t in get_trivia_teams(room) if any(p.get("team") == t for p in room["players"])
+        ] or get_trivia_teams(room)
+        rounds_per_team = max(1, min(5, int(room.get("settings", {}).get("roundsPerTeam", 2) or 2)))
+        total_turns = max(1, len(teams) * rounds_per_team)
+        if room["round"] >= total_turns:
+            team_totals = {t: sum(p["score"] for p in room["players"] if p.get("team") == t) for t in teams}
+            highest = max(team_totals.values(), default=0)
             winning_teams = [t for t, sc in team_totals.items() if sc == highest]
+            room["winningTeams"] = winning_teams
             room["winners"] = [
-                {"id": p["id"], "name": p["name"], "color": p["color"], "score": team_totals[p["team"]]}
+                {
+                    "id": p["id"],
+                    "name": p["name"],
+                    "color": p["color"],
+                    "team": p.get("team", ""),
+                    "score": team_totals[p["team"]],
+                }
                 for p in room["players"]
                 if p.get("team") in winning_teams
             ]
@@ -1264,8 +1287,10 @@ def reset_game(room: Dict) -> None:
     room["roundEndsAt"] = None
     room["lastRoundEndsAt"] = None
     room["activeTurnTeam"] = ""
+    room["lightningActiveTeams"] = []
     room["lightningTurnStats"] = None
     room["lightningLog"] = []
+    room["winningTeams"] = []
     room["groups"] = []
     room["starshotResults"] = []
     room["starshotLiveCache"] = {}
@@ -1474,8 +1499,10 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         "serverTime": _now_ms(),
         "players": players_out,
         "activeTurnTeam": room.get("activeTurnTeam", ""),
+        "lightningActiveTeams": list(room.get("lightningActiveTeams") or []),
         "lightningTurnStats": room.get("lightningTurnStats"),
         "lightningLog": list(room.get("lightningLog") or []),
+        "winningTeams": list(room.get("winningTeams") or []),
         "teamScores": (
             {
                 t: sum(p["score"] for p in room["players"] if p.get("team") == t)
@@ -1759,6 +1786,69 @@ def trivia_randomize_teams(room: Dict) -> bool:
         _ensure_trivia_scribes(room)
     room["updatedAt"] = _now_ms()
     return True
+
+
+def trivia_update_mode(
+    room: Dict,
+    play_mode: Optional[str] = None,
+    team_count: Optional[int] = None,
+    rounds_per_team: Optional[int] = None,
+    timer_provided: bool = False,
+) -> bool:
+    """Switch a trivia room in Lobby between Solo Sprint and Team Blitz (or update team/round settings)."""
+    if room.get("template") != "trivia" or room.get("phase") != Phases.LOBBY:
+        return False
+    s = room.setdefault("settings", {})
+    changed = False
+    rebalance_needed = False
+
+    if isinstance(rounds_per_team, int) and 1 <= rounds_per_team <= 5:
+        if s.get("roundsPerTeam") != rounds_per_team:
+            s["roundsPerTeam"] = rounds_per_team
+            changed = True
+
+    if isinstance(team_count, int) and 2 <= team_count <= 4:
+        if s.get("teamCount") != team_count:
+            s["teamCount"] = team_count
+            changed = True
+            rebalance_needed = True
+
+    mode = str(play_mode or "").strip().lower()
+    if mode == "team":
+        s["teamMode"] = True
+        s["lightningMode"] = True
+        s["scribeMode"] = True
+        s["alternatingTurns"] = False
+        s["speedBonus"] = False
+        if not timer_provided and s.get("timerSeconds") not in (30, 45, 60):
+            s["timerSeconds"] = 30
+        changed = True
+        rebalance_needed = True
+    elif mode == "solo":
+        s["teamMode"] = False
+        s["lightningMode"] = False
+        s["scribeMode"] = False
+        s["alternatingTurns"] = False
+        s["speedBonus"] = True
+        if not timer_provided and s.get("timerSeconds") not in (0, 15, 20, 25, 30):
+            s["timerSeconds"] = 20
+        for p in room["players"]:
+            p["team"] = ""
+            p["teamRole"] = ""
+        changed = True
+
+    if s.get("teamMode") and rebalance_needed:
+        teams = get_trivia_teams(room)
+        if any(p.get("team") not in teams for p in room["players"]) or isinstance(team_count, int):
+            for idx, p in enumerate(room["players"]):
+                p["team"] = teams[idx % len(teams)]
+                p["teamRole"] = "member"
+        if s.get("scribeMode"):
+            _ensure_trivia_scribes(room)
+
+    if changed:
+        room["updatedAt"] = _now_ms()
+    return changed
 
 
 def codenames_assign_role(room: Dict, player_id: str, team: str, cn_role: str) -> bool:
