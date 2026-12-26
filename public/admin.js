@@ -383,6 +383,7 @@
     const prNumber = dep.prNumber || h.prNumber || "";
     const stagedPrNumbers = Array.isArray(dep.stagedPrNumbers) ? dep.stagedPrNumbers : [];
     const openPrs = Array.isArray(dep.openPrs) ? dep.openPrs : [];
+    const mergedPrs = Array.isArray(dep.mergedPrs) ? dep.mergedPrs : [];
     const approvedPrNumbers = Array.isArray(h.promotionPrNumbers) ? h.promotionPrNumbers : [];
     const prUrl = prNumber ? `https://github.com/sivaedupuganti/chilling-with-chai/pull/${encodeURIComponent(prNumber)}` : "";
     const isApprovedHere = promo.status === "approved" && promo.revision === currentRev;
@@ -515,6 +516,49 @@
                              ? `<a class="btn btn-ghost btn-sm" href="${esc(stagingAdminUrl)}#releases" target="_blank" rel="noopener">Review on Staging ↗</a>`
                              : ""
                          }
+                       </div>
+                     </div>
+                   `;
+                     })
+                     .join("")}
+                 </div>`
+          }
+        </div>
+
+        <div class="admin-panel" style="margin-top:16px;">
+          <div class="admin-panel-head">
+            <div>
+              <h2>Done — Merged Releases</h2>
+              <p class="admin-panel-sub">Pull requests already merged into <code>main</code> (${mergedPrs.length} recent).</p>
+            </div>
+          </div>
+          ${
+            mergedPrs.length === 0
+              ? `<div class="admin-empty">No merged pull requests yet.</div>`
+              : `<div class="admin-fb-list">
+                   ${mergedPrs
+                     .map((pr) => {
+                       const prShortSha = pr.sha ? pr.sha.slice(0, 7) : "";
+                       const mergedStr = pr.mergedAt ? new Date(pr.mergedAt).toLocaleString() : "";
+                       return `
+                     <div class="admin-fb-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;padding:14px 16px;">
+                       <div style="flex:1;min-width:260px;">
+                         <div class="admin-fb-top" style="margin-bottom:6px;gap:8px;flex-wrap:wrap;">
+                           <a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a>
+                           <span class="admin-safe-deploy-pill">✓ Merged</span>
+                           <span class="admin-muted"><code>${esc(pr.branch || "main")}</code>${prShortSha ? ` · <code>${esc(prShortSha)}</code>` : ""}${mergedStr ? ` · Merged ${esc(mergedStr)}` : ""}</span>
+                         </div>
+                         <div class="admin-fb-title" style="font-size:1rem;font-weight:700;margin-bottom:4px;">
+                           ${esc(pr.title)}
+                         </div>
+                         ${
+                           pr.summary
+                             ? `<div class="admin-muted" style="font-size:0.86rem;line-height:1.45;">${esc(pr.summary)}</div>`
+                             : ""
+                         }
+                       </div>
+                       <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;padding-top:2px;">
+                         <a class="btn btn-ghost btn-sm" href="${esc(pr.url)}" target="_blank" rel="noopener">View PR ↗</a>
                        </div>
                      </div>
                    `;

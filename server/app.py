@@ -306,10 +306,13 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
     }
 
     open_prs_list: List[Dict] = []
+    merged_prs_list: List[Dict] = []
     gh_repo = "sivaedupuganti/chilling-with-chai"
+    open_github_ok = False
     try:
         pr_res = feedback_service.list_open_pull_requests(limit=25, force_refresh=False)
         gh_repo = pr_res.get("repo") or gh_repo
+        open_github_ok = bool(pr_res.get("githubOk"))
         seen_nums = set()
         for pr in pr_res.get("pullRequests") or []:
             num = int(pr["number"])
@@ -332,25 +335,49 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
     except Exception:
         seen_nums = set()
 
-    # Ensure every PR deployed on Staging appears even if GitHub API is temporarily unavailable
-    for num in staged_pr_nums:
-        if num not in seen_nums:
-            meta = approved_pr_meta.get(num) or {}
-            open_prs_list.append(
+    merged_pr_nums = set()
+    try:
+        merged_res = feedback_service.list_merged_pull_requests(limit=15, force_refresh=False)
+        gh_repo = merged_res.get("repo") or gh_repo
+        for pr in merged_res.get("pullRequests") or []:
+            num = int(pr["number"])
+            merged_pr_nums.add(num)
+            merged_prs_list.append(
                 {
                     "number": num,
-                    "title": meta.get("title") or f"PR #{num}",
-                    "summary": "",
-                    "branch": meta.get("branch") or (git_info["gitRef"] if len(staged_pr_nums) == 1 else ""),
-                    "sha": meta.get("sha") or (git_info["gitSha"] if len(staged_pr_nums) == 1 else ""),
-                    "draft": True,
-                    "url": f"https://github.com/{gh_repo}/pull/{num}",
-                    "updatedAt": "",
-                    "labels": [],
-                    "onStaging": True,
-                    "approved": num in approved_pr_set,
+                    "title": pr.get("title") or f"PR #{num}",
+                    "summary": pr.get("summary") or "",
+                    "branch": pr.get("branch") or "",
+                    "sha": pr.get("sha") or "",
+                    "url": pr.get("url") or f"https://github.com/{gh_repo}/pull/{num}",
+                    "mergedAt": pr.get("mergedAt") or "",
+                    "updatedAt": pr.get("updatedAt") or "",
+                    "labels": list(pr.get("labels") or []),
                 }
             )
+    except Exception:
+        pass
+
+    # Only fall back to staged_pr_nums when GitHub API is unavailable, and never re-add already merged PRs
+    if not open_github_ok:
+        for num in staged_pr_nums:
+            if num not in seen_nums and num not in merged_pr_nums:
+                meta = approved_pr_meta.get(num) or {}
+                open_prs_list.append(
+                    {
+                        "number": num,
+                        "title": meta.get("title") or f"PR #{num}",
+                        "summary": "",
+                        "branch": meta.get("branch") or (git_info["gitRef"] if len(staged_pr_nums) == 1 else ""),
+                        "sha": meta.get("sha") or (git_info["gitSha"] if len(staged_pr_nums) == 1 else ""),
+                        "draft": True,
+                        "url": f"https://github.com/{gh_repo}/pull/{num}",
+                        "updatedAt": "",
+                        "labels": [],
+                        "onStaging": True,
+                        "approved": num in approved_pr_set,
+                    }
+                )
     open_prs_list.sort(key=lambda p: (0 if p["onStaging"] else 1, -int(p["number"])))
 
     return {
@@ -380,6 +407,7 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
             "prNumber": git_info["prNumber"],
             "stagedPrNumbers": staged_pr_nums,
             "openPrs": open_prs_list,
+            "mergedPrs": merged_prs_list,
             "promotion": promo,
         },
     }
@@ -1494,6 +1522,13 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 if is_staging_env() and staged_prs and pr_num not in staged_prs:
                     self._send_json(400, {"error": f"PR #{pr_num} is not deployed on Staging yet. Deploy it to Staging before approving."})
                     return
+                try:
+                    merged_res = feedback_service.list_merged_pull_requests(limit=15, force_refresh=False)
+                    if any(int(p.get("number") or 0) == pr_num for p in (merged_res.get("pullRequests") or [])):
+                        self._send_json(400, {"error": f"PR #{pr_num} is already merged and cannot be marked for publish."})
+                        return
+                except Exception:
+                    pass
                 pr_branch = str(body.get("branch") or "").strip()
                 pr_sha = str(body.get("sha") or "").strip()
                 pr_title = str(body.get("title") or "").strip()

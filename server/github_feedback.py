@@ -746,6 +746,10 @@ class GitHubFeedbackService:
         self._pr_cache_at: float = 0.0
         self._pr_cache_valid: bool = False
         self._pr_cache_repo: str = ""
+        self._merged_pr_cache: List[Dict] = []
+        self._merged_pr_cache_at: float = 0.0
+        self._merged_pr_cache_valid: bool = False
+        self._merged_pr_cache_repo: str = ""
         self._last_github_ok: Optional[bool] = None
         self._create_cooldown_sec = create_cooldown_sec
         self._max_creates_per_hour = max_creates_per_hour
@@ -806,6 +810,8 @@ class GitHubFeedbackService:
             self._cache_at = 0.0
             self._pr_cache_valid = False
             self._pr_cache_at = 0.0
+            self._merged_pr_cache_valid = False
+            self._merged_pr_cache_at = 0.0
 
     def list_open_pull_requests(self, limit: int = 25, force_refresh: bool = False) -> Dict[str, Any]:
         """List open pull requests from GitHub for the Staging /admin subset approval panel."""
@@ -896,6 +902,102 @@ class GitHubFeedbackService:
 
         with self._lock:
             cached = list(self._pr_cache[:limit]) if self._pr_cache_repo == repo else []
+        return {"pullRequests": cached, "githubOk": False, "repo": repo}
+
+    def list_merged_pull_requests(self, limit: int = 15, force_refresh: bool = False) -> Dict[str, Any]:
+        """List recently merged pull requests from GitHub for the /admin Done list."""
+        repo = get_github_repo()
+        now = time.time()
+        with self._lock:
+            if (
+                not force_refresh
+                and self._merged_pr_cache_valid
+                and self._merged_pr_cache_repo == repo
+                and (now - self._merged_pr_cache_at) < 60.0
+            ):
+                return {
+                    "pullRequests": list(self._merged_pr_cache[:limit]),
+                    "githubOk": True,
+                    "repo": repo,
+                }
+
+        per_page = max(1, min(50, int(limit or 15) * 2))
+        status, data = self._github_request(
+            "GET",
+            f"/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page={per_page}",
+            require_token=False,
+            timeout=6.0,
+        )
+        if status == 200 and isinstance(data, list):
+            prs: List[Dict[str, Any]] = []
+            for raw in data:
+                if not isinstance(raw, dict):
+                    continue
+                merged_at = str(raw.get("merged_at") or "").strip()
+                if not merged_at:
+                    continue
+                try:
+                    num = int(raw.get("number") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if num <= 0:
+                    continue
+                head = raw.get("head") if isinstance(raw.get("head"), dict) else {}
+                labels = [
+                    str(lb.get("name") or "").strip()
+                    for lb in (raw.get("labels") or [])
+                    if isinstance(lb, dict) and lb.get("name")
+                ]
+                raw_body = str(raw.get("body") or "")
+                summary_lines: List[str] = []
+                for line in raw_body.splitlines():
+                    s = line.strip()
+                    if not s:
+                        if summary_lines:
+                            break
+                        continue
+                    if s.startswith("<!--") or s.startswith("#"):
+                        if summary_lines:
+                            break
+                        continue
+                    if re.match(r"^(?:fixes|closes|resolves)\s+#\d+\b", s, re.I):
+                        continue
+                    if re.match(r"^[-*]\s*(?:staging\s+url|staging\s+admin)", s, re.I):
+                        break
+                    clean_line = re.sub(r"^[-*•]\s+", "", s)
+                    clean_line = re.sub(r"`([^`]+)`", r"\1", clean_line)
+                    clean_line = re.sub(r"\*\*([^*]+)\*\*", r"\1", clean_line)
+                    clean_line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", clean_line)
+                    clean_line = re.sub(r"\s+", " ", clean_line).strip()
+                    if clean_line:
+                        summary_lines.append(clean_line)
+                    if sum(len(x) for x in summary_lines) >= 220:
+                        break
+                summary_text = " · ".join(summary_lines)[:260]
+                merge_sha = str(raw.get("merge_commit_sha") or head.get("sha") or "").strip()[:64]
+                prs.append(
+                    {
+                        "number": num,
+                        "title": str(raw.get("title") or f"PR #{num}").strip()[:180],
+                        "summary": summary_text,
+                        "branch": str(head.get("ref") or "").strip()[:120],
+                        "sha": merge_sha,
+                        "url": str(raw.get("html_url") or f"https://github.com/{repo}/pull/{num}").strip(),
+                        "mergedAt": merged_at,
+                        "updatedAt": str(raw.get("updated_at") or "").strip(),
+                        "labels": labels[:6],
+                    }
+                )
+            prs.sort(key=lambda p: p.get("mergedAt") or "", reverse=True)
+            with self._lock:
+                self._merged_pr_cache = prs
+                self._merged_pr_cache_at = time.time()
+                self._merged_pr_cache_valid = True
+                self._merged_pr_cache_repo = repo
+            return {"pullRequests": list(prs[:limit]), "githubOk": True, "repo": repo}
+
+        with self._lock:
+            cached = list(self._merged_pr_cache[:limit]) if self._merged_pr_cache_repo == repo else []
         return {"pullRequests": cached, "githubOk": False, "repo": repo}
 
     def _check_create_quota(self, actor_key: str) -> Tuple[bool, str]:

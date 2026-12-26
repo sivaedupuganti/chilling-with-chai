@@ -249,6 +249,71 @@ class TestAdminAnalytics(unittest.TestCase):
         finally:
             app_mod.rooms.pop(code, None)
 
+    def test_merged_pr_moves_to_done_list_and_cannot_be_approved(self):
+        st_login, login_raw, _ = self._invoke(
+            "POST",
+            "/api/analytics/login",
+            body={"code": "CHAI-ADMIN-TEST-99"},
+        )
+        self.assertEqual(st_login, 200)
+        token = json.loads(login_raw)["token"]
+
+        open_stub = {"pullRequests": [], "githubOk": True, "repo": "sivaedupuganti/chilling-with-chai"}
+        merged_stub = {
+            "pullRequests": [
+                {
+                    "number": 3,
+                    "title": "Fix #1: Switch between dark and light mode",
+                    "summary": "Adds light and dark mode toggle",
+                    "branch": "fix/issue-1",
+                    "sha": "88cfdc9af9bc6904929dff539c0b4734094d88c1",
+                    "url": "https://github.com/sivaedupuganti/chilling-with-chai/pull/3",
+                    "mergedAt": "2026-12-26T03:20:00Z",
+                    "updatedAt": "2026-12-26T03:20:00Z",
+                    "labels": [],
+                }
+            ],
+            "githubOk": True,
+            "repo": "sivaedupuganti/chilling-with-chai",
+        }
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                "APP_ENV": "staging",
+                "K_REVISION": "great-minds-staging-00005-qfj",
+                "STAGING_GIT_REF": "fix/issue-1",
+                "STAGING_GIT_SHA": "a855acf5f06b9d8bddd0d6cb78fb113892d0f7df",
+                "STAGING_PR_NUMBER": "3",
+                "STAGING_PR_NUMBERS": "3",
+            },
+            clear=False,
+        ), mock.patch.object(
+            app_mod.feedback_service, "list_open_pull_requests", return_value=open_stub
+        ), mock.patch.object(
+            app_mod.feedback_service, "list_merged_pull_requests", return_value=merged_stub
+        ):
+            st_ov, ov_raw, _ = self._invoke(
+                "GET",
+                "/api/analytics/overview?days=30",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(st_ov, 200)
+            ov = json.loads(ov_raw)
+            self.assertEqual(ov["deployment"]["openPrs"], [])
+            self.assertEqual(len(ov["deployment"]["mergedPrs"]), 1)
+            self.assertEqual(ov["deployment"]["mergedPrs"][0]["number"], 3)
+            self.assertEqual(ov["deployment"]["mergedPrs"][0]["mergedAt"], "2026-12-26T03:20:00Z")
+
+            st_app, app_raw, _ = self._invoke(
+                "POST",
+                "/api/analytics/promotion",
+                body={"action": "approve_pr", "prNumber": 3},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(st_app, 400)
+            self.assertIn("already merged", json.loads(app_raw)["error"].lower())
+
     def test_strict_owner_only_access_blocks_other_users_and_bypass(self):
         from server.auth import create_session_token
 
