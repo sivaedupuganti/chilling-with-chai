@@ -3849,6 +3849,187 @@ code {
   cursor: not-allowed;
 }
 
+/* Codenames Dark Mode contrast overrides (English & Telugu Codenames) */
+html[data-theme="dark"] .cn-rules-mini {
+  background: var(--surface-inset);
+  border-color: var(--border-strong);
+  color: #e2e8f0;
+}
+
+html[data-theme="dark"] .cn-rules-mini strong {
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .cn-clue-form,
+html[data-theme="dark"] .cn-active-clue,
+html[data-theme="dark"] .cn-waiting-bar {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .cn-clue-turn-red {
+  background: rgba(225, 29, 72, 0.22);
+  border-color: #fb7185;
+  color: #ffe4e6;
+}
+
+html[data-theme="dark"] .cn-clue-turn-blue {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: #60a5fa;
+  color: #dbeafe;
+}
+
+html[data-theme="dark"] .cn-clue-turn-red strong,
+html[data-theme="dark"] .cn-clue-turn-red .cn-clue-prompt,
+html[data-theme="dark"] .cn-clue-turn-red .cn-active-clue-word,
+html[data-theme="dark"] .cn-clue-turn-blue strong,
+html[data-theme="dark"] .cn-clue-turn-blue .cn-clue-prompt,
+html[data-theme="dark"] .cn-clue-turn-blue .cn-active-clue-word {
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .cn-active-clue-tag {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .cn-guesses-pill {
+  color: #e2e8f0;
+}
+
+html[data-theme="dark"] .cn-banner-win-red {
+  background: rgba(225, 29, 72, 0.24);
+  border-color: #fb7185;
+  color: #ffe4e6;
+}
+
+html[data-theme="dark"] .cn-banner-win-blue {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: #60a5fa;
+  color: #dbeafe;
+}
+
+html[data-theme="dark"] .cn-hints-panel {
+  background: rgba(124, 58, 237, 0.18);
+  border-color: rgba(167, 139, 250, 0.45);
+}
+
+html[data-theme="dark"] .cn-hints-head {
+  color: #ede9fe;
+}
+
+html[data-theme="dark"] .cn-hints-head span {
+  color: #c4b5fd;
+}
+
+html[data-theme="dark"] .cn-hint-chip {
+  background: #1e293b;
+  border-color: rgba(167, 139, 250, 0.45);
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .cn-hint-chip:hover {
+  border-color: #a78bfa;
+  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.28);
+}
+
+html[data-theme="dark"] .cn-hint-word {
+  color: #ddd6fe;
+}
+
+html[data-theme="dark"] .cn-hint-targets {
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .cn-hint-avoid {
+  color: #fcd34d;
+}
+
+html[data-theme="dark"] .cn-hint-request-btn {
+  background: rgba(124, 58, 237, 0.22) !important;
+  border-color: #a78bfa !important;
+  color: #ede9fe !important;
+}
+
+html[data-theme="dark"] .cn-preview-bar {
+  background: rgba(234, 179, 8, 0.18);
+  border-color: rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+}
+
+html[data-theme="dark"] .cn-preview-label {
+  color: #fde047;
+}
+
+html[data-theme="dark"] .cn-card.cn-hidden {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .cn-card.cn-hidden.cn-clickable:hover {
+  border-color: #818cf8;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme="dark"] .cn-card.cn-key-red {
+  background: rgba(225, 29, 72, 0.24);
+  border-color: #fb7185;
+  color: #ffe4e6;
+}
+
+html[data-theme="dark"] .cn-card.cn-key-blue {
+  background: rgba(37, 99, 235, 0.26);
+  border-color: #60a5fa;
+  color: #dbeafe;
+}
+
+html[data-theme="dark"] .cn-card.cn-key-neutral {
+  background: rgba(217, 119, 6, 0.22);
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+
+html[data-theme="dark"] .cn-card.cn-key-assassin {
+  background: #020617;
+  border-color: #94a3b8;
+  color: #fecaca;
+}
+
+html[data-theme="dark"] .cn-card.cn-revealed.cn-role-neutral {
+  background: #334155;
+  border-color: #64748b;
+  color: #e2e8f0;
+}
+
+html[data-theme="dark"] .cn-leg-red {
+  background: rgba(225, 29, 72, 0.26);
+  color: #fecdd3;
+}
+
+html[data-theme="dark"] .cn-leg-blue {
+  background: rgba(37, 99, 235, 0.26);
+  color: #bfdbfe;
+}
+
+html[data-theme="dark"] .cn-leg-neutral {
+  background: rgba(217, 119, 6, 0.26);
+  color: #fde68a;
+}
+
+html[data-theme="dark"] .cn-leg-assassin {
+  background: #020617;
+  color: #fecaca;
+  border: 1px solid #475569;
+}
+
+html[data-theme="dark"] .host-join-cta-title,
+html[data-theme="dark"] .lobby-waiting-status,
+html[data-theme="dark"] .host-playing-badge {
+  color: #5eead4;
+}
+
 /* Front-page Host & Create Prominence (Light Minimal Theme) */
 .hero-cta-row {
   display: flex;
@@ -4868,7 +5049,7 @@ code {
 
 .host-join-cta-sub {
   font-size: 0.82rem;
-  color: var(--ink-muted);
+  color: var(--ink-soft);
   margin-top: 2px;
   line-height: 1.35;
 }

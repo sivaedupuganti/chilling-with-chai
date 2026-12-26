@@ -2,6 +2,7 @@
 
 import unittest
 
+from server.app import handle_action, rooms
 from server.game_logic import (
     Phases,
     add_or_reconnect_player,
@@ -11,6 +12,7 @@ from server.game_logic import (
     codenames_guess_card,
     codenames_request_hint,
     codenames_spymaster_hints,
+    codenames_validate_start,
     create_room,
     serialize_room_for_client,
     start_round,
@@ -267,14 +269,16 @@ class TestTeluguCodenames(unittest.TestCase):
         self.assertEqual(serialize_room_for_client(room, "p3")["codenames"]["hintsLeft"], 2)
 
     def test_published_live_in_arcade(self):
-        public_ids = [g["id"] for g in store.list_public_games()]
-        self.assertIn("telugu-codenames", public_ids)
+        public_games = {g["id"]: g for g in store.list_public_games()}
+        self.assertIn("telugu-codenames", public_games)
+        self.assertEqual(public_games["telugu-codenames"]["minPlayers"], 4)
         studio_games = store.list_studio_games({"email": ADMIN_EMAIL, "role": "admin"})
         game = next((g for g in studio_games if g["id"] == "telugu-codenames"), None)
         self.assertIsNotNone(game)
         self.assertEqual(game["stage"], "live")
         self.assertTrue(game["published"])
         self.assertEqual(game["template"], "codenames")
+        self.assertEqual(store.get_game(game["id"])["live"]["minPlayers"], 4)
 
 
 class TestEnglishCodenames(unittest.TestCase):
@@ -335,14 +339,81 @@ class TestEnglishCodenames(unittest.TestCase):
         self.assertNotIn("SPACE", clues)  # STAR is assassin!
 
     def test_published_live_in_arcade(self):
-        public_ids = [g["id"] for g in store.list_public_games()]
-        self.assertIn("english-codenames", public_ids)
+        public_games = {g["id"]: g for g in store.list_public_games()}
+        self.assertIn("english-codenames", public_games)
+        self.assertEqual(public_games["english-codenames"]["minPlayers"], 4)
         studio_games = store.list_studio_games({"email": ADMIN_EMAIL, "role": "admin"})
         game = next((g for g in studio_games if g["id"] == "english-codenames"), None)
         self.assertIsNotNone(game)
         self.assertEqual(game["stage"], "live")
         self.assertTrue(game["published"])
         self.assertEqual(game["template"], "codenames")
+        self.assertEqual(store.get_game(game["id"])["live"]["minPlayers"], 4)
+
+
+class TestCodenamesStartRequirements(unittest.TestCase):
+    def _assert_start_rules_for_game(self, game_id: str):
+        st, created = handle_action(
+            {"type": "create_room", "clientId": "h1", "gameId": game_id, "joinAsPlayer": True, "name": "Host"}
+        )
+        self.assertEqual(st, 200)
+        code = created["code"]
+        try:
+            # 1 player -> rejected, and MUST NOT silently add bots
+            st1, res1 = handle_action({"type": "start_game", "code": code, "clientId": "h1"})
+            self.assertEqual(st1, 400)
+            self.assertIn("4 players", res1.get("message", ""))
+            self.assertEqual(len(rooms[code]["players"]), 1)
+
+            # 3 players -> still rejected
+            handle_action({"type": "join_room", "code": code, "clientId": "p2", "name": "P2"})
+            handle_action({"type": "join_room", "code": code, "clientId": "p3", "name": "P3"})
+            handle_action({"type": "cn_set_role", "code": code, "clientId": "h1", "playerId": "h1", "team": "red", "cnRole": "spymaster"})
+            handle_action({"type": "cn_set_role", "code": code, "clientId": "h1", "playerId": "p2", "team": "red", "cnRole": "operative"})
+            handle_action({"type": "cn_set_role", "code": code, "clientId": "h1", "playerId": "p3", "team": "blue", "cnRole": "spymaster"})
+            st3, res3 = handle_action({"type": "start_game", "code": code, "clientId": "h1"})
+            self.assertEqual(st3, 400)
+            self.assertIn("3/4", res3.get("message", ""))
+
+            # 4 players, but missing Blue Spymaster (both blue players are operatives) -> rejected
+            handle_action({"type": "join_room", "code": code, "clientId": "p4", "name": "P4"})
+            handle_action({"type": "cn_set_role", "code": code, "clientId": "h1", "playerId": "p3", "team": "blue", "cnRole": "operative"})
+            handle_action({"type": "cn_set_role", "code": code, "clientId": "h1", "playerId": "p4", "team": "blue", "cnRole": "operative"})
+            ok_missing, msg_missing = codenames_validate_start(rooms[code])
+            self.assertFalse(ok_missing)
+            self.assertIn("Blue Spymaster", msg_missing)
+            st_no_spy, res_no_spy = handle_action({"type": "start_game", "code": code, "clientId": "h1"})
+            self.assertEqual(st_no_spy, 400)
+            self.assertIn("Blue Spymaster", res_no_spy.get("message", ""))
+
+            # 4 players, 3 on Red + 1 Spymaster on Blue (missing Blue Operative) -> rejected
+            handle_action({"type": "cn_set_role", "code": code, "clientId": "h1", "playerId": "p3", "team": "blue", "cnRole": "spymaster"})
+            handle_action({"type": "cn_set_role", "code": code, "clientId": "h1", "playerId": "p4", "team": "red", "cnRole": "operative"})
+            st_no_op, res_no_op = handle_action({"type": "start_game", "code": code, "clientId": "h1"})
+            self.assertEqual(st_no_op, 400)
+            self.assertIn("Blue Operative", res_no_op.get("message", ""))
+
+            # 4 players, 1 Spymaster + 1 Operative on both teams -> succeeds!
+            handle_action({"type": "cn_set_role", "code": code, "clientId": "h1", "playerId": "p4", "team": "blue", "cnRole": "operative"})
+            ok_ready, err_ready = codenames_validate_start(rooms[code])
+            self.assertTrue(ok_ready, err_ready)
+            st_ok, _ = handle_action({"type": "start_game", "code": code, "clientId": "h1"})
+            self.assertEqual(st_ok, 200)
+            self.assertEqual(rooms[code]["phase"], Phases.WRITING)
+
+            # If a player leaves leaving < 4 players, next_round is also rejected
+            handle_action({"type": "leave_room", "code": code, "clientId": "p4"})
+            st_next, res_next = handle_action({"type": "next_round", "code": code, "clientId": "h1"})
+            self.assertEqual(st_next, 400)
+            self.assertIn("4 players", res_next.get("message", ""))
+        finally:
+            rooms.pop(code, None)
+
+    def test_english_codenames_start_requirements(self):
+        self._assert_start_rules_for_game("english-codenames")
+
+    def test_telugu_codenames_start_requirements(self):
+        self._assert_start_rules_for_game("telugu-codenames")
 
 
 if __name__ == "__main__":

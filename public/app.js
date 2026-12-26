@@ -2192,7 +2192,18 @@
     const redOps = redPlayers.filter((p) => p.cnRole !== "spymaster");
     const blueSpy = bluePlayers.filter((p) => p.cnRole === "spymaster");
     const blueOps = bluePlayers.filter((p) => p.cnRole !== "spymaster");
-    const canStart = room.players.length >= 2 || room.isPreview;
+    const hasMinPlayers = room.players.length >= 4;
+    const missingRoles = [];
+    if (redSpy.length < 1) missingRoles.push("Red Spymaster");
+    if (redOps.length < 1) missingRoles.push("Red Operative");
+    if (blueSpy.length < 1) missingRoles.push("Blue Spymaster");
+    if (blueOps.length < 1) missingRoles.push("Blue Operative");
+    const canStart = (hasMinPlayers && missingRoles.length === 0) || room.isPreview;
+    const startBlockReason = !hasMinPlayers
+      ? `Need at least 4 players (${room.players.length}/4)`
+      : missingRoles.length
+      ? `Need: ${missingRoles.join(", ")}`
+      : "";
 
     const renderMember = (p) => `
       <div class="player-chip ${p.connected ? "" : "disconnected"}">
@@ -2231,6 +2242,7 @@
             <div class="cn-rules-mini">
               <span><strong>${isTelugu ? "Spymaster (క్లూ ఇచ్చేవారు)" : "Spymaster"}</strong> sees the full color key and gives a 1-word clue + count.</span>
               <span><strong>${isTelugu ? "Operatives (జట్టు సభ్యులు)" : "Operatives"}</strong> see clean cards and guess their team's words. Avoid the Assassin ☠️!</span>
+              <span><strong>Team setup (min 4 players):</strong> Each team needs at least <strong>1 Spymaster</strong> and <strong>1 Operative</strong> to start.</span>
             </div>
             ${renderHostJoinCta(
               me,
@@ -2240,12 +2252,12 @@
               ${
                 room.isHost
                   ? `<button id="cn-shuffle-btn" class="btn btn-ghost btn-sm">🔀 Shuffle Teams</button>
-                     <button id="cn-start-btn" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"}>
-                       ${canStart ? "Start Game →" : "Need at least 2 players"}
+                     <button id="cn-start-btn" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"} title="${esc(startBlockReason || "Start Codenames")}">
+                       ${canStart ? "Start Game →" : esc(startBlockReason)}
                      </button>`
                   : `<div class="lobby-waiting-status">
                        <span class="join-link-live-dot" aria-hidden="true"></span>
-                       <span>Pick your team &amp; role below — waiting for host to start…</span>
+                       <span>${canStart ? "All teams ready — waiting for host to start…" : `${esc(startBlockReason)} — pick your team &amp; role below`}</span>
                      </div>`
               }
             </div>
@@ -2546,8 +2558,9 @@
     document.getElementById("cn-shuffle-btn")?.addEventListener("click", () => {
       sendAction({ type: "cn_randomize_teams" });
     });
-    document.getElementById("cn-start-btn")?.addEventListener("click", () => {
-      sendAction({ type: "start_game" });
+    document.getElementById("cn-start-btn")?.addEventListener("click", async () => {
+      const res = await sendAction({ type: "start_game" });
+      if (res?.type === "error") showToast(res.message, true);
     });
     document.getElementById("cn-clue-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -2567,8 +2580,9 @@
     document.getElementById("cn-end-turn-btn")?.addEventListener("click", () => {
       sendAction({ type: "cn_end_turn" });
     });
-    document.getElementById("cn-new-board")?.addEventListener("click", () => {
-      sendAction({ type: "next_round" });
+    document.getElementById("cn-new-board")?.addEventListener("click", async () => {
+      const res = await sendAction({ type: "next_round" });
+      if (res?.type === "error") showToast(res.message, true);
     });
     document.getElementById("cn-back-lobby")?.addEventListener("click", () => {
       sendAction({ type: "reset_game" });

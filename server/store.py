@@ -319,7 +319,7 @@ def _default_games() -> List[Dict]:
         "icon": "🕵️",
         "template": "codenames",
         "theme": "ocean",
-        "minPlayers": 2,
+        "minPlayers": 4,
         "maxPlayers": 40,
         "settings": {
             "targetScore": 25,
@@ -338,7 +338,7 @@ def _default_games() -> List[Dict]:
         "icon": "🕵️",
         "template": "codenames",
         "theme": "coral",
-        "minPlayers": 2,
+        "minPlayers": 4,
         "maxPlayers": 40,
         "settings": {
             "targetScore": 25,
@@ -435,6 +435,13 @@ class ArcadeStore:
                                     added = True
                                 if g.get("draft", {}).get("maxPlayers", 1) < 40:
                                     g.setdefault("draft", {})["maxPlayers"] = 40
+                                    added = True
+                            if gid in ("english-codenames", "telugu-codenames"):
+                                if g.get("live", {}).get("minPlayers", 0) < 4:
+                                    g.setdefault("live", {})["minPlayers"] = 4
+                                    added = True
+                                if g.get("draft", {}).get("minPlayers", 0) < 4:
+                                    g.setdefault("draft", {})["minPlayers"] = 4
                                     added = True
                             if gid in upgraded_question_banks:
                                 bank = upgraded_question_banks[gid]
