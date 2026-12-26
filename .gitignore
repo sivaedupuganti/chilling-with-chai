@@ -10,6 +10,7 @@ venv/
 # Local runtime state & secrets
 data/arcade.json
 data/starshot_verified.json
+data/promotion_approval.json
 data/rooms/
 data/*.tmp
 .env

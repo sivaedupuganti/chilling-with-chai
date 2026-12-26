@@ -89,6 +89,33 @@ MAX_SSE_PER_ROOM = int(os.environ.get("MAX_SSE_PER_ROOM", "120"))
 MAX_SSE_PER_IP = int(os.environ.get("MAX_SSE_PER_IP", "200"))
 DEFAULT_MAX_PLAYERS = int(os.environ.get("DEFAULT_MAX_PLAYERS", "40"))
 MAX_PLAYERS_PER_ROOM = int(os.environ.get("MAX_PLAYERS_PER_ROOM", "50"))
+PRODUCTION_URL = (os.environ.get("PRODUCTION_URL") or "https://chillinwithchai.fun").strip().rstrip("/")
+STAGING_URL = (
+    os.environ.get("STAGING_URL") or "https://great-minds-staging-4tmq3f3fcq-uc.a.run.app"
+).strip().rstrip("/")
+
+
+def is_staging_env() -> bool:
+    app_env = (os.environ.get("APP_ENV") or "").strip().lower()
+    if app_env == "staging":
+        return True
+    k_service = (os.environ.get("K_SERVICE") or "").strip().lower()
+    return k_service == "great-minds-staging" or k_service.endswith("-staging")
+
+
+def is_passcode_fallback_allowed() -> bool:
+    flag = (os.environ.get("ALLOW_ADMIN_PASSCODE_FALLBACK") or "").strip().lower()
+    if flag in ("1", "true", "yes"):
+        return True
+    return is_staging_env()
+
+
+def get_deploy_git_info() -> Dict[str, str]:
+    return {
+        "gitRef": (os.environ.get("STAGING_GIT_REF") or os.environ.get("DEPLOY_GIT_REF") or "").strip()[:120],
+        "gitSha": (os.environ.get("STAGING_GIT_SHA") or os.environ.get("DEPLOY_GIT_SHA") or "").strip()[:64],
+        "prNumber": (os.environ.get("STAGING_PR_NUMBER") or os.environ.get("DEPLOY_PR_NUMBER") or "").strip()[:20],
+    }
 ALLOWED_ORIGINS = tuple(
     o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()
 )
@@ -124,15 +151,37 @@ def get_health_payload() -> Dict:
         active_players = sum(len(r.get("players") or []) for r in rooms.values() if not r.get("isPreview"))
         active_sse = sum(sse_ip_counts.values())
         unique_ips = len(sse_ip_counts)
+    current_rev = os.environ.get("K_REVISION") or "local"
+    staging_env = is_staging_env()
+    git_info = get_deploy_git_info()
+    promo = store.get_promotion_approval()
+    approved_rev = promo.get("revision") or ""
+    if staging_env:
+        promo_pending = (
+            promo.get("status") == "approved"
+            and bool(approved_rev)
+            and approved_rev == current_rev
+        )
+    else:
+        promo_pending = promo.get("status") == "approved" and bool(approved_rev)
     return {
         "status": "draining" if is_draining else "ok",
-        "revision": os.environ.get("K_REVISION") or "local",
+        "environment": "staging" if staging_env else "production",
+        "revision": current_rev,
+        "gitRef": git_info["gitRef"],
+        "gitSha": git_info["gitSha"],
+        "prNumber": git_info["prNumber"],
         "draining": bool(is_draining),
         "activeRooms": active_rooms,
         "activePlayers": active_players,
         "activeSse": active_sse,
         "uniqueLiveIps": unique_ips,
         "uptimeSeconds": int(max(0, time.time() - SERVER_STARTED_AT)),
+        "promotionPending": promo_pending,
+        "promotionRevision": approved_rev if promo_pending else "",
+        "promotionGitRef": (promo.get("gitRef") or git_info["gitRef"]) if promo_pending else "",
+        "promotionGitSha": (promo.get("gitSha") or git_info["gitSha"]) if promo_pending else "",
+        "promotionPrNumber": (promo.get("prNumber") or git_info["prNumber"]) if promo_pending else "",
     }
 
 
@@ -206,6 +255,9 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
             "recent": [],
         }
 
+    promo = store.get_promotion_approval()
+    staging_env = is_staging_env()
+    git_info = get_deploy_git_info()
     return {
         "generatedAt": now_ms,
         "health": health,
@@ -223,6 +275,16 @@ def build_admin_analytics_payload(days: int = 30) -> Dict:
         "games": store_data["games"],
         "ranking": store_data["ranking"],
         "feedback": feedback_summary,
+        "deployment": {
+            "environment": "staging" if staging_env else "production",
+            "isStaging": staging_env,
+            "productionUrl": PRODUCTION_URL,
+            "stagingUrl": STAGING_URL,
+            "gitRef": git_info["gitRef"],
+            "gitSha": git_info["gitSha"],
+            "prNumber": git_info["prNumber"],
+            "promotion": promo,
+        },
     }
 
 
@@ -956,12 +1018,14 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 return
             admin_user = self._current_admin()
             google_on = bool(GOOGLE_CLIENT_ID)
+            passcode_on = bool(ADMIN_INVITE_CODE) and (not google_on or is_passcode_fallback_allowed())
             self._send_json(
                 200,
                 {
                     "googleEnabled": google_on,
                     "googleClientId": GOOGLE_CLIENT_ID if google_on else "",
-                    "passcodeEnabled": bool(ADMIN_INVITE_CODE) and not google_on,
+                    "passcodeEnabled": passcode_on,
+                    "isStaging": is_staging_env(),
                     "authenticated": bool(admin_user),
                     "user": (
                         {"email": admin_user["email"], "name": admin_user["name"], "role": admin_user["role"]}
@@ -1267,7 +1331,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                     info.get("picture") or "",
                 )
             elif code_val:
-                if google_on:
+                if google_on and not is_passcode_fallback_allowed():
                     self._send_json(403, {"error": "Please sign in with the owner Google account."})
                     return
                 import hmac as _hmac
@@ -1306,6 +1370,43 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 return
             store.refresh_daily_ranking_if_needed(force=True)
             self._send_json(200, build_admin_analytics_payload(days=30))
+            return
+
+        if pathname == "/api/analytics/promotion":
+            if not self._check_rate_limit("analytics_write", self._client_ip(), 20, 60, strike=False):
+                return
+            admin_user = self._current_admin()
+            if not admin_user:
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            action = str(body.get("action") or "").strip().lower()
+            if action == "approve":
+                git_info = get_deploy_git_info()
+                server_rev = (os.environ.get("K_REVISION") or "").strip()
+                rev = server_rev if (is_staging_env() and server_rev) else str(body.get("revision") or server_rev or "local").strip()
+                git_ref = git_info["gitRef"] or str(body.get("gitRef") or "").strip()
+                git_sha = git_info["gitSha"] or str(body.get("gitSha") or "").strip()
+                pr_number = git_info["prNumber"] or str(body.get("prNumber") or "").strip()
+                notes = str(body.get("notes") or "").strip()
+                try:
+                    store.approve_promotion(
+                        rev,
+                        admin_user.get("email") or ADMIN_EMAIL,
+                        notes=notes,
+                        git_ref=git_ref,
+                        git_sha=git_sha,
+                        pr_number=pr_number,
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(200, build_admin_analytics_payload(days=30))
+                return
+            if action == "cancel":
+                store.cancel_promotion()
+                self._send_json(200, build_admin_analytics_payload(days=30))
+                return
+            self._send_json(400, {"error": "Unsupported promotion action. Use 'approve' or 'cancel'."})
             return
 
         # --- Track solo / standalone game play for daily popularity ranking ---

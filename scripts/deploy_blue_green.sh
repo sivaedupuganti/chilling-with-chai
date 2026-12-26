@@ -24,6 +24,7 @@ SERVICE="great-minds"
 REGION="us-central1"
 PROJECT="great-minds-party-8472"
 LIVE_DOMAIN="https://chillinwithchai.fun"
+STAGING_URL="https://great-minds-staging-4tmq3f3fcq-uc.a.run.app"
 CONCURRENCY="400"
 MEMORY="1Gi"
 MAX_INSTANCES="1"
@@ -103,6 +104,9 @@ if [[ "$MODE" == "deploy" || "$MODE" == "stage" ]]; then
       --set-tags "blue=${CURRENT_REV}" --quiet
   fi
 
+  GIT_REF="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+  GIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo "")"
+
   echo "🟢 Building & staging new revision with --no-traffic --tag green..."
   gcloud run deploy "$SERVICE" \
     --source . \
@@ -113,6 +117,7 @@ if [[ "$MODE" == "deploy" || "$MODE" == "stage" ]]; then
     --concurrency "$CONCURRENCY" \
     --memory "$MEMORY" \
     --max-instances "$MAX_INSTANCES" \
+    --update-env-vars "APP_ENV=production,PRODUCTION_URL=${LIVE_DOMAIN},STAGING_URL=${STAGING_URL},DEPLOY_GIT_REF=${GIT_REF},DEPLOY_GIT_SHA=${GIT_SHA}" \
     --quiet
 
   GREEN_URL="$(get_tag_url green)"
