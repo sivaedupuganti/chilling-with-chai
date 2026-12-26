@@ -517,6 +517,11 @@ PRIORITY_LABEL_META = {
     "P1": {"color": "d93f0b", "description": "High priority — confirmed for daily auto-fix"},
     "prioritized": {"color": "0e8a16", "description": "Confirmed by owner for daily auto-fix"},
 }
+REWORK_LABEL = "needs-rework"
+REWORK_LABEL_META = {
+    "color": "d93f0b",
+    "description": "PR rejected on Staging — rework requested with admin feedback",
+}
 
 
 def extract_issue_priority(labels: List[str]) -> str:
@@ -589,6 +594,7 @@ def normalize_github_issue(raw: Dict, repo: str) -> Dict:
         "labels": labels,
         "priority": priority,
         "isPrioritized": bool(priority),
+        "needsRework": REWORK_LABEL in low_labels,
         "game": game_name,
         "votes": votes,
         "comments": int(raw.get("comments") or 0),
@@ -1344,6 +1350,220 @@ class GitHubFeedbackService:
             "priority": target_label,
             "isPrioritized": bool(target_label),
             "labels": next_labels,
+        }
+
+    def _ensure_repo_label(self, repo: str, name: str, meta: Optional[Dict[str, str]]) -> None:
+        if not name or not meta:
+            return
+        # 422 already_exists is expected and harmless
+        self._github_request(
+            "POST",
+            f"/repos/{repo}/labels",
+            payload={
+                "name": name,
+                "color": meta["color"],
+                "description": meta["description"],
+            },
+            require_token=True,
+            timeout=5.0,
+        )
+
+    def reject_pull_request(
+        self,
+        pr_number: int,
+        feedback: str,
+        admin_email: str = "",
+        linked_issue_number: int = 0,
+    ) -> Tuple[int, Dict[str, Any]]:
+        """Reject a Staging PR with admin feedback, close it, and re-queue the issue for the auto-fixer."""
+        try:
+            pr_num = int(pr_number)
+        except (TypeError, ValueError):
+            return 400, {"error": "Valid prNumber is required."}
+        if pr_num <= 0:
+            return 400, {"error": "Valid prNumber is required."}
+
+        clean_feedback = str(feedback or "").strip()
+        if len(clean_feedback) < 3:
+            return 400, {"error": "Please provide a brief description of what still needs to be fixed."}
+        if len(clean_feedback) > 4000:
+            clean_feedback = clean_feedback[:4000].rstrip()
+
+        if not is_github_write_configured():
+            return 400, {
+                "error": "GITHUB_TOKEN is not configured on this server; reject and comment on the PR directly on GitHub."
+            }
+
+        repo = get_github_repo()
+        status, pr_data = self._github_request("GET", f"/repos/{repo}/pulls/{pr_num}", require_token=True, timeout=6.0)
+        if status != 200 or not isinstance(pr_data, dict):
+            msg = pr_data.get("message") if isinstance(pr_data, dict) else "Could not fetch pull request from GitHub."
+            return (status if 400 <= status < 600 else 502), {"error": f"GitHub PR lookup failed: {msg}"}
+
+        if pr_data.get("merged"):
+            return 400, {"error": f"PR #{pr_num} is already merged and cannot be rejected."}
+
+        head = pr_data.get("head") if isinstance(pr_data.get("head"), dict) else {}
+        pr_branch = str(head.get("ref") or "").strip()
+        pr_title = str(pr_data.get("title") or f"PR #{pr_num}").strip()
+        pr_body = str(pr_data.get("body") or "")
+        pr_url = str(pr_data.get("html_url") or f"https://github.com/{repo}/pull/{pr_num}").strip()
+        reviewer = str(admin_email or "admin").strip() or "admin"
+
+        issue_num = _extract_linked_issue_number(pr_branch, pr_title, pr_body)
+        if issue_num <= 0:
+            try:
+                fallback_issue = int(linked_issue_number or 0)
+            except (TypeError, ValueError):
+                fallback_issue = 0
+            if fallback_issue > 0 and fallback_issue != pr_num:
+                issue_num = fallback_issue
+
+        self._ensure_repo_label(repo, REWORK_LABEL, REWORK_LABEL_META)
+
+        target_issue_num = 0
+        created_issue = False
+        issue_url = ""
+
+        if issue_num > 0:
+            i_status, issue_data = self._github_request(
+                "GET", f"/repos/{repo}/issues/{issue_num}", require_token=True, timeout=6.0
+            )
+            if i_status == 200 and isinstance(issue_data, dict) and "pull_request" not in issue_data:
+                existing_labels = [
+                    str(lbl.get("name") if isinstance(lbl, dict) else lbl).strip()
+                    for lbl in (issue_data.get("labels") or [])
+                    if lbl
+                ]
+                next_labels = list(existing_labels)
+                if not extract_issue_priority(next_labels):
+                    self._ensure_repo_label(repo, "prioritized", PRIORITY_LABEL_META.get("prioritized"))
+                    next_labels.append("prioritized")
+                if not any(lbl.lower() == REWORK_LABEL for lbl in next_labels):
+                    next_labels.append(REWORK_LABEL)
+
+                p_status, p_data = self._github_request(
+                    "PATCH",
+                    f"/repos/{repo}/issues/{issue_num}",
+                    payload={"state": "open", "labels": next_labels},
+                    require_token=True,
+                    timeout=6.0,
+                )
+                if p_status not in (200, 201):
+                    msg = p_data.get("message") if isinstance(p_data, dict) else "Could not update linked issue."
+                    return (p_status if 400 <= p_status < 600 else 502), {
+                        "error": f"Failed to re-queue linked issue #{issue_num}: {msg}"
+                    }
+
+                issue_comment = (
+                    f"### 🔁 Rejected on Staging — Rework Requested (PR #{pr_num})\n\n"
+                    f"**Reviewed by:** {reviewer}\n\n"
+                    f"**Admin Feedback / Additional Requirements:**\n"
+                    f"{clean_feedback}\n\n"
+                    f"---\n"
+                    f"*PR #{pr_num} (`{pr_branch or 'unknown'}`) was rejected during Staging review and closed. "
+                    f"Please address the feedback above in a new independent PR from `main` and deploy to Staging for review.*"
+                )
+                c_status, c_data = self._github_request(
+                    "POST",
+                    f"/repos/{repo}/issues/{issue_num}/comments",
+                    payload={"body": issue_comment},
+                    require_token=True,
+                    timeout=6.0,
+                )
+                if c_status not in (200, 201):
+                    msg = c_data.get("message") if isinstance(c_data, dict) else "Could not comment on linked issue."
+                    return (c_status if 400 <= c_status < 600 else 502), {
+                        "error": f"Failed to post feedback on issue #{issue_num}: {msg}"
+                    }
+
+                target_issue_num = issue_num
+                issue_url = str(issue_data.get("html_url") or f"https://github.com/{repo}/issues/{issue_num}")
+
+        if target_issue_num <= 0:
+            self._ensure_repo_label(repo, "prioritized", PRIORITY_LABEL_META.get("prioritized"))
+            new_title = f"Rework PR #{pr_num}: {pr_title}"[:180]
+            new_body = (
+                f"### 🔁 Rework Requested for Rejected PR #{pr_num}\n\n"
+                f"- **Original PR:** #{pr_num} ({pr_url})\n"
+                f"- **Original Branch:** `{pr_branch or 'unknown'}`\n"
+                f"- **Reviewed by:** {reviewer}\n\n"
+                f"### Admin Feedback / Additional Requirements\n"
+                f"{clean_feedback}\n\n"
+                f"---\n"
+                f"*Created automatically when PR #{pr_num} was rejected on Staging so the daily issue fixer "
+                f"can implement the requested changes, open a new PR, and push to Staging for review.*"
+            )
+            cr_status, cr_data = self._github_request(
+                "POST",
+                f"/repos/{repo}/issues",
+                payload={"title": new_title, "body": new_body, "labels": ["prioritized", REWORK_LABEL]},
+                require_token=True,
+                timeout=6.0,
+            )
+            if cr_status not in (200, 201) or not isinstance(cr_data, dict):
+                msg = cr_data.get("message") if isinstance(cr_data, dict) else "Could not create rework issue."
+                return (cr_status if 400 <= cr_status < 600 else 502), {
+                    "error": f"Failed to create rework issue for PR #{pr_num}: {msg}"
+                }
+            target_issue_num = int(cr_data.get("number") or 0)
+            issue_url = str(cr_data.get("html_url") or f"https://github.com/{repo}/issues/{target_issue_num}")
+            created_issue = True
+
+        # Post the rejection comment on the PR itself
+        pr_comment = (
+            f"### ❌ Rejected on Staging (Admin Review)\n\n"
+            f"**Reviewed by:** {reviewer}\n"
+            f"**Re-queued on Issue:** #{target_issue_num}\n\n"
+            f"**Admin Feedback / Required Changes:**\n"
+            f"{clean_feedback}\n\n"
+            f"---\n"
+            f"*Closing this PR so the daily issue fixer can implement the requested changes on a fresh branch "
+            f"and open a new PR for Staging review.*"
+        )
+        self._github_request(
+            "POST",
+            f"/repos/{repo}/issues/{pr_num}/comments",
+            payload={"body": pr_comment},
+            require_token=True,
+            timeout=6.0,
+        )
+
+        # Close the rejected PR so it drops out of Staging previews and lets the fixer open a clean PR
+        cl_status, cl_data = self._github_request(
+            "PATCH",
+            f"/repos/{repo}/pulls/{pr_num}",
+            payload={"state": "closed"},
+            require_token=True,
+            timeout=6.0,
+        )
+        if cl_status not in (200, 201):
+            msg = cl_data.get("message") if isinstance(cl_data, dict) else "Could not close pull request."
+            return (cl_status if 400 <= cl_status < 600 else 502), {
+                "error": f"Feedback was posted to issue #{target_issue_num}, but closing PR #{pr_num} failed: {msg}"
+            }
+
+        # Best-effort cleanup of old fix branch so the fixer can cleanly push a fresh branch
+        branch_deleted = False
+        if pr_branch and pr_branch.startswith(("fix/", "rework/")) and pr_branch not in ("main", "master"):
+            encoded_ref = urllib.parse.quote(pr_branch, safe="/")
+            del_status, _ = self._github_request(
+                "DELETE",
+                f"/repos/{repo}/git/refs/heads/{encoded_ref}",
+                require_token=True,
+                timeout=5.0,
+            )
+            branch_deleted = del_status in (200, 204)
+
+        self.invalidate_cache()
+        return 200, {
+            "ok": True,
+            "prNumber": pr_num,
+            "issueNumber": target_issue_num,
+            "issueUrl": issue_url,
+            "createdIssue": created_issue,
+            "closed": True,
+            "branchDeleted": branch_deleted,
         }
 
     def list_open_issues(

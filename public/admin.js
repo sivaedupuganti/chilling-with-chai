@@ -22,6 +22,9 @@
     refreshTimer: null,
     gsiLoading: false,
     mounted: false,
+    rejectPr: null, // { prNumber, issueNumber, title, branch }
+    rejectFeedback: "",
+    rejectError: "",
   };
 
   let adminToastTimer = null;
@@ -122,6 +125,7 @@
         adminState.mounted &&
         adminState.config?.authenticated &&
         !adminState.busyKey &&
+        !adminState.rejectPr &&
         document.visibilityState !== "hidden"
       ) {
         fetchOverview({ silent: true });
@@ -853,7 +857,12 @@
                            const num = Number(issue?.number || 0);
                            const prio = String(issue?.priority || "");
                            const isPrio = Boolean(issue?.isPrioritized || prio);
+                           const needsRework = Boolean(
+                             issue?.needsRework ||
+                               (issue?.labels || []).some((l) => String(l).toLowerCase() === "needs-rework")
+                           );
                            const canLabel = Boolean(fb.githubConfigured) && num > 0;
+                           const canRejectPr = Boolean(fb.githubConfigured) && Boolean(pr);
                            const isIssueBusy = num > 0 && adminState.busyKey === `issue-${num}`;
                            const isPrBusy = pr && adminState.busyKey === `pr-${pr.number}`;
 
@@ -865,6 +874,7 @@
                                       : `<strong>Local</strong>`
                                   }
                                   <span class="admin-fb-kind ${issue.kind === "bug" ? "is-bug" : "is-feat"}">${issue.kind === "bug" ? "🐞 Bug" : "✨ Idea"}</span>
+                                  ${needsRework && !pr ? `<span class="admin-prio-pill is-rework">🔁 Rework requested</span>` : ""}
                                   ${issue.game ? `<span class="admin-meta-chip">${esc(issue.game)}</span>` : ""}
                                   <span class="admin-muted">👍 ${esc(issue.votes || 1)}</span>
                                 </div>
@@ -917,26 +927,44 @@
                                    ? `<div class="admin-rel-pr-line">
                                         <a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a>
                                         ${pr.draft ? `<span class="admin-meta-chip">Draft</span>` : `<span class="admin-meta-chip">Ready</span>`}
+                                        ${needsRework ? `<span class="admin-meta-chip">🔁 Rework PR</span>` : ""}
                                         ${pr.branch ? `<code class="admin-branch-code">${esc(pr.branch)}</code>` : ""}
                                       </div>`
-                                   : `<span class="admin-muted">Queued for 9:00 AM auto-fixer</span>`
+                                   : `<span class="admin-muted">${
+                                       needsRework
+                                         ? "Re-queued for 9:00 AM auto-fixer with admin feedback"
+                                         : "Queued for 9:00 AM auto-fixer"
+                                     }</span>`
                                }
                              </div>
                            `;
+
+                           const rejectBtnHtml = canRejectPr
+                             ? `<button type="button" class="btn btn-xs admin-btn-reject" data-open-reject-pr="${esc(pr.number)}" data-reject-issue="${esc(num)}" ${isPrBusy ? "disabled" : ""}>Reject</button>`
+                             : "";
 
                            const actionCell =
                              stage === "publish"
                                ? `<div class="admin-rel-cell-stack">
                                     <span class="admin-safe-deploy-pill">✅ Queued for 6 PM</span>
-                                    <button type="button" class="btn btn-ghost btn-xs" data-unapprove-pr="${esc(pr.number)}" ${isPrBusy ? "disabled" : ""}>${isPrBusy ? "Updating…" : "Hold"}</button>
+                                    <div class="admin-rel-btn-row">
+                                      <button type="button" class="btn btn-ghost btn-xs" data-unapprove-pr="${esc(pr.number)}" ${isPrBusy ? "disabled" : ""}>${isPrBusy ? "Updating…" : "Hold"}</button>
+                                      ${rejectBtnHtml}
+                                    </div>
                                   </div>`
                                : stage === "staging"
                                ? `<div class="admin-rel-cell-stack">
-                                    <button type="button" class="btn btn-teal btn-sm" data-approve-pr="${esc(pr.number)}" ${isPrBusy ? "disabled" : ""}>${isPrBusy ? "Marking…" : "Mark Publish"}</button>
+                                    <div class="admin-rel-btn-row">
+                                      <button type="button" class="btn btn-teal btn-sm" data-approve-pr="${esc(pr.number)}" ${isPrBusy ? "disabled" : ""}>${isPrBusy ? "Marking…" : "Mark Publish"}</button>
+                                      ${rejectBtnHtml}
+                                    </div>
                                     ${dep.stagingUrl ? `<a class="admin-muted-link" href="${esc(dep.stagingUrl)}" target="_blank" rel="noopener">Test on Staging ↗</a>` : ""}
                                   </div>`
                                : stage === "pr"
-                               ? `<span class="admin-muted">Awaiting Staging deploy</span>`
+                               ? `<div class="admin-rel-cell-stack">
+                                    <span class="admin-muted">Awaiting Staging deploy</span>
+                                    ${rejectBtnHtml ? `<div class="admin-rel-btn-row">${rejectBtnHtml}</div>` : ""}
+                                  </div>`
                                : `<span class="admin-muted">Waiting for PR</span>`;
 
                            return `
@@ -1352,6 +1380,58 @@
         </div>
         `}
       </section>
+      ${renderRejectModal()}
+    `;
+  }
+
+  function renderRejectModal() {
+    const r = adminState.rejectPr;
+    if (!r) return "";
+    const isBusy = adminState.busyKey === `pr-${r.prNumber}`;
+    const hasIssue = Number(r.issueNumber || 0) > 0;
+    return `
+      <div class="modal admin-reject-modal" role="dialog" aria-modal="true" aria-labelledby="admin-reject-title">
+        <div class="modal-backdrop" data-close-reject-modal="true"></div>
+        <div class="modal-card admin-reject-modal-card">
+          <div class="modal-header">
+            <h2 id="admin-reject-title">Reject PR #${esc(r.prNumber)}</h2>
+            <button type="button" class="icon-btn" data-close-reject-modal="true" aria-label="Close" ${isBusy ? "disabled" : ""}>✕</button>
+          </div>
+          <form id="admin-reject-form" class="modal-body">
+            <div class="admin-reject-context">
+              <div class="admin-rel-title">${esc(r.title)}</div>
+              <div class="admin-rel-meta" style="margin-top:4px;">
+                ${r.branch ? `<code class="admin-branch-code">${esc(r.branch)}</code>` : ""}
+                ${hasIssue ? `<span class="admin-meta-chip">Issue #${esc(r.issueNumber)}</span>` : `<span class="admin-meta-chip">Will create rework issue</span>`}
+              </div>
+              <p class="admin-reject-hint">
+                ${
+                  hasIssue
+                    ? `Closing PR #${esc(r.prNumber)} will post your description to Issue #${esc(r.issueNumber)}, keep it prioritized (<code>needs-rework</code>), and re-queue it for the issue fixer to code, open a new PR, and push to Staging.`
+                    : `Closing PR #${esc(r.prNumber)} will create a new prioritized rework issue with your description and queue it for the issue fixer to code, open a new PR, and push to Staging.`
+                }
+              </p>
+            </div>
+            ${adminState.rejectError ? `<div class="admin-alert admin-alert-err">${esc(adminState.rejectError)}</div>` : ""}
+            <div>
+              <label class="field-label" for="admin-reject-feedback">What still needs to be fixed?</label>
+              <textarea
+                id="admin-reject-feedback"
+                class="text-input admin-reject-textarea"
+                rows="5"
+                maxlength="4000"
+                placeholder="Describe what didn't work on Staging, steps to reproduce, or additional requirements..."
+                required
+                ${isBusy ? "disabled" : ""}
+              >${esc(adminState.rejectFeedback)}</textarea>
+            </div>
+            <div class="admin-reject-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-close-reject-modal="true" ${isBusy ? "disabled" : ""}>Cancel</button>
+              <button type="submit" class="btn btn-sm admin-btn-reject-submit" ${isBusy ? "disabled" : ""}>${isBusy ? "Rejecting & Re-queuing…" : "Reject PR & Request Rework"}</button>
+            </div>
+          </form>
+        </div>
+      </div>
     `;
   }
 
@@ -1515,6 +1595,73 @@
       repaint();
     };
 
+    const handleOpenRejectModal = (prNum, issueNum = 0) => {
+      const dep = adminState.data?.deployment || {};
+      const pr = (dep.openPrs || []).find((p) => Number(p.number) === Number(prNum));
+      if (!pr) return;
+      const linked = Number(issueNum || pr.linkedIssueNumber || 0);
+      adminState.rejectPr = {
+        prNumber: Number(pr.number),
+        issueNumber: linked > 0 ? linked : 0,
+        title: pr.title || `PR #${pr.number}`,
+        branch: pr.branch || "",
+      };
+      adminState.rejectFeedback = "";
+      adminState.rejectError = "";
+      repaint();
+      requestAnimationFrame(() => {
+        document.getElementById("admin-reject-feedback")?.focus();
+      });
+    };
+
+    const handleCloseRejectModal = () => {
+      if (adminState.rejectPr && adminState.busyKey === `pr-${adminState.rejectPr.prNumber}`) return;
+      adminState.rejectPr = null;
+      adminState.rejectFeedback = "";
+      adminState.rejectError = "";
+      repaint();
+    };
+
+    const handleSubmitRejectPr = async (e) => {
+      e.preventDefault();
+      const r = adminState.rejectPr;
+      if (!r) return;
+      const feedbackEl = document.getElementById("admin-reject-feedback");
+      const feedback = String(feedbackEl ? feedbackEl.value : adminState.rejectFeedback || "").trim();
+      adminState.rejectFeedback = feedback;
+      if (feedback.length < 3) {
+        adminState.rejectError = "Please enter a brief description of what still needs to be fixed.";
+        repaint();
+        return;
+      }
+      adminState.busyKey = `pr-${r.prNumber}`;
+      adminState.rejectError = "";
+      adminState.error = "";
+      repaint();
+      const res = await apiJson("/api/analytics/promotion", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "reject_pr",
+          prNumber: Number(r.prNumber),
+          issueNumber: Number(r.issueNumber || 0),
+          feedback,
+        }),
+      });
+      adminState.busyKey = "";
+      if (res.ok) {
+        const rej = res.data?.rejection || {};
+        const issueRef = rej.issueNumber ? `Issue #${rej.issueNumber}` : "the issue pipeline";
+        adminState.data = res.data;
+        adminState.rejectPr = null;
+        adminState.rejectFeedback = "";
+        adminState.rejectError = "";
+        showAdminToast(`PR #${r.prNumber} rejected and re-queued on ${issueRef} for rework.`);
+      } else {
+        adminState.rejectError = res.data?.error || `Could not reject PR #${r.prNumber}.`;
+      }
+      repaint();
+    };
+
     const handleCancelPublish = async () => {
       adminState.busyKey = "promo-bulk";
       adminState.error = "";
@@ -1607,6 +1754,24 @@
     document.querySelectorAll("[data-unapprove-pr]").forEach((el) =>
       el.addEventListener("click", () => handleUnapproveSinglePr(el.dataset.unapprovePr))
     );
+    document.querySelectorAll("[data-open-reject-pr]").forEach((el) =>
+      el.addEventListener("click", () =>
+        handleOpenRejectModal(el.dataset.openRejectPr, el.dataset.rejectIssue || 0)
+      )
+    );
+    document.querySelectorAll("[data-close-reject-modal]").forEach((el) =>
+      el.addEventListener("click", handleCloseRejectModal)
+    );
+    document.getElementById("admin-reject-feedback")?.addEventListener("input", (e) => {
+      adminState.rejectFeedback = e.target.value || "";
+    });
+    document.getElementById("admin-reject-form")?.addEventListener("submit", handleSubmitRejectPr);
+    document.querySelector(".admin-reject-modal")?.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        handleCloseRejectModal();
+      }
+    });
     document.querySelectorAll("[data-set-issue-priority]").forEach((el) =>
       el.addEventListener("click", () =>
         handleSetIssuePriority(el.dataset.setIssuePriority, el.dataset.priorityVal || "")

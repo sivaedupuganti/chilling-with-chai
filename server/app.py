@@ -1725,6 +1725,37 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 self._send_json(200, build_admin_analytics_payload(days=30))
                 return
 
+            if action == "reject_pr":
+                try:
+                    pr_num = int(body.get("prNumber") or 0)
+                except (TypeError, ValueError):
+                    pr_num = 0
+                if pr_num <= 0:
+                    self._send_json(400, {"error": "Valid prNumber is required."})
+                    return
+                feedback_text = str(body.get("feedback") or body.get("reason") or body.get("notes") or "").strip()
+                if len(feedback_text) < 3:
+                    self._send_json(400, {"error": "Please enter a brief description of what still needs to be fixed."})
+                    return
+                try:
+                    linked_issue_num = int(body.get("issueNumber") or 0)
+                except (TypeError, ValueError):
+                    linked_issue_num = 0
+                st_code, rej_res = feedback_service.reject_pull_request(
+                    pr_num,
+                    feedback_text,
+                    admin_email=admin_email,
+                    linked_issue_number=linked_issue_num,
+                )
+                if st_code != 200:
+                    self._send_json(st_code, rej_res)
+                    return
+                store.unapprove_pr_for_promotion(pr_num)
+                payload = build_admin_analytics_payload(days=30, force_refresh=True)
+                payload["rejection"] = rej_res
+                self._send_json(200, payload)
+                return
+
             if action in ("approve", "approve_all"):
                 git_ref = staging_info["gitRef"] or git_info["gitRef"] or str(body.get("gitRef") or "").strip()
                 git_sha = staging_info["gitSha"] or git_info["gitSha"] or str(body.get("gitSha") or "").strip()
@@ -1787,7 +1818,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 store.cancel_promotion()
                 self._send_json(200, build_admin_analytics_payload(days=30))
                 return
-            self._send_json(400, {"error": "Unsupported promotion action. Use 'approve', 'approve_all', 'approve_pr', 'unapprove_pr', or 'cancel'."})
+            self._send_json(400, {"error": "Unsupported promotion action. Use 'approve', 'approve_all', 'approve_pr', 'unapprove_pr', 'reject_pr', or 'cancel'."})
             return
 
         # --- Track solo / standalone game play for daily popularity ranking ---

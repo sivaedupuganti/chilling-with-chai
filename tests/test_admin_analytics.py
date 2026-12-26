@@ -614,6 +614,155 @@ class TestAdminAnalytics(unittest.TestCase):
             self.assertEqual(app_ov["health"]["promotionPrNumbers"], [4])
             self.assertEqual(app_ov["health"]["promotionRevision"], "great-minds-staging-00008-cj9")
 
+    def test_reject_pr_closes_pr_comments_requeues_linked_issue_and_clears_approval(self):
+        st_ok, ok_raw, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})
+        self.assertEqual(st_ok, 200)
+        token = json.loads(ok_raw)["token"]
+
+        # Pre-approve PR #23 so we also verify rejection removes it from the 6 PM queue
+        app_mod.store.approve_pr_for_promotion(
+            "great-minds-staging-00010-xyz",
+            23,
+            ADMIN_EMAIL,
+            branch="fix/issue-13",
+            title="Fix #13: Host ergonomics",
+        )
+
+        # Missing/too-short feedback returns 400
+        st_short, short_raw, _ = self._invoke(
+            "POST",
+            "/api/analytics/promotion",
+            body={"action": "reject_pr", "prNumber": 23, "feedback": "no"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(st_short, 400)
+        self.assertIn("description", json.loads(short_raw).get("error", "").lower())
+
+        gh_calls = []
+
+        def fake_gh_req(method, path, payload=None, require_token=False, timeout=6.0):
+            gh_calls.append((method, path, payload))
+            if method == "GET" and path.endswith("/pulls/23"):
+                return 200, {
+                    "number": 23,
+                    "title": "Fix #13: Host ergonomics",
+                    "body": "Fixes #13\n\nAdds host shortcut.",
+                    "html_url": "https://github.com/sivaedupuganti/chilling-with-chai/pull/23",
+                    "merged": False,
+                    "head": {"ref": "fix/issue-13"},
+                }
+            if method == "GET" and path.endswith("/issues/13"):
+                return 200, {
+                    "number": 13,
+                    "state": "open",
+                    "html_url": "https://github.com/sivaedupuganti/chilling-with-chai/issues/13",
+                    "labels": [{"name": "enhancement"}, {"name": "P1"}],
+                }
+            if method == "POST" and path.endswith("/labels"):
+                return 422, {"message": "already_exists"}
+            if method == "PATCH" and path.endswith("/issues/13"):
+                return 200, {"number": 13, "state": "open", "labels": payload.get("labels", [])}
+            if method == "POST" and path.endswith("/issues/13/comments"):
+                return 201, {"id": 101}
+            if method == "POST" and path.endswith("/issues/23/comments"):
+                return 201, {"id": 102}
+            if method == "PATCH" and path.endswith("/pulls/23"):
+                return 200, {"number": 23, "state": "closed"}
+            if method == "DELETE" and path.endswith("/git/refs/heads/fix/issue-13"):
+                return 204, {}
+            return 200, []
+
+        with mock.patch.dict(os.environ, {"APP_ENV": "production", "GITHUB_TOKEN": "ghp_test_token"}, clear=False), \
+             mock.patch.object(app_mod.feedback_service, "_github_request", side_effect=fake_gh_req), \
+             mock.patch.object(app_mod, "fetch_staging_health", return_value={"status": "ok", "stagedPrNumbers": []}), \
+             mock.patch.object(app_mod.feedback_service, "list_open_pull_requests", return_value={"pullRequests": [], "githubOk": True, "repo": "sivaedupuganti/chilling-with-chai"}), \
+             mock.patch.object(app_mod.feedback_service, "list_merged_pull_requests", return_value={"pullRequests": [], "githubOk": True, "repo": "sivaedupuganti/chilling-with-chai"}), \
+             mock.patch.object(app_mod.feedback_service, "list_closed_issues", return_value={"issues": [], "githubOk": True, "repo": "sivaedupuganti/chilling-with-chai"}), \
+             mock.patch.object(app_mod.feedback_service, "list_open_issues", return_value={"issues": [], "total": 0, "githubConfigured": True, "repoIssuesUrl": "https://github.com/sivaedupuganti/chilling-with-chai/issues"}):
+            st_rej, rej_raw, _ = self._invoke(
+                "POST",
+                "/api/analytics/promotion",
+                body={
+                    "action": "reject_pr",
+                    "prNumber": 23,
+                    "issueNumber": 13,
+                    "feedback": "Button still overlaps on mobile Safari; please move it below the lobby header.",
+                },
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(st_rej, 200, rej_raw)
+            data = json.loads(rej_raw)
+            rej = data["rejection"]
+            self.assertTrue(rej["ok"])
+            self.assertEqual(rej["prNumber"], 23)
+            self.assertEqual(rej["issueNumber"], 13)
+            self.assertFalse(rej["createdIssue"])
+            self.assertTrue(rej["closed"])
+            self.assertTrue(rej["branchDeleted"])
+
+            # Verify PR #23 was removed from the 6 PM publish approval queue
+            self.assertFalse(data["health"]["promotionPending"])
+            self.assertEqual(data["health"]["promotionPrNumbers"], [])
+
+            # Verify linked issue #13 kept P1 priority + got needs-rework label + admin feedback comment
+            issue_patch = next(c for c in gh_calls if c[0] == "PATCH" and c[1].endswith("/issues/13"))
+            self.assertEqual(issue_patch[2]["state"], "open")
+            self.assertIn("P1", issue_patch[2]["labels"])
+            self.assertIn("needs-rework", issue_patch[2]["labels"])
+
+            issue_comment = next(c for c in gh_calls if c[0] == "POST" and c[1].endswith("/issues/13/comments"))
+            self.assertIn("mobile Safari", issue_comment[2]["body"])
+
+            pr_close = next(c for c in gh_calls if c[0] == "PATCH" and c[1].endswith("/pulls/23"))
+            self.assertEqual(pr_close[2]["state"], "closed")
+
+            branch_del = next(c for c in gh_calls if c[0] == "DELETE" and c[1].endswith("/git/refs/heads/fix/issue-13"))
+            self.assertIsNotNone(branch_del)
+
+    def test_reject_direct_pr_without_linked_issue_creates_prioritized_rework_issue(self):
+        gh_calls = []
+
+        def fake_gh_req(method, path, payload=None, require_token=False, timeout=6.0):
+            gh_calls.append((method, path, payload))
+            if method == "GET" and path.endswith("/pulls/40"):
+                return 200, {
+                    "number": 40,
+                    "title": "Tweak lobby animations",
+                    "body": "Small animation adjustment.",
+                    "html_url": "https://github.com/sivaedupuganti/chilling-with-chai/pull/40",
+                    "merged": False,
+                    "head": {"ref": "feature/lobby-anim"},
+                }
+            if method == "POST" and path.endswith("/labels"):
+                return 201, {}
+            if method == "POST" and path.endswith("/issues"):
+                return 201, {
+                    "number": 99,
+                    "html_url": "https://github.com/sivaedupuganti/chilling-with-chai/issues/99",
+                }
+            if method == "POST" and path.endswith("/issues/40/comments"):
+                return 201, {"id": 201}
+            if method == "PATCH" and path.endswith("/pulls/40"):
+                return 200, {"number": 40, "state": "closed"}
+            return 200, {}
+
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_test_token"}, clear=False), \
+             mock.patch.object(app_mod.feedback_service, "_github_request", side_effect=fake_gh_req):
+            code, res = app_mod.feedback_service.reject_pull_request(
+                40,
+                "Animation flickers when dark mode is enabled.",
+                admin_email=ADMIN_EMAIL,
+            )
+            self.assertEqual(code, 200, res)
+            self.assertTrue(res["createdIssue"])
+            self.assertEqual(res["issueNumber"], 99)
+            self.assertFalse(res["branchDeleted"])  # non-fix/ branch is left untouched
+
+            issue_create = next(c for c in gh_calls if c[0] == "POST" and c[1].endswith("/issues"))
+            self.assertIn("prioritized", issue_create[2]["labels"])
+            self.assertIn("needs-rework", issue_create[2]["labels"])
+            self.assertIn("dark mode", issue_create[2]["body"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7641,3 +7641,81 @@ html[data-theme="dark"] .admin-alert-err {
   border-color: rgba(244, 63, 94, 0.35);
   color: #fda4af;
 }
+
+/* PR Rejection & Rework Controls in Release Manager */
+.admin-prio-pill.is-rework {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+html[data-theme="dark"] .admin-prio-pill.is-rework {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.38);
+}
+
+.admin-btn-reject {
+  background: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+}
+
+.admin-btn-reject:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+html[data-theme="dark"] .admin-btn-reject {
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.32);
+}
+
+html[data-theme="dark"] .admin-btn-reject:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.24);
+  border-color: rgba(244, 63, 94, 0.5);
+}
+
+.admin-btn-reject-submit {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #b91c1c;
+}
+
+.admin-btn-reject-submit:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.admin-reject-modal-card {
+  max-width: 540px;
+}
+
+.admin-reject-context {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+
+.admin-reject-hint {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.admin-reject-textarea {
+  width: 100%;
+  min-height: 112px;
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.45;
+}
+
+.admin-reject-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
