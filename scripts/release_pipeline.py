@@ -92,6 +92,7 @@ GAME_FILE_SIGNATURES: Dict[str, List[Tuple[str, int]]] = {
         ("server/app.py", 3),
     ],
     "quick-bluff": [
+        ("server/quick_bluff_bank.py", 6),
         ("server/game_logic.py", 5),
         ("server/store.py", 3),
         ("server/app.py", 3),

@@ -22,6 +22,7 @@ from server.flag_bank import FLAG_QUESTIONS
 from server.imposter_bank import get_all_imposter_words
 from server.melody_bank import MELODY_QUESTIONS
 from server.prompts import RAW_PROMPTS
+from server.quick_bluff_bank import QUICK_BLUFF_PROMPTS, get_quick_bluff_packs
 from server.starshot_bank import STARSHOT_QUESTIONS
 from server.telugu_words import TELUGU_CODENAMES_WORDS
 from server.trivia_bank import TRIVIA_QUESTIONS
@@ -329,20 +330,8 @@ def _default_games() -> List[Dict]:
             "timerSeconds": 50,
         },
         "content": {
-            "prompts": [
-                {"id": "qb-1", "text": "The worst possible name for a pet goldfish."},
-                {"id": "qb-2", "text": "A rejected flavor of ice cream that should never exist."},
-                {"id": "qb-3", "text": "What your Wi-Fi router is secretly thinking about you."},
-                {"id": "qb-4", "text": "The title of a very boring superhero movie."},
-                {"id": "qb-5", "text": "A terrible thing to hear a pilot say over the intercom."},
-                {"id": "qb-6", "text": "The real reason dinosaurs went extinct."},
-                {"id": "qb-7", "text": "An honest slogan for Monday mornings."},
-                {"id": "qb-8", "text": "The most useless superpower at a grocery store."},
-                {"id": "qb-9", "text": "What aliens would definitely put in a Yelp review of Earth."},
-                {"id": "qb-10", "text": "A suspiciously specific fortune cookie message."},
-                {"id": "qb-11", "text": "The worst gift to bring to a housewarming party."},
-                {"id": "qb-12", "text": "A new Olympic sport everyone in this room could medal in."},
-            ]
+            "prompts": copy.deepcopy(QUICK_BLUFF_PROMPTS),
+            "packs": get_quick_bluff_packs(),
         },
     }
 
@@ -653,6 +642,14 @@ class ArcadeStore:
                                     if int(s.get("votingTimerSeconds", 0) or 0) < 30:
                                         s["votingTimerSeconds"] = 45
                                         added = True
+                            if gid == "quick-bluff":
+                                live_prompts = g.get("live", {}).get("content", {}).get("prompts", [])
+                                if len(live_prompts) < len(QUICK_BLUFF_PROMPTS):
+                                    g["live"].setdefault("content", {})["prompts"] = copy.deepcopy(QUICK_BLUFF_PROMPTS)
+                                    g["draft"].setdefault("content", {})["prompts"] = copy.deepcopy(QUICK_BLUFF_PROMPTS)
+                                    g["live"]["content"]["packs"] = get_quick_bluff_packs()
+                                    g["draft"]["content"]["packs"] = get_quick_bluff_packs()
+                                    added = True
                             if gid in upgraded_question_banks:
                                 bank = upgraded_question_banks[gid]
                                 fresh_cfg = defaults_by_id[gid]["live"]
