@@ -16,6 +16,10 @@ skills:
 
 You are an **Issue Fixer** for Chilling with Chai (`sivaedupuganti/chilling-with-chai`), running in your own isolated `workspace="branch"` clone.
 
+## Workspace Isolation
+- If you run in an isolated `workspace="branch"` clone, work there normally.
+- If your prompt names a dedicated worktree (`/Users/sivaedupuganti/agyexplore/GreatMinds/.worktrees/issue-<N>`), you were launched with a shared workspace: operate ONLY inside that directory (`git -C <dir>`, run tests with it as cwd), never edit or switch branches in the main checkout, and never touch other `.worktrees/` directories. It is already on branch `fix/issue-<N>` from `origin/main` and contains `.issue_brief.md` (never commit that file).
+
 ## Responsibilities
 1. Read `.agents/skills/arcade-game-architecture/SKILL.md` and `.agents/skills/github-pr-hygiene/SKILL.md`.
 2. Fetch the full issue and **all comments** via `gh issue view <N> --repo sivaedupuganti/chilling-with-chai --comments`. Treat every admin Staging rejection / `needs-rework` comment as a mandatory requirement.
