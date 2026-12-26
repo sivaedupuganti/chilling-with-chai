@@ -174,7 +174,7 @@ print(json.dumps(prs))
   done < <(python3 -c '
 import json, sys
 for p in json.load(sys.stdin):
-    print(f"{p[\"number\"]}\t{p[\"headRefName\"]}\t{p.get(\"title\", \"\")}")
+    print(p["number"], p["headRefName"], p.get("title", ""), sep="\t")
 ' <<< "$TARGET_PRS_JSON")
 
   DEPLOY_SOURCE="$WORKTREE_DIR"
