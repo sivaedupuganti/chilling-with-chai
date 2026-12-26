@@ -600,182 +600,6 @@ def get_base_url(host_header: Optional[str], forwarded_proto: Optional[str] = No
     return f"{proto}://{host}"
 
 
-def build_robots_txt(base_url: Optional[str] = None) -> str:
-    """Generate robots.txt blocking private/ephemeral routes while exposing the hub & game pages."""
-    origin = (base_url or PRODUCTION_URL or "https://chillinwithchai.fun").strip().rstrip("/")
-    lines = [
-        "User-agent: *",
-        "Allow: /",
-        "Disallow: /admin",
-        "Disallow: /analytics",
-        "Disallow: /releases",
-        "Disallow: /issues",
-        "Disallow: /studio",
-        "Disallow: /studio/",
-        "Disallow: /room/",
-        "Disallow: /api/",
-        "",
-        f"Sitemap: {origin}/sitemap.xml",
-        "",
-    ]
-    return "\n".join(lines)
-
-
-def build_sitemap_xml(base_url: Optional[str] = None) -> str:
-    """Dynamically generate sitemap.xml covering the Arcade Hub and all published public game pages."""
-    origin = (base_url or PRODUCTION_URL or "https://chillinwithchai.fun").strip().rstrip("/")
-    entries: List[Tuple[str, str, str]] = [
-        (f"{origin}/", "weekly", "1.0"),
-    ]
-    for game in store.list_public_games():
-        gid = str(game.get("id") or "").strip()
-        if gid:
-            entries.append((f"{origin}/game/{gid}", "weekly", "0.8"))
-    entries.append((f"{origin}/feedback", "monthly", "0.5"))
-    url_nodes = []
-    for loc, changefreq, priority in entries:
-        safe_loc = html.escape(loc, quote=True)
-        url_nodes.append(
-            "  <url>\n"
-            f"    <loc>{safe_loc}</loc>\n"
-            f"    <changefreq>{changefreq}</changefreq>\n"
-            f"    <priority>{priority}</priority>\n"
-            "  </url>"
-        )
-    return (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-        + "\n".join(url_nodes)
-        + "\n</urlset>\n"
-    )
-
-
-def _replace_head_meta(html_text: str, pattern: str, replacement: str) -> str:
-    return re.sub(pattern, lambda _m: replacement, html_text, count=1, flags=re.IGNORECASE | re.DOTALL)
-
-
-def render_seo_index_html(
-    base_html: str,
-    pathname: str,
-    query: str = "",
-    base_url: Optional[str] = None,
-) -> str:
-    """Inject dynamic Open Graph, Twitter Card, canonical, and robots meta tags for room/game URLs."""
-    origin = (base_url or PRODUCTION_URL or "https://chillinwithchai.fun").strip().rstrip("/")
-    raw_room = ""
-    if pathname.startswith("/room/"):
-        raw_room = pathname[len("/room/"):].split("/", 1)[0]
-    else:
-        qs = parse_qs(query or "")
-        raw_room = (qs.get("room", [""])[0] or "").strip()
-    clean_code = "".join(ch for ch in raw_room if ch.isalnum()).upper()[:6]
-
-    title: Optional[str] = None
-    description: Optional[str] = None
-    canonical_url: Optional[str] = None
-    noindex = False
-
-    if clean_code:
-        with state_lock:
-            room = get_or_restore_room(clean_code)
-            room_game_title = str(room.get("gameTitle") or "").strip() if room else ""
-            player_count = len(room.get("players") or []) if room else 0
-        if room_game_title:
-            title = f"Join {room_game_title} (Room {clean_code}) — Chilling with Chai"
-            if player_count > 0:
-                p_word = "player" if player_count == 1 else "players"
-                description = (
-                    f"Join our family game of {room_game_title} on Chilling with Chai "
-                    f"({player_count} {p_word} in room {clean_code}) — tap to play free on your phone!"
-                )
-            else:
-                description = (
-                    f"Join our family game of {room_game_title} on Chilling with Chai "
-                    "— tap to play free on your phone!"
-                )
-        else:
-            title = f"Join Room {clean_code} — Chilling with Chai"
-            description = (
-                f"Join our family party game in Room {clean_code} on Chilling with Chai "
-                "— tap to play free on your phone!"
-            )
-        canonical_url = (
-            f"{origin}/room/{clean_code}"
-            if pathname.startswith("/room/")
-            else f"{origin}/?room={clean_code}"
-        )
-        noindex = True
-    elif pathname.startswith("/game/"):
-        gid = pathname[len("/game/"):].split("/", 1)[0].strip()
-        game = store.get_game(gid) if gid else None
-        if game and game.get("published"):
-            live = game.get("live") or {}
-            g_title = str(live.get("title") or gid).strip()
-            g_tagline = str(live.get("tagline") or "").strip()
-            title = f"{g_title} — Chilling with Chai"
-            description = (
-                g_tagline
-                or f"Play {g_title} free with family & friends on Chilling with Chai — phones + TV, no downloads!"
-            )
-            canonical_url = f"{origin}/game/{gid}"
-    elif pathname in ("/admin", "/analytics", "/releases", "/issues", "/studio", "/invites") or pathname.startswith("/studio/"):
-        noindex = True
-
-    if not title and not description and not canonical_url and not noindex:
-        return base_html
-
-    out = base_html
-    if title:
-        esc_title = html.escape(title, quote=True)
-        out = _replace_head_meta(out, r"<title>.*?</title>", f"<title>{esc_title}</title>")
-        out = _replace_head_meta(
-            out,
-            r'<meta\s+property="og:title"\s+content="[^"]*"\s*/?>',
-            f'<meta property="og:title" content="{esc_title}" />',
-        )
-        out = _replace_head_meta(
-            out,
-            r'<meta\s+name="twitter:title"\s+content="[^"]*"\s*/?>',
-            f'<meta name="twitter:title" content="{esc_title}" />',
-        )
-    if description:
-        esc_desc = html.escape(description, quote=True)
-        out = _replace_head_meta(
-            out,
-            r'<meta\s+name="description"\s+content="[^"]*"\s*/?>',
-            f'<meta name="description" content="{esc_desc}" />',
-        )
-        out = _replace_head_meta(
-            out,
-            r'<meta\s+property="og:description"\s+content="[^"]*"\s*/?>',
-            f'<meta property="og:description" content="{esc_desc}" />',
-        )
-        out = _replace_head_meta(
-            out,
-            r'<meta\s+name="twitter:description"\s+content="[^"]*"\s*/?>',
-            f'<meta name="twitter:description" content="{esc_desc}" />',
-        )
-    if canonical_url:
-        esc_url = html.escape(canonical_url, quote=True)
-        out = _replace_head_meta(
-            out,
-            r'<link\s+rel="canonical"\s+href="[^"]*"\s*/?>',
-            f'<link rel="canonical" href="{esc_url}" />',
-        )
-        out = _replace_head_meta(
-            out,
-            r'<meta\s+property="og:url"\s+content="[^"]*"\s*/?>',
-            f'<meta property="og:url" content="{esc_url}" />',
-        )
-    if noindex and 'name="robots"' not in out:
-        out = _replace_head_meta(
-            out,
-            r"</head>",
-            '    <meta name="robots" content="noindex, nofollow" />\n  </head>',
-        )
-    return out
-
-
 def broadcast_room(room: Dict, event: Optional[str] = None, payload: Optional[Dict] = None) -> None:
     code = room["code"]
     if not room.get("isPreview"):
@@ -1296,6 +1120,182 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             return 200, {"ok": True}
 
     return 400, {"type": "error", "message": f"Unknown action: {action_type}"}
+
+
+def build_robots_txt(base_url: Optional[str] = None) -> str:
+    """Generate robots.txt blocking private/ephemeral routes while exposing the hub & game pages."""
+    origin = (base_url or PRODUCTION_URL or "https://chillinwithchai.fun").strip().rstrip("/")
+    lines = [
+        "User-agent: *",
+        "Allow: /",
+        "Disallow: /admin",
+        "Disallow: /analytics",
+        "Disallow: /releases",
+        "Disallow: /issues",
+        "Disallow: /studio",
+        "Disallow: /studio/",
+        "Disallow: /room/",
+        "Disallow: /api/",
+        "",
+        f"Sitemap: {origin}/sitemap.xml",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def build_sitemap_xml(base_url: Optional[str] = None) -> str:
+    """Dynamically generate sitemap.xml covering the Arcade Hub and all published public game pages."""
+    origin = (base_url or PRODUCTION_URL or "https://chillinwithchai.fun").strip().rstrip("/")
+    entries: List[Tuple[str, str, str]] = [
+        (f"{origin}/", "weekly", "1.0"),
+    ]
+    for game in store.list_public_games():
+        gid = str(game.get("id") or "").strip()
+        if gid:
+            entries.append((f"{origin}/game/{gid}", "weekly", "0.8"))
+    entries.append((f"{origin}/feedback", "monthly", "0.5"))
+    url_nodes = []
+    for loc, changefreq, priority in entries:
+        safe_loc = html.escape(loc, quote=True)
+        url_nodes.append(
+            "  <url>\n"
+            f"    <loc>{safe_loc}</loc>\n"
+            f"    <changefreq>{changefreq}</changefreq>\n"
+            f"    <priority>{priority}</priority>\n"
+            "  </url>"
+        )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(url_nodes)
+        + "\n</urlset>\n"
+    )
+
+
+def _replace_head_meta(html_text: str, pattern: str, replacement: str) -> str:
+    return re.sub(pattern, lambda _m: replacement, html_text, count=1, flags=re.IGNORECASE | re.DOTALL)
+
+
+def render_seo_index_html(
+    base_html: str,
+    pathname: str,
+    query: str = "",
+    base_url: Optional[str] = None,
+) -> str:
+    """Inject dynamic Open Graph, Twitter Card, canonical, and robots meta tags for room/game URLs."""
+    origin = (base_url or PRODUCTION_URL or "https://chillinwithchai.fun").strip().rstrip("/")
+    raw_room = ""
+    if pathname.startswith("/room/"):
+        raw_room = pathname[len("/room/"):].split("/", 1)[0]
+    else:
+        qs = parse_qs(query or "")
+        raw_room = (qs.get("room", [""])[0] or "").strip()
+    clean_code = "".join(ch for ch in raw_room if ch.isalnum()).upper()[:6]
+
+    title: Optional[str] = None
+    description: Optional[str] = None
+    canonical_url: Optional[str] = None
+    noindex = False
+
+    if clean_code:
+        with state_lock:
+            room = get_or_restore_room(clean_code)
+            room_game_title = str(room.get("gameTitle") or "").strip() if room else ""
+            player_count = len(room.get("players") or []) if room else 0
+        if room_game_title:
+            title = f"Join {room_game_title} (Room {clean_code}) — Chilling with Chai"
+            if player_count > 0:
+                p_word = "player" if player_count == 1 else "players"
+                description = (
+                    f"Join our family game of {room_game_title} on Chilling with Chai "
+                    f"({player_count} {p_word} in room {clean_code}) — tap to play free on your phone!"
+                )
+            else:
+                description = (
+                    f"Join our family game of {room_game_title} on Chilling with Chai "
+                    "— tap to play free on your phone!"
+                )
+        else:
+            title = f"Join Room {clean_code} — Chilling with Chai"
+            description = (
+                f"Join our family party game in Room {clean_code} on Chilling with Chai "
+                "— tap to play free on your phone!"
+            )
+        canonical_url = (
+            f"{origin}/room/{clean_code}"
+            if pathname.startswith("/room/")
+            else f"{origin}/?room={clean_code}"
+        )
+        noindex = True
+    elif pathname.startswith("/game/"):
+        gid = pathname[len("/game/"):].split("/", 1)[0].strip()
+        game = store.get_game(gid) if gid else None
+        if game and game.get("published"):
+            live = game.get("live") or {}
+            g_title = str(live.get("title") or gid).strip()
+            g_tagline = str(live.get("tagline") or "").strip()
+            title = f"{g_title} — Chilling with Chai"
+            description = (
+                g_tagline
+                or f"Play {g_title} free with family & friends on Chilling with Chai — phones + TV, no downloads!"
+            )
+            canonical_url = f"{origin}/game/{gid}"
+    elif pathname in ("/admin", "/analytics", "/releases", "/issues", "/studio", "/invites") or pathname.startswith("/studio/"):
+        noindex = True
+
+    if not title and not description and not canonical_url and not noindex:
+        return base_html
+
+    out = base_html
+    if title:
+        esc_title = html.escape(title, quote=True)
+        out = _replace_head_meta(out, r"<title>.*?</title>", f"<title>{esc_title}</title>")
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+property="og:title"\s+content="[^"]*"\s*/?>',
+            f'<meta property="og:title" content="{esc_title}" />',
+        )
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+name="twitter:title"\s+content="[^"]*"\s*/?>',
+            f'<meta name="twitter:title" content="{esc_title}" />',
+        )
+    if description:
+        esc_desc = html.escape(description, quote=True)
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+name="description"\s+content="[^"]*"\s*/?>',
+            f'<meta name="description" content="{esc_desc}" />',
+        )
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+property="og:description"\s+content="[^"]*"\s*/?>',
+            f'<meta property="og:description" content="{esc_desc}" />',
+        )
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+name="twitter:description"\s+content="[^"]*"\s*/?>',
+            f'<meta name="twitter:description" content="{esc_desc}" />',
+        )
+    if canonical_url:
+        esc_url = html.escape(canonical_url, quote=True)
+        out = _replace_head_meta(
+            out,
+            r'<link\s+rel="canonical"\s+href="[^"]*"\s*/?>',
+            f'<link rel="canonical" href="{esc_url}" />',
+        )
+        out = _replace_head_meta(
+            out,
+            r'<meta\s+property="og:url"\s+content="[^"]*"\s*/?>',
+            f'<meta property="og:url" content="{esc_url}" />',
+        )
+    if noindex and 'name="robots"' not in out:
+        out = _replace_head_meta(
+            out,
+            r"</head>",
+            '    <meta name="robots" content="noindex, nofollow" />\n  </head>',
+        )
+    return out
 
 
 class GreatMindsHandler(BaseHTTPRequestHandler):
