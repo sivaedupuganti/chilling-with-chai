@@ -1807,6 +1807,14 @@
       }
     }
 
+    const isLargeParty = (room.players || []).length > 12;
+    const hostControlsHtml = showControls
+      ? `<div class="host-controls${isLargeParty ? " host-controls-sticky" : ""}">
+          <button id="btn-skip-prompt" class="btn btn-ghost">↻ Skip Card</button>
+          <button id="btn-reveal-now" class="btn btn-gold">${template === "prompt-vote" ? "Start Voting" : room.settings?.lightningMode ? "End Team Turn →" : "Reveal Answers Now"}</button>
+        </div>`
+      : "";
+
     return `
       <section class="stage-stack">
         ${room.teamScores ? renderTeamScoreBanner(room) : ""}
@@ -1835,14 +1843,7 @@
               .join("")}
           </div>
         </div>
-        ${
-          showControls
-            ? `<div class="host-controls">
-                <button id="btn-skip-prompt" class="btn btn-ghost">↻ Skip Card</button>
-                <button id="btn-reveal-now" class="btn btn-gold">${template === "prompt-vote" ? "Start Voting" : room.settings?.lightningMode ? "End Team Turn →" : "Reveal Answers Now"}</button>
-              </div>`
-            : ""
-        }
+        ${hostControlsHtml}
       </section>
     `;
   }
@@ -2024,6 +2025,18 @@
     const playerMap = Object.fromEntries(room.players.map((p) => [p.id, p]));
     const template = room.template || "blank-slate";
     const canEditGroups = room.isHost && template === "blank-slate";
+    const selectedGroup = canEditGroups && state.selectedGroupId
+      ? (room.groups || []).find((g) => g.id === state.selectedGroupId) || null
+      : null;
+    if (state.selectedGroupId && !selectedGroup) {
+      state.selectedGroupId = null;
+    }
+    const mergeBannerHtml = selectedGroup
+      ? `<div class="merge-banner" role="status" aria-live="polite">
+          <span>Merging <strong>&ldquo;${esc(selectedGroup.label)}&rdquo;</strong> — tap another card to combine, or tap again to cancel</span>
+          <button type="button" id="btn-cancel-merge" class="btn btn-ghost btn-sm">Cancel</button>
+        </div>`
+      : "";
 
     return `
       <section class="stage-stack">
@@ -2034,6 +2047,7 @@
           <h2>Time to Reveal!</h2>
           <p>${canEditGroups ? "Auto spell-check is on. Tap two cards to merge similar words, or ✕ to split, then award points." : "Let's see how everyone answered!"}</p>
         </div>
+        ${mergeBannerHtml}
         <div class="groups-grid">
           ${room.groups
             .map((g, i) => {
@@ -2058,6 +2072,7 @@
                 ? `+1 CROWD (${count})`
                 : "0 UNIQUE";
               const selected = state.selectedGroupId === g.id;
+              const isMergeTarget = Boolean(selectedGroup) && !selected;
               const corrections = !isTrivia && g.corrections && typeof g.corrections === "object" ? g.corrections : {};
               const corrEntries = Object.entries(corrections);
               const spellNoteHtml =
@@ -2067,9 +2082,10 @@
                     : `<div class="group-spell-note">✨ Auto spell-matched</div>`
                   : "";
               return `
-                <div class="group-card ${cls} ${canEditGroups ? "interactive" : ""} ${selected ? "selected" : ""}" style="animation-delay:${i * 70}ms" data-group-id="${esc(g.id)}">
+                <div class="group-card ${cls} ${canEditGroups ? "interactive" : ""} ${selected ? "selected" : ""} ${isMergeTarget ? "merge-target" : ""}" style="animation-delay:${i * 70}ms" data-group-id="${esc(g.id)}">
                   <span class="group-points-badge">${badge}</span>
                   <div class="group-word">${esc(g.label)}</div>
+                  ${isMergeTarget ? `<div class="merge-target-hint">Tap to combine with &ldquo;${esc(selectedGroup.label)}&rdquo;</div>` : ""}
                   ${spellNoteHtml}
                   <div class="group-players">
                     ${g.playerIds
@@ -2097,6 +2113,34 @@
       </section>
     `;
   }
+
+  window.addEventListener("keydown", (e) => {
+    if (!state.room || !state.room.isHost) return;
+    const modalOpen =
+      !document.getElementById("rules-modal")?.classList.contains("hidden") ||
+      !document.getElementById("rename-modal")?.classList.contains("hidden") ||
+      window.ChaiFeedback?.isDrawerOpen?.();
+    if (modalOpen) return;
+
+    if (e.key === "Escape" && state.room.phase === "reveal" && state.selectedGroupId) {
+      e.preventDefault();
+      state.selectedGroupId = null;
+      render();
+      return;
+    }
+
+    if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      const tag = (document.activeElement?.tagName || "").toUpperCase();
+      if (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(tag) || document.activeElement?.isContentEditable) {
+        return;
+      }
+      if (state.room.phase === "reveal" && !state.selectedGroupId) {
+        document.getElementById("btn-lock-scores")?.click();
+      } else if (state.room.phase === "scored") {
+        document.getElementById("btn-next-round")?.click();
+      }
+    }
+  });
 
   function renderScored(room) {
     const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
@@ -3137,6 +3181,10 @@
         });
       });
       if (state.room.isHost && state.room.template === "blank-slate") {
+        document.getElementById("btn-cancel-merge")?.addEventListener("click", () => {
+          state.selectedGroupId = null;
+          render();
+        });
         document.querySelectorAll("[data-group-id]").forEach((card) => {
           card.addEventListener("click", () => {
             const gid = card.dataset.groupId;
