@@ -75,15 +75,15 @@ python3 scripts/validate_gameplay.py --in-process
 
 ---
 
-## Stage 5a — Surgical Release Rejection
+## Stage 5a — Per-PR Rejection & Rollback (Other PRs Continue into Next Staging Rollout)
 
-When Staging fails validation or manual review, **ONLY culprit PR(s)** are tagged and notified. Healthy PRs stay clean and continue into the next release:
+Approval and rejection are **per-PR**, never all-or-nothing. When specific PR(s) fail validation or owner review, **ONLY those selected PR(s)** are tagged, notified, closed, and rolled back from Staging. All other healthy PRs stay untouched and are automatically included in the next Staging rollout:
 
 ```bash
 # Attribute failed checks to suspect PRs by changed-file overlap
 python3 scripts/release_pipeline.py diagnose --report /tmp/cwc-staging-val.json
 
-# Reject ONLY culprit PR(s) and rebuild/re-validate Staging with remaining healthy PRs
+# Reject & roll back ONLY selected PR(s) and rebuild/re-validate Staging with remaining healthy PRs
 python3 scripts/release_pipeline.py reject \
   --prs 12,14 \
   --reason "Staging multiplayer validation failed on Codenames" \
@@ -91,7 +91,7 @@ python3 scripts/release_pipeline.py reject \
   --redeploy-staging
 ```
 
-Also available directly in Production `/admin#releases` via **Reject Release…** on the Staging card.
+Also available directly in Production `/admin#releases` per PR row (**Mark Publish** / **Hold** / **Reject**) or in batch via **Reject PRs…**. Whenever selected PR(s) are rejected in `/admin#releases`, `scripts/release_pipeline.py status` sets `stagingNeedsSync: true` (`removedFromStaging: [...]`) so the next hourly `:00` cycle automatically rolls them back out of Staging and re-validates only the remaining healthy PRs.
 
 ---
 
