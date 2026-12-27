@@ -87,6 +87,20 @@
   background: #15803d;
 }
 
+/* The icon takes the color of the button's text. */
+.daily-whatsapp::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  margin-right: 0.45em;
+  vertical-align: -0.25em;
+  background: currentColor;
+  -webkit-mask: url("/whatsapp.svg") center / contain no-repeat;
+  mask: url("/whatsapp.svg") center / contain no-repeat;
+}
+
 .daily-after {
   margin-top: 20px;
   padding-top: 20px;

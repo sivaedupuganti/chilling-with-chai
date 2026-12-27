@@ -124,7 +124,7 @@
     const whatsapp = el(
       "a",
       { class: "seo-btn-primary daily-whatsapp", href: `https://wa.me/?text=${encodeURIComponent(shareText())}`, target: "_blank", rel: "noopener noreferrer" },
-      "💬 Send to family group"
+      "Send to family group"
     );
     whatsapp.addEventListener("click", () => track("whatsapp"));
     const copy = el("button", { type: "button", class: "seo-btn-secondary" }, "📋 Copy result");

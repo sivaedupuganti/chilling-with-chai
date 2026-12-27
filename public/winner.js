@@ -103,7 +103,7 @@ function codenamesWinnerLine(room) {
 
 function renderSendToFamily(room) {
   const href = `https://wa.me/?text=${encodeURIComponent(buildWinnerRecapText(room))}`;
-  return `<a id="btn-send-family" class="btn btn-whatsapp btn-lg" href="${esc(href)}" target="_blank" rel="noopener noreferrer">💬 Send to family group</a>`;
+  return `<a id="btn-send-family" class="btn btn-whatsapp btn-lg" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Send to family group</a>`;
 }
 
 function renderOwnGameInvite(room) {
