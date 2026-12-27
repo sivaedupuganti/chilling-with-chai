@@ -406,6 +406,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
         "games": store_data["games"],
         "ranking": store_data["ranking"],
         "growth": store_data["growth"],
+        "testRoomsExcludedFrom": store_data["testRoomsExcludedFrom"],
         "feedback": feedback_summary,
         "deployment": {
             "stagingUrl": STAGING_URL,
@@ -533,8 +534,12 @@ def get_base_url(host_header: Optional[str], forwarded_proto: Optional[str] = No
     return f"{proto}://{host}"
 
 
+def _counts_toward_analytics(room: Dict) -> bool:
+    return not (room.get("isPreview") or room.get("_testRoom"))
+
+
 def _maybe_record_room_activated(room: Dict) -> None:
-    if room.get("isPreview") or room.get("_funnelActivated"):
+    if not _counts_toward_analytics(room) or room.get("_funnelActivated"):
         return
     real_players = sum(1 for p in room.get("players", []) if not p.get("isBot"))
     if real_players >= 2 and int(room.get("round") or 0) >= 1:
@@ -547,7 +552,7 @@ def _maybe_record_room_activated(room: Dict) -> None:
 
 
 def _maybe_record_game_completed(room: Dict) -> None:
-    if room.get("isPreview") or room.get("_funnelCompleted"):
+    if not _counts_toward_analytics(room) or room.get("_funnelCompleted"):
         return
     if room.get("phase") == Phases.FINISHED:
         room["_funnelCompleted"] = True
@@ -715,23 +720,25 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 if not game_record.get("published"):
                     return 404, {"type": "error", "message": "Game is not published."}
                 game_config = game_record["live"]
-                joined_host = bool(data.get("joinAsPlayer") and data.get("name"))
-                store.record_game_activity(game_id, rooms=1, players=1 if joined_host else 0)
 
             new_code = generate_room_code(set(rooms.keys()))
             room = create_room(new_code, client_id, game_config=game_config)
+            room["_testRoom"] = data.get("testRoom") is True
             room["attribution"] = store.normalize_attribution(data.get("attribution"))
             room["_funnelActivated"] = False
             room["_funnelCompleted"] = False
             rooms[new_code] = room
-            if not room.get("isPreview"):
+            joined_host = bool(data.get("joinAsPlayer") and data.get("name"))
+            if _counts_toward_analytics(room):
+                if game_record:
+                    store.record_game_activity(game_id, rooms=1, players=1 if joined_host else 0)
                 store.record_funnel_event(
                     "room_created",
                     attribution=room["attribution"],
                     game_id=game_id,
                     host_id=client_id,
                 )
-            if data.get("joinAsPlayer") and data.get("name"):
+            if joined_host:
                 add_or_reconnect_player(room, client_id, data.get("name", ""))
             room_snapshots.mark_dirty(new_code)
             return 200, {
@@ -768,7 +775,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if not already_in and len(room["players"]) >= max_players:
                 return 409, {"type": "error", "message": f"This room is full ({max_players} players max)."}
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
-            if not already_in and not room.get("isPreview") and room.get("gameId"):
+            if not already_in and _counts_toward_analytics(room) and room.get("gameId"):
                 store.record_game_activity(room["gameId"], players=1)
             _maybe_record_room_activated(room)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
@@ -862,7 +869,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if not already_in and len(room["players"]) >= max_players:
                 return 409, {"type": "error", "message": f"This room is full ({max_players} players max)."}
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
-            if not already_in and not room.get("isPreview") and room.get("gameId"):
+            if not already_in and _counts_toward_analytics(room) and room.get("gameId"):
                 store.record_game_activity(room["gameId"], players=1)
             _maybe_record_room_activated(room)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
@@ -914,7 +921,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                         "message": f"Need at least {needed} player{'' if needed == 1 else 's'} to start.",
                     }
             if action_type == "start_game" and room["phase"] != Phases.LOBBY:
-                if not room.get("isPreview") and (room.get("_funnelCompleted") or int(room.get("round") or 0) >= 1):
+                if _counts_toward_analytics(room) and (room.get("_funnelCompleted") or int(room.get("round") or 0) >= 1):
                     store.record_funnel_event(
                         "replay",
                         attribution=room.get("attribution"),
@@ -923,7 +930,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 room["_funnelCompleted"] = False
                 reset_game(room)
             start_round(room)
-            if not room.get("isPreview") and room.get("gameId"):
+            if _counts_toward_analytics(room) and room.get("gameId"):
                 store.record_game_activity(room["gameId"], rounds=1)
             _maybe_record_room_activated(room)
             auto_play_bots_for_phase(room)
@@ -1198,7 +1205,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
         if action_type in ("reset_game", "play_again"):
             if client_id != room["hostId"]:
                 return 403, {"type": "error", "message": "Only the host can reset the game."}
-            if not room.get("isPreview") and (room.get("_funnelCompleted") or int(room.get("round") or 0) >= 1):
+            if _counts_toward_analytics(room) and (room.get("_funnelCompleted") or int(room.get("round") or 0) >= 1):
                 store.record_funnel_event(
                     "replay",
                     attribution=room.get("attribution"),
@@ -1222,7 +1229,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if not game_config:
                 return 404, {"type": "error", "message": "Game configuration not available."}
             prev_game_id = str(room.get("gameId") or "")
-            if not room.get("isPreview"):
+            if _counts_toward_analytics(room):
                 store.record_funnel_event(
                     "replay",
                     attribution=room.get("attribution"),

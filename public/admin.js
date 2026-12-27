@@ -18,6 +18,7 @@
     newKindFilter: "all", // all | bug | feature
     olderKindFilter: "all", // all | bug | feature
     olderExpanded: false,
+    rejectedExpanded: false,
     doneExpanded: false,
     openVersionIds: {}, // which "Version details" are open: { staging, production }
     sortBy: "rank", // rank | plays | p7 | r7 | rd7 | p30 | pop | live
@@ -1207,37 +1208,55 @@
           }
         </div>
 
-        <!-- Level 4: Rejected Issues -->
-        ${
-          rejectedIssues.length
-            ? `<div class="admin-panel admin-rejected-panel">
-                 <h2>Rejected <span class="admin-count-pill">${rejectedIssues.length}</span></h2>
-                 <p class="admin-panel-sub">Closed as not planned. The reason is on GitHub.</p>
-                 <div class="admin-triage-list">
-                   ${rejectedIssues
-                     .map((ri) => {
-                       const rn = Number(ri.number || 0);
-                       const busy = adminState.busyKey === `issue-${rn}`;
-                       return `<div class="admin-triage-row ${busy ? "is-busy" : ""}">
-                         <div class="admin-triage-main">
-                           <div class="admin-rel-meta">
-                             <span class="admin-rejected-pill">Rejected</span>
-                             <a href="${esc(ri.url)}" target="_blank" rel="noopener"><strong>#${esc(rn)}</strong> ↗</a>
-                             <span class="admin-muted">${esc(fmtDoneDate(ri.closedAt || ri.updatedAt))}</span>
-                           </div>
-                           <div class="admin-rel-title">${esc(ri.title)}</div>
-                           <div class="admin-rel-summary">Reason: ${esc(ri.rejectReason || "see the comment on GitHub")}</div>
-                         </div>
-                         <div class="admin-triage-actions">
-                           ${busy ? `<span class="admin-muted">Saving…</span>` : `<button type="button" class="btn btn-ghost btn-xs" data-reopen-issue="${esc(rn)}">Reopen</button>`}
-                         </div>
-                       </div>`;
-                     })
-                     .join("")}
-                 </div>
-               </div>`
-            : ""
-        }
+        <!-- Level 4: Rejected Issues (Collapsed by Default) -->
+        <div class="admin-panel admin-collapsible ${adminState.rejectedExpanded ? "is-open" : ""}">
+          <button type="button" id="btn-toggle-rejected" class="admin-collapse-trigger" aria-expanded="${adminState.rejectedExpanded}">
+            <div class="admin-collapse-title-wrap">
+              <span class="admin-collapse-chevron" aria-hidden="true">${adminState.rejectedExpanded ? "▾" : "▸"}</span>
+              <div>
+                <h2>Rejected Issues <span class="admin-count-pill">${rejectedIssues.length}</span></h2>
+                <p class="admin-panel-sub">Closed as not planned, with the reason posted on GitHub.</p>
+              </div>
+            </div>
+            <span class="admin-collapse-hint">${adminState.rejectedExpanded ? "Hide" : "Expand"}</span>
+          </button>
+          ${
+            adminState.rejectedExpanded
+              ? `<div class="admin-collapse-body">
+                   ${
+                     rejectedIssues.length === 0
+                       ? `<div class="admin-empty">No issue was rejected.</div>`
+                       : `<div class="admin-done-list">
+                            ${rejectedIssues
+                              .map((issue) => {
+                                const num = Number(issue.number || 0);
+                                const busy = adminState.busyKey === `issue-${num}`;
+                                const isBug = issue.kind === "bug";
+                                return `
+                                  <div class="admin-done-row">
+                                    <div class="admin-done-main">
+                                      <div class="admin-rel-meta">
+                                        <span class="admin-rejected-pill">✕ Rejected</span>
+                                        <a href="${esc(issue.url)}" target="_blank" rel="noopener"><strong>#${esc(num)}</strong> ↗</a>
+                                        <span class="admin-fb-kind ${isBug ? "is-bug" : "is-feat"}">${isBug ? "Bug" : "Idea"}</span>
+                                        <span class="admin-muted">${esc(fmtDoneDate(issue.closedAt || issue.updatedAt))}</span>
+                                      </div>
+                                      <div class="admin-done-title">${esc(issue.title)}</div>
+                                      <div class="admin-rel-summary">Reason: ${esc(issue.rejectReason || "see the issue on GitHub")}</div>
+                                    </div>
+                                    <div class="admin-done-link">
+                                      ${busy ? `<span class="admin-muted">Saving…</span>` : `<button type="button" class="btn btn-ghost btn-xs" data-reopen-issue="${esc(num)}">Reopen</button>`}
+                                    </div>
+                                  </div>
+                                `;
+                              })
+                              .join("")}
+                          </div>`
+                   }
+                 </div>`
+              : ""
+          }
+        </div>
 
         <!-- Level 5: Done Requests (Bottom of Page, Collapsed by Default) -->
         <div class="admin-panel admin-collapsible admin-done-panel ${adminState.doneExpanded ? "is-open" : ""}">
@@ -1355,6 +1374,12 @@
         ${adminState.error ? `<div class="admin-alert-err">${esc(adminState.error)}</div>` : ""}
 
         ${isReleasesTab ? renderReleasesView() : `
+        ${d.testRoomsExcludedFrom ? `
+          <p class="admin-analytics-note">
+            Daily activity and growth figures exclude marked test rooms from <strong>${esc(d.testRoomsExcludedFrom)} UTC</strong>.
+            Earlier dates and historical totals that include them may contain test activity.
+          </p>
+        ` : ""}
         <!-- KPI Cards -->
         <div class="admin-kpi-grid">
           <div class="admin-kpi-card is-highlight">
@@ -1740,6 +1765,10 @@
       })
     );
 
+    document.getElementById("btn-toggle-rejected")?.addEventListener("click", () => {
+      adminState.rejectedExpanded = !adminState.rejectedExpanded;
+      repaint();
+    });
     document.getElementById("btn-toggle-done")?.addEventListener("click", () => {
       adminState.doneExpanded = !adminState.doneExpanded;
       repaint();

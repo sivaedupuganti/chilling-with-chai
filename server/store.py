@@ -608,6 +608,7 @@ class ArcadeStore:
             "invites": [],  # { code, email, role, createdBy, createdAt, usedBy, usedAt }
             "games": _default_games(),
             "dailyRanking": None,
+            "testRoomsExcludedFrom": _utc_today().isoformat(),
         }
 
     def _load(self) -> None:
@@ -618,6 +619,10 @@ class ArcadeStore:
                     if "games" in self.data and "users" in self.data and "invites" in self.data:
                         existing_ids = {g["id"] for g in self.data["games"]}
                         added = False
+                        if not self.data.get("testRoomsExcludedFrom"):
+                            # The day this store is upgraded may already contain test plays.
+                            self.data["testRoomsExcludedFrom"] = (_utc_today() + timedelta(days=1)).isoformat()
+                            added = True
                         for default_game in _default_games():
                             if default_game["id"] not in existing_ids:
                                 self.data["games"].insert(0, default_game)
@@ -1436,6 +1441,7 @@ class ArcadeStore:
                     "retentionDays": STATS_RETENTION_DAYS,
                 },
                 "growth": self.get_growth_analytics(days=days, today=today_date),
+                "testRoomsExcludedFrom": self.data["testRoomsExcludedFrom"],
             }
 
     def create_game(self, owner_email: str, config: Dict, publish_now: bool = False) -> Dict:

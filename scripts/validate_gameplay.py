@@ -512,6 +512,7 @@ class RoomSession:
             "clientId": hid,
             "gameId": self.game_id,
             "joinAsPlayer": join_as_player,
+            "testRoom": True,
         }
         if join_as_player:
             payload["name"] = host_name
