@@ -134,6 +134,12 @@
   color: var(--text-muted);
 }
 
+.admin-analytics-note {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
 .admin-status-row {
   display: flex;
   align-items: center;

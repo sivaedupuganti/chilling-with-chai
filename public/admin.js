@@ -1374,6 +1374,12 @@
         ${adminState.error ? `<div class="admin-alert-err">${esc(adminState.error)}</div>` : ""}
 
         ${isReleasesTab ? renderReleasesView() : `
+        ${d.testRoomsExcludedFrom ? `
+          <p class="admin-analytics-note">
+            Daily activity and growth figures exclude marked test rooms from <strong>${esc(d.testRoomsExcludedFrom)} UTC</strong>.
+            Earlier dates and historical totals that include them may contain test activity.
+          </p>
+        ` : ""}
         <!-- KPI Cards -->
         <div class="admin-kpi-grid">
           <div class="admin-kpi-card is-highlight">
