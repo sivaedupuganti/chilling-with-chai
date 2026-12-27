@@ -90,4 +90,4 @@ New games must follow the **New Game Blueprint** in [`docs/DESIGN.md`](./docs/DE
 3. **What happens next:**
    - **Tests:** GitHub runs the unit tests and plays every game. For your first PR, somebody from the team reads it before the tests start.
    - **Check and merge:** Somebody who did not write the change tries it, comments the result and merges it. If something is missing, push a fix to the same PR. If GitHub says the branch is behind `main`, click **Update branch**.
-   - **Staging and Production:** `main` goes to Staging by itself, and every game is played there. After Admin approves that version, it goes live.
+   - **Staging and Production:** `main` goes to Staging by itself, and every game is played there. After Admin approves that version, it goes live. Your issue closes when the PR is merged, which can be before the change is live.

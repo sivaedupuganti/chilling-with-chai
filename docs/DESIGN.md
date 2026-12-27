@@ -1,6 +1,6 @@
 # Chilling with Chai — System Design & Architecture
 
-This document is the up-to-date architecture reference for **Chilling with Chai** (`sivaedupuganti/chilling-with-chai`). For historical design specs, see [`docs/specs/`](./specs/). For the release and validation gates, see [`docs/RELEASE_PROCESS.md`](./RELEASE_PROCESS.md). For contributor setup, see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+This document is the up-to-date architecture reference for **Chilling with Chai** (`sivaedupuganti/chilling-with-chai`). For historical design specs, see [`docs/specs/`](./specs/). For how changes are tested and released, see [`docs/RELEASE_PROCESS.md`](./RELEASE_PROCESS.md). For contributor setup, see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ---
 

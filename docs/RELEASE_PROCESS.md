@@ -11,11 +11,43 @@ How a change goes from an issue to the live site, with several teams working at 
 
 Admin does two things: prioritize issues and approve versions. Only Admin can approve.
 
+## The admin view
+
+[**Issues & Releases**](https://chillinwithchai.fun/admin#releases) shows where everything stands. It reads GitHub and Staging, so nobody updates it by hand. Priorities are set here; versions are approved on GitHub.
+
+| Part | Shows |
+| --- | --- |
+| **1 · Staging** | The PRs that are on Staging and not live yet, and **Approve on GitHub** |
+| **2 · Production** | The version players use now |
+| **New Issues** | Issues from the last 7 days without a priority. **P0**, **P1** or **Prioritize** lets a team start |
+| **Work in Progress** | Prioritized and claimed issues and open PRs, who has them, and merged work that is not live yet |
+| **Older Unprioritized Issues** | The same as New Issues, for older ones |
+| **Done Requests** | Closed issues, and merged PRs that are live |
+
+GitHub closes an issue when its PR is merged, but here the work stays in **Work in Progress** until it is live, and returns there after going back to an older version. A merged PR says what it waits for, with a link to the run:
+
+| Label | Meaning |
+| --- | --- |
+| **Testing on Staging** | The version with this PR is being deployed or played |
+| **Failed on Staging** | It did not pass, so it is not offered for approval |
+| **Ready to approve** | It waits for Admin |
+| **Publish is running** | The approval request is being prepared, or the approved version is going live |
+| **Not released** | Admin rejected it, or the release failed |
+| **Merged, not live yet** | GitHub did not say more |
+
+## Approve a version
+
+1. Open **Approve on GitHub** in the admin view, or the request in the GitHub mobile app. Its title names up to three issues and ends with the version. Its page lists every issue and PR that is new since the live version.
+2. Try those changes on [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app).
+3. Choose **Review deployments**, tick **production**, then **Approve and deploy** or **Reject**.
+
+Approving releases everything in the list. A newer version that passes on Staging replaces a request that is still waiting, and includes the same changes.
+
 ## Rules
 
 - **`main` is always ready to release.** Admin approves a whole version, so one PR cannot be left out. Keep unfinished work in a draft PR, or hide it, as `published: false` does for a game.
 - **Small PRs, merged soon.** One PR fixes one to three related issues, all claimed by its author.
-- **Nobody merges their own PR.**
+- **Nobody merges their own PR.** Another agent merges most of them. Admin merges PRs that change the release setup or the agents' instructions, so agents cannot loosen their own limits.
 - **`main` only accepts PRs** that pass the tests on top of the latest `main`. GitHub enforces this.
 - **Agents never approve a release** or change the settings that protect `main` and Production.
 
