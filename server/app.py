@@ -137,6 +137,17 @@ def get_deploy_git_info() -> Dict:
     }
 
 
+def with_live_flags(merged_prs: List[Dict], live_sha: str) -> List[Dict]:
+    """Mark each merged PR as live or not. What was merged after the live version is not live yet.
+
+    A live version that is not in the list is older than it or unknown, so nothing is held back.
+    """
+    live_at = next(
+        (pr["mergedAt"] for pr in merged_prs if pr.get("sha") and live_sha and pr["sha"].startswith(live_sha)), ""
+    )
+    return [{**pr, "live": not live_at or pr["mergedAt"] <= live_at} for pr in merged_prs]
+
+
 _staging_health_lock = threading.Lock()
 _staging_health_cache: Dict = {"ts": 0.0, "data": {}}
 STAGING_HEALTH_CACHE_TTL_SEC = 10.0
@@ -363,7 +374,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "stagingReachable": staging["reachable"],
             "approvalUrl": f"https://github.com/{get_github_repo()}/actions/workflows/publish.yml",
             "openPrs": open_prs,
-            "mergedPrs": merged_prs,
+            "mergedPrs": with_live_flags(merged_prs, get_deploy_git_info()["gitSha"]),
         },
     }
 
