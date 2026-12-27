@@ -21,8 +21,8 @@ from server.seo_pages import (
 
 REQUIRED_GAME_SLUGS = [
     "great-minds",
-    "english-codenames",
-    "telugu-codenames",
+    "code-rush",
+    "telugu-code-rush",
     "shooting-stars",
     "melody-maestro",
     "trivia-showdown",
@@ -107,6 +107,29 @@ class TestSeoLandingPages(unittest.TestCase):
             self.assertEqual(status, 200)
             text = raw.decode("utf-8")
             self.assertIn(f'rel="canonical" href="https://chillinwithchai.fun/games/{canonical}"', text)
+
+    def test_old_code_rush_landing_urls_permanently_redirect_with_campaign_query(self):
+        query = "utm_source=family%20chat&utm_campaign=sankranti&tag=a&tag=b"
+        for game_id, slug, title in (
+            ("english-codenames", "code-rush", "Code Rush"),
+            ("telugu-codenames", "telugu-code-rush", "Telugu Code Rush"),
+        ):
+            with self.subTest(game_id=game_id):
+                status, headers, raw = self._get(f"/games/{game_id}/?{query}")
+                self.assertEqual(status, 301)
+                self.assertEqual(headers["Location"], f"/games/{slug}?{query}")
+                self.assertEqual(raw, b"")
+
+                status, _, raw = self._get(headers["Location"])
+                self.assertEqual(status, 200)
+                self.assertIn(f'<meta property="og:title" content="Play {title}', raw.decode())
+                self.assertIn(f'data-start-game="{game_id}"', raw.decode())
+                self.assertNotIn("Codenames", raw.decode())
+
+                # The arcade's launch route still uses the original game ID.
+                status, _, raw = self._get(f"/game/{game_id}")
+                self.assertEqual(status, 200)
+                self.assertIn(f'rel="canonical" href="https://chillinwithchai.fun/games/{slug}"', raw.decode())
 
     def test_all_occasion_hub_pages_render_full_seo_html(self):
         for path in REQUIRED_OCCASION_PATHS:
@@ -225,6 +248,8 @@ class TestSeoLandingPages(unittest.TestCase):
         for path, game_id, starts_room in (
             ("/holiday-party-games", "", True),
             ("/games/shooting-stars", "starshot", True),
+            ("/games/code-rush", "english-codenames", True),
+            ("/games/telugu-code-rush", "telugu-codenames", True),
             ("/family-game-night", "", False),
             ("/sankranti-games", "", True),
         ):
@@ -269,6 +294,9 @@ class TestSeoLandingPages(unittest.TestCase):
 
         for slug in REQUIRED_GAME_SLUGS:
             self.assertIn(f"https://chillinwithchai.fun/games/{slug}", locs)
+        for former_slug in ("english-codenames", "telugu-codenames"):
+            self.assertNotIn(f"https://chillinwithchai.fun/games/{former_slug}", locs)
+            self.assertNotIn(f"https://chillinwithchai.fun/game/{former_slug}", locs)
         for path in REQUIRED_OCCASION_PATHS:
             self.assertIn(f"https://chillinwithchai.fun{path}", locs)
         for path, _cf, _pr in list_seo_sitemap_paths():

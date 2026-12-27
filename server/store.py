@@ -42,13 +42,15 @@ THEMES: Dict[str, Dict[str, str]] = {
 
 TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "most-likely", "mind-dial", "custom-code")
 
+CODE_RUSH_TITLES = {"english-codenames": "Code Rush", "telugu-codenames": "తెలుగు Code Rush"}
+
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
 
 # Curated starting order for daily popularity ranking.
 # Matches by game id, slug, or normalized title.
 INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
-    ("english-codenames", "english codenames"),
-    ("telugu-codenames", "telugu codenames", "తెలుగు codenames"),
+    ("english-codenames", "code-rush", "code rush"),
+    ("telugu-codenames", "telugu-code-rush", "తెలుగు code rush"),
     ("great-minds", "great minds", "greatminds"),
     ("starshot", "shooting stars", "shooting-stars"),
     ("melody-movie-maestro", "melody-maestro", "melody maestro", "melody movie maestro"),
@@ -472,8 +474,8 @@ def _default_games() -> List[Dict]:
 
     english_codenames_live = {
         "id": "english-codenames",
-        "slug": "english-codenames",
-        "title": "English Codenames",
+        "slug": "code-rush",
+        "title": CODE_RUSH_TITLES["english-codenames"],
         "tagline": "Classic two-team word association! Separate views for Spymaster (full color key) and Operatives with 1,000+ words.",
         "icon": "🕵️",
         "template": "codenames",
@@ -491,8 +493,8 @@ def _default_games() -> List[Dict]:
 
     telugu_codenames_live = {
         "id": "telugu-codenames",
-        "slug": "telugu-codenames",
-        "title": "తెలుగు Codenames",
+        "slug": "telugu-code-rush",
+        "title": CODE_RUSH_TITLES["telugu-codenames"],
         "tagline": "Two teams guess Telugu words written in English! Separate views for Spymaster (full color key) and Team Members.",
         "icon": "🕵️",
         "template": "codenames",
@@ -667,7 +669,18 @@ class ArcadeStore:
                                 if g.get("draft", {}).get("maxPlayers", 1) < 40:
                                     g.setdefault("draft", {})["maxPlayers"] = 40
                                     added = True
-                            if gid in ("english-codenames", "telugu-codenames"):
+                            if gid in CODE_RUSH_TITLES:
+                                slug = defaults_by_id[gid]["slug"]
+                                if g.get("slug") != slug:
+                                    g["slug"] = slug
+                                    added = True
+                                # Keep saved settings and word banks, including versions a host can restore.
+                                configs = [g["live"], g["draft"]]
+                                configs.extend(version["config"] for version in g.get("history", []))
+                                for cfg in configs:
+                                    if cfg.get("slug") != slug or cfg.get("title") != CODE_RUSH_TITLES[gid]:
+                                        cfg.update(slug=slug, title=CODE_RUSH_TITLES[gid])
+                                        added = True
                                 if g.get("live", {}).get("minPlayers", 0) < 4:
                                     g.setdefault("live", {})["minPlayers"] = 4
                                     added = True

@@ -5,6 +5,7 @@
 - Health check endpoint payload & stale snapshot expiration
 """
 
+import copy
 import http.client
 import os
 import queue
@@ -15,7 +16,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import server.app as app_mod
-from server.game_logic import Phases, create_room, start_round, submit_answer
+from server.game_logic import (
+    Phases,
+    add_or_reconnect_player,
+    create_room,
+    serialize_room_for_client,
+    start_round,
+    submit_answer,
+)
 from server.room_persistence import ROOM_TTL_MS, RoomSnapshotStore
 
 
@@ -95,6 +103,36 @@ class TestBlueGreenDeployment(unittest.TestCase):
         finally:
             app_mod.rooms.pop(code, None)
             app_mod.subscribers.pop(code, None)
+
+    def test_renamed_code_rush_rooms_resume_mid_round_with_the_same_board(self):
+        for code, game_id, old_title, new_title, game_page in (
+            ("CRUE", "english-codenames", "English Codenames", "Code Rush", "/games/code-rush"),
+            ("CRUT", "telugu-codenames", "తెలుగు Codenames", "తెలుగు Code Rush", "/games/telugu-code-rush"),
+        ):
+            with self.subTest(game_id=game_id):
+                cfg = app_mod.store.get_game(game_id)["live"]
+                cfg["title"] = old_title
+                room = create_room(code, "host", cfg)
+                player = add_or_reconnect_player(room, "spy", "Spy")
+                start_round(room)
+                player.update(team=room["codenames"]["turn"], cnRole="spymaster", score=4)
+                original_board = copy.deepcopy(room["codenames"]["board"])
+                self.assertTrue(self.snap_store.save_room(room))
+                self.addCleanup(app_mod.rooms.pop, code, None)
+
+                status, _ = app_mod.handle_action(
+                    {"type": "cn_give_clue", "clientId": "spy", "code": code, "word": "HINT", "count": 1}
+                )
+                self.assertEqual(status, 200)
+                resumed = app_mod.rooms[code]
+                self.assertEqual(resumed["codenames"]["board"], original_board)
+                self.assertEqual(resumed["codenames"]["clue"]["word"], "HINT")
+                self.assertEqual(resumed["players"][0]["score"], 4)
+
+                payload = serialize_room_for_client(resumed, "spy")
+                self.assertEqual((payload["gameId"], payload["gameTitle"], payload["gamePage"]),
+                                 (game_id, new_title, game_page))
+                self.assertEqual(payload["phase"], Phases.WRITING)
 
     def test_rooms_move_to_the_live_version_and_back_after_a_rollback(self):
         _, created = app_mod.handle_action(

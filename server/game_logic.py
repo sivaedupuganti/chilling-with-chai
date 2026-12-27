@@ -2205,7 +2205,7 @@ def codenames_validate_start(room: Dict) -> Tuple[bool, str]:
     if len(players) < 4:
         return (
             False,
-            f"Codenames requires at least 4 players (1 Spymaster and 1 Operative on each team). Currently {len(players)}/4.",
+            f"{room.get('gameTitle') or 'Code Rush'} requires at least 4 players (1 Spymaster and 1 Operative on each team). Currently {len(players)}/4.",
         )
     red_players = [p for p in players if p.get("team") == "red"]
     blue_players = [p for p in players if p.get("team") == "blue"]

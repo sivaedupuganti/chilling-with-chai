@@ -105,8 +105,13 @@ class TestSeoAndOpenGraph(unittest.TestCase):
         self.assertIn("https://chillinwithchai.fun/", locs)
         public_ids = [g["id"] for g in store.list_public_games()]
         self.assertGreaterEqual(len(public_ids), 8)
+        canonical_paths = {
+            "english-codenames": "/games/code-rush",
+            "telugu-codenames": "/games/telugu-code-rush",
+        }
         for gid in public_ids:
-            self.assertIn(f"https://chillinwithchai.fun/game/{gid}", locs)
+            path = canonical_paths.get(gid, f"/game/{gid}")
+            self.assertIn(f"https://chillinwithchai.fun{path}", locs)
 
         # Private/ephemeral routes must never appear in sitemap
         for loc in locs:

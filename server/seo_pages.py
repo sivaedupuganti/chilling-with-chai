@@ -75,14 +75,14 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
         ],
         "occasions": ["holiday-party-games", "family-game-night", "indian-family-party-games"],
     },
-    "english-codenames": {
-        "slug": "english-codenames",
+    "code-rush": {
+        "slug": "code-rush",
         "gameId": "english-codenames",
         "icon": "🕵️",
-        "title": "English Codenames",
-        "seoTitle": "Play Codenames Online Free with TV & Phones — English Codenames | Chilling with Chai",
+        "title": "Code Rush",
+        "seoTitle": "Play Code Rush Online Free with TV & Phones | Chilling with Chai",
         "description": (
-            "Play English Codenames free online with separate Spymaster and Operative views on phones "
+            "Play Code Rush free online with separate Spymaster and Operative views on phones "
             "plus a shared TV board. 1,000+ words, zero downloads, up to 40 players."
         ),
         "tagline": "Classic two-team word association with private Spymaster keys on your phone and a clean TV board.",
@@ -104,7 +104,7 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
         ],
         "faqs": [
             {
-                "q": "Can we play Codenames on a TV with phones as controllers?",
+                "q": "Can we play Code Rush on a TV with phones as controllers?",
                 "a": "Yes. Open the host board on your TV or laptop and let Spymasters view the secret color key privately on their phones while Operatives guess from theirs.",
             },
             {
@@ -112,20 +112,20 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
                 "a": "Yes. Card roles are strictly scoped on the server so only the Spymasters ever receive the secret color key.",
             },
             {
-                "q": "How many players can join English Codenames?",
+                "q": "How many players can join Code Rush?",
                 "a": "You can play with 4 to 40 players split across Red and Blue teams, all for free in your browser.",
             },
         ],
         "occasions": ["holiday-party-games", "family-game-night"],
     },
-    "telugu-codenames": {
-        "slug": "telugu-codenames",
+    "telugu-code-rush": {
+        "slug": "telugu-code-rush",
         "gameId": "telugu-codenames",
         "icon": "🪷",
-        "title": "Telugu Codenames (తెలుగు కోడ్‌నేమ్స్)",
-        "seoTitle": "Play Telugu Codenames Online Free — Telugu Party Game for Family | Chilling with Chai",
+        "title": "Telugu Code Rush",
+        "seoTitle": "Play Telugu Code Rush Online Free — Telugu Party Game for Family | Chilling with Chai",
         "description": (
-            "Play Telugu Codenames free online with family and friends! Bilingual Telugu script + "
+            "Play Telugu Code Rush free online with family and friends! Bilingual Telugu script + "
             "transliteration cards, private Spymaster phone views, TV board, and up to 40 players."
         ),
         "tagline": "Two-team Telugu word association built for multi-generational family game nights.",
@@ -151,11 +151,11 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
                 "a": "Cards feature authentic Telugu script designed for Telugu-speaking families and friends to enjoy together, and teammates can collaborate out loud during each turn.",
             },
             {
-                "q": "Is Telugu Codenames free to play online?",
+                "q": "Is Telugu Code Rush free to play online?",
                 "a": "Yes, completely free in any modern mobile or desktop browser with no sign-up or app download required.",
             },
             {
-                "q": "How many players can join a Telugu Codenames room?",
+                "q": "How many players can join a Telugu Code Rush room?",
                 "a": "Up to 40 players can join the same room and split into two teams.",
             },
         ],
@@ -520,7 +520,13 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
     },
 }
 
+RENAMED_GAME_SLUGS = {
+    "english-codenames": "code-rush",
+    "telugu-codenames": "telugu-code-rush",
+}
+
 GAME_SLUG_ALIASES: Dict[str, str] = {
+    **RENAMED_GAME_SLUGS,
     "starshot": "shooting-stars",
     "melody-movie-maestro": "melody-maestro",
 }
@@ -566,7 +572,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "title": "Free Holiday Party Games on Phones & TV",
         "seoTitle": "Free Holiday Party Games on Phones & TV (Up to 40 Players) | Chilling with Chai",
         "description": (
-            "Host unforgettable holiday party games free in your browser — Great Minds, Codenames, "
+            "Host unforgettable holiday party games free in your browser — Great Minds, Code Rush, "
             "Shooting Stars, Melody Maestro, Trivia Showdown, Flag Quest & Quick Bluff. No downloads!"
         ),
         "intro": (
@@ -577,7 +583,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "accent": "#d97706",
         "gameSlugs": [
             "great-minds",
-            "english-codenames",
+            "code-rush",
             "shooting-stars",
             "melody-maestro",
             "trivia-showdown",
@@ -589,7 +595,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         ],
         "tips": [
             "Open the host room on a living-room TV or laptop and let guests scan the QR code to join instantly.",
-            "Mix team games (Codenames, Team Blitz Trivia) with fast solo laughs (Great Minds, Quick Bluff).",
+            "Mix team games (Code Rush, Team Blitz Trivia) with fast solo laughs (Great Minds, Quick Bluff).",
             "Play right between dinner and dessert — most rounds wrap up in 10 to 15 minutes.",
         ],
         "faqs": [
@@ -613,7 +619,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "title": "Free Family Game Night Games (No Downloads)",
         "seoTitle": "Free Family Game Night Games Online — Phones + TV | Chilling with Chai",
         "description": (
-            "Instant family game night in your browser! Play Great Minds, Codenames, Telugu Codenames, "
+            "Instant family game night in your browser! Play Great Minds, Code Rush, Telugu Code Rush, "
             "Shooting Stars, Flag Quest, Trivia Showdown & Quick Bluff free with up to 40 players."
         ),
         "intro": (
@@ -625,8 +631,8 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "gameSlugs": [
             "great-minds",
             "shooting-stars",
-            "english-codenames",
-            "telugu-codenames",
+            "code-rush",
+            "telugu-code-rush",
             "flag-quest",
             "trivia-showdown",
             "melody-maestro",
@@ -658,19 +664,19 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "path": "/indian-family-party-games",
         "icon": "🪔",
         "title": "Free Indian Family Party Games — Telugu & Bollywood",
-        "seoTitle": "Free Indian Family Party Games — Telugu Codenames & Bollywood Quiz | Chilling with Chai",
+        "seoTitle": "Free Indian Family Party Games — Telugu Code Rush & Bollywood Quiz | Chilling with Chai",
         "description": (
-            "Play free Indian family party games online with phones and TV! Telugu Codenames, "
+            "Play free Indian family party games online with phones and TV! Telugu Code Rush, "
             "Bollywood song & movie quiz (Melody Maestro), Great Minds, Shooting Stars & Quick Bluff."
         ),
         "intro": (
             "Made for chai-time hangouts, Diwali nights, Sankranti gatherings, and family reunions. "
-            "Play Telugu Codenames, Bollywood music & movie trivia, and crowd-pleasing word games "
+            "Play Telugu Code Rush, Bollywood music & movie trivia, and crowd-pleasing word games "
             "together on phones and TV — free, no downloads."
         ),
         "accent": "#e11d48",
         "gameSlugs": [
-            "telugu-codenames",
+            "telugu-code-rush",
             "melody-maestro",
             "great-minds",
             "shooting-stars",
@@ -680,14 +686,14 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         ],
         "tips": [
             "Play Melody & Movie Maestro on the living-room TV so the whole room hears the clips together.",
-            "Team up elders and younger players in Telugu Codenames for unforgettable clue debates.",
+            "Team up elders and younger players in Telugu Code Rush for unforgettable clue debates.",
             "Rooms support up to 40 cousins, friends, and relatives all playing at once.",
         ],
         "relatedOccasion": "sankranti-games",
         "faqs": [
             {
                 "q": "What are the best Telugu party games to play online with family?",
-                "a": "Telugu Codenames features real Telugu script cards with separate private Spymaster phone views and a shared TV board for up to 40 players.",
+                "a": "Telugu Code Rush features real Telugu script cards with separate private Spymaster phone views and a shared TV board for up to 40 players.",
             },
             {
                 "q": "Is there a free Bollywood song quiz for groups?",
@@ -714,12 +720,14 @@ def resolve_seo_game_slug(raw_slug: str) -> Optional[str]:
 
 
 def get_seo_landing_route(pathname: str) -> Optional[Tuple[str, str]]:
-    """Return `('game', canonical_slug)` or `('occasion', slug)` if pathname is an SEO landing route."""
+    """Classify an SEO landing path as a game, game redirect, unknown game, or occasion."""
     clean = (pathname or "").rstrip("/") or "/"
     if clean.startswith("/games/"):
         rest = clean[len("/games/"):]
         if "/" in rest:
             return None
+        if renamed_slug := RENAMED_GAME_SLUGS.get(rest.lower()):
+            return ("game_redirect", renamed_slug)
         slug = resolve_seo_game_slug(rest)
         if slug:
             return ("game", slug)
