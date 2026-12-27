@@ -31,10 +31,14 @@
 
 .arcade-hero p {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--ink-soft);
   max-width: 520px;
   font-size: 1rem;
   line-height: 1.55;
+}
+
+.hero-host-button {
+  margin-top: 14px;
 }
 
 .quick-join-card {
@@ -218,14 +222,6 @@ html[data-theme="dark"] .host-join-cta-title,
 html[data-theme="dark"] .lobby-waiting-status,
 html[data-theme="dark"] .host-playing-badge {
   color: #5eead4;
-}
-
-/* Front-page Host & Create Prominence (Light Minimal Theme) */
-.hero-cta-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 14px;
 }
 
 .create-game-card {
