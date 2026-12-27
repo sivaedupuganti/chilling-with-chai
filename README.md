@@ -94,6 +94,7 @@ See [`.env.example`](./.env.example) for the configuration template:
 | `GITHUB_TOKEN` | *(unset)* | Fine-grained PAT. `Issues: Read and write` is enough for player feedback. The admin view also needs `Pull requests: Read and write` (see [Access](./docs/RELEASE_PROCESS.md#access)) |
 | `GEMINI_API_KEY` | *(unset)* | Optional Gemini API key for Shooting Stars live fact-checking & semantic issue matching |
 | `GEMINI_VALIDATOR_MODEL` | `gemini-3.5-flash-lite` | Optional Gemini model override |
+| `GROWTH_REPORT_KEY` | *(unset)* | Turns on the read-only [growth report](./docs/specs/05-security-auth-deployment.md#26-growth-report-for-scheduled-checks). At least 32 characters |
 | `DEFAULT_MAX_PLAYERS` | `40` | Default per-room player limit |
 | `MAX_PLAYERS_PER_ROOM` | `50` | Hard ceiling for players in a single room |
 | `MAX_ROOMS` | `2000` | Max concurrent rooms in memory |

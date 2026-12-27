@@ -66,6 +66,18 @@ Every AI-generated `custom-code` bundle passes two layers of defense:
 ### 2.5 Audio URL Whitelisting
 Trivia song preview clips (`audioUrl`) are strictly restricted to `https://audio-ssl.itunes.apple.com/` (max 500 chars), and explicit tracks are filtered out during iTunes search.
 
+### 2.6 Growth report for scheduled checks
+`GET /api/growth-report` returns growth totals of the last 30 days without an admin sign-in: the funnel per day, the sources, and rooms, players and rounds per published game.
+
+```bash
+curl -H "X-Growth-Key: $GROWTH_REPORT_KEY" https://chillinwithchai.fun/api/growth-report
+```
+
+- **Key**: `GROWTH_REPORT_KEY` on the server, at least 32 characters, compared in constant time. Without it the address answers `404`. A wrong or missing key gets `401`.
+- **Totals only**: no names, room codes, client ids, IP addresses, feedback or release data.
+- **Nothing else**: the key does not sign in, change anything or open `/admin` or `/api/analytics/*`.
+- **Limit**: 10 requests a minute for each IP address, right or wrong.
+
 ---
 
 ## 3. Configuration & Environment Variables
@@ -78,6 +90,7 @@ Trivia song preview clips (`audioUrl`) are strictly restricted to `https://audio
 | `ADMIN_INVITE_CODE` | Optional | *(empty)* | Bootstrap invite code for `ADMIN_EMAIL` |
 | `ARCADE_SESSION_SECRET` | Recommended in prod | Random per boot | HMAC-SHA256 signing key for persistent sessions across restarts |
 | `GOOGLE_CLIENT_ID` | Optional | *(empty)* | Enables Google Identity Services sign-in button |
+| `GROWTH_REPORT_KEY` | Optional | *(empty)* | Key for the growth report (2.6); empty or under 32 characters keeps it off |
 | `GEMINI_API_KEY` | Optional | *(empty)* | Enables Gemini Design Agent, Repository Generator, and HTML5 Coding Agent |
 | `GEMINI_DESIGN_MODEL` | No | `gemini-3.5-flash-lite` | Fast, low-cost model for blueprint chat, JSON patches, and content banks |
 | `GEMINI_CODE_MODEL` / `GEMINI_MODEL` | No | `gemini-4-hydrogen` | High-capability model for HTML5 game generation and bug-fix patches |
