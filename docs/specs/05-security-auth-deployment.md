@@ -74,6 +74,7 @@ curl -H "X-Growth-Key: $GROWTH_REPORT_KEY" https://chillinwithchai.fun/api/growt
 ```
 
 - **Key**: `GROWTH_REPORT_KEY` on the server, at least 32 characters, compared in constant time. Without it the address answers `404`. A wrong or missing key gets `401`.
+- **Unique users**: `uniqueDevices` counts browsers, once each, in the totals, per day and per source. A browser counts under the first source it came from in the period. It covers visitors, hosts and players; marked test rooms are left out. The server keeps a hash of the random id that the browser stores, for 30 days. `uniqueDevicesSince` is the day the count started.
 - **Totals only**: no names, room codes, client ids, IP addresses, feedback or release data.
 - **Nothing else**: the key does not sign in, change anything or open `/admin` or `/api/analytics/*`.
 - **Limit**: 10 requests a minute for each IP address, right or wrong.
