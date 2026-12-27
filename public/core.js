@@ -107,11 +107,13 @@ function updateThemeButton() {
   const themeBtn = document.getElementById("btn-theme");
   if (!themeBtn) return;
   const isDark = state.theme === "dark";
-  themeBtn.textContent = isDark ? "☀️" : "🌙";
+  themeBtn.querySelector(".topbar-action-icon").textContent = isDark ? "☀️" : "🌙";
   const label = isDark ? "Switch to light mode" : "Switch to dark mode";
+  themeBtn.querySelector(".topbar-action-label").textContent = label;
   themeBtn.title = label;
   themeBtn.setAttribute("aria-label", label);
-  themeBtn.setAttribute("aria-pressed", isDark ? "true" : "false");
+  if (state.room) themeBtn.removeAttribute("aria-pressed");
+  else themeBtn.setAttribute("aria-pressed", isDark ? "true" : "false");
 }
 
 function applyTheme(theme, persist = false) {
@@ -344,25 +346,45 @@ function startTimerLoop() {
 
 // --- Topbar ---
 function updateTopbar() {
+  const topbar = document.getElementById("topbar");
+  const menuBtn = document.getElementById("btn-room-menu");
   const roomPill = document.getElementById("room-pill");
   const roundPill = document.getElementById("round-pill");
   const muteBtn = document.getElementById("btn-mute");
   const leaveBtn = document.getElementById("btn-leave");
   const editNameBtn = document.getElementById("btn-edit-name");
   const nameLabel = document.getElementById("my-name-label");
-  const nameDot = document.getElementById("my-name-dot");
   const navArcade = document.getElementById("btn-nav-arcade");
   const navAdmin = document.getElementById("btn-nav-admin");
   const navReleases = document.getElementById("btn-nav-releases");
   const navFeedback = document.getElementById("btn-nav-feedback");
   const ingameFeedback = document.getElementById("btn-ingame-feedback");
 
-  const inActiveGame = Boolean(state.room) || state.view === "bubble" || state.view === "custom";
+  const inRoom = Boolean(state.room);
+  const inActiveGame = inRoom || state.view === "bubble" || state.view === "custom";
+
+  if (topbar.classList.contains("topbar--room") !== inRoom) {
+    // Set the tab order to match each layout, without moving focused controls on room updates.
+    const actions = document.getElementById("room-menu-actions");
+    const rulesBtn = document.getElementById("btn-rules");
+    const themeBtn = document.getElementById("btn-theme");
+    if (inRoom) {
+      actions.insertBefore(muteBtn, themeBtn);
+      actions.insertBefore(ingameFeedback, leaveBtn.parentElement);
+    } else {
+      actions.insertBefore(ingameFeedback, rulesBtn);
+      actions.insertBefore(themeBtn, muteBtn);
+      menuBtn.setAttribute("aria-expanded", "false");
+    }
+    topbar.classList.toggle("topbar--room", inRoom);
+    menuBtn.classList.toggle("hidden", !inRoom);
+  }
 
   updateLeaveModal();
-  if (state.room) {
+  if (inRoom) {
     roomPill.classList.remove("hidden");
-    roomPill.textContent = `${state.room.gameIcon || "🎮"} ${state.room.code}`;
+    roomPill.textContent = state.room.code;
+    roomPill.title = `Room code ${state.room.code}`;
     leaveBtn.classList.remove("hidden");
     navArcade.classList.add("hidden");
     navAdmin?.classList.add("hidden");
@@ -379,14 +401,16 @@ function updateTopbar() {
         const rpt = Math.max(1, Math.min(5, Number(state.room.settings.roundsPerTeam || 2)));
         const totalTurns = Math.max(1, activeTeams.length * rpt);
         const cycleRound = Math.min(rpt, Math.ceil(state.room.round / Math.max(1, activeTeams.length)));
-        roundPill.textContent = `Round ${cycleRound}/${rpt} • Turn ${state.room.round}/${totalTurns}`;
+        roundPill.textContent = `Round ${cycleRound}/${rpt} · Turn ${state.room.round}/${totalTurns}`;
       } else if (state.room.template === "most-likely") {
         roundPill.textContent = `Round ${state.room.round} of ${Math.max(state.room.round, state.room.settings.roundCount || 10)}`;
       } else if (state.room.template === "mind-dial") {
         roundPill.textContent = `Round ${state.room.round} of ${Math.max(state.room.round, state.room.settings.roundCount || 8)}`;
       } else {
-        roundPill.textContent = `Round ${state.room.round} • First to ${state.room.settings.targetScore}`;
+        const target = state.room.settings.targetScore;
+        roundPill.textContent = `Round ${state.room.round}${target ? ` · Goal ${target}` : ""}`;
       }
+      roundPill.title = roundPill.textContent;
     } else {
       roundPill.classList.add("hidden");
     }
@@ -394,7 +418,6 @@ function updateTopbar() {
     if (me) {
       editNameBtn.classList.remove("hidden");
       nameLabel.textContent = me.name;
-      nameDot.style.background = me.color;
     } else {
       editNameBtn.classList.add("hidden");
     }
@@ -416,6 +439,9 @@ function updateTopbar() {
     navFeedback?.classList.toggle("is-active", state.view === "feedback");
     ingameFeedback?.classList.toggle("hidden", !inActiveGame);
   }
-  muteBtn.textContent = state.muted ? "🔇" : "🔊";
+  const soundLabel = state.muted ? "Unmute sound" : "Mute sound";
+  muteBtn.querySelector(".topbar-action-icon").textContent = state.muted ? "🔇" : "🔊";
+  muteBtn.querySelector(".topbar-action-label").textContent = soundLabel;
+  muteBtn.setAttribute("aria-label", inRoom ? soundLabel : "Toggle sound");
   updateThemeButton();
 }
