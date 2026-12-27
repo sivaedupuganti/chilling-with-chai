@@ -1,7 +1,9 @@
 """Zero-dependency Python 3 server for the Community Game Arcade (HTTP + SSE)."""
 
 import hashlib
+import hmac
 import html
+import ipaddress
 import json
 import mimetypes
 import os
@@ -418,6 +420,43 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
                 merged_prs, get_deploy_git_info()["gitSha"], staging["gitSha"], release_runs
             ),
         },
+    }
+
+
+MIN_GROWTH_KEY_LENGTH = 32
+
+
+def growth_report_key() -> bytes:
+    """The key for /api/growth-report. A missing or short one keeps the report off."""
+    key = os.environ.get("GROWTH_REPORT_KEY", "").strip().encode("utf-8")
+    return key if len(key) >= MIN_GROWTH_KEY_LENGTH else b""
+
+
+def build_growth_report() -> Dict:
+    """Growth totals of the last 30 days for a scheduled check. Each field is named here, so nothing else gets out."""
+    stats = store.get_analytics_summary(days=30)
+    growth = stats["growth"]
+    counts = ("visits", "roomsCreated", "activatedRooms", "completedGames", "replays", "shareClicks")
+    sources = []
+    for row in growth["attribution30d"]:
+        labels = {key: row[key] for key in ("utmSource", "utmMedium", "utmCampaign", "referrerHost")}
+        try:
+            ipaddress.ip_address(labels["referrerHost"])
+            labels["referrerHost"] = "ip-address"
+        except ValueError:
+            pass
+        sources.append({**labels, **{key: row[key] for key in counts}})
+    return {
+        "from": growth["timeline"][0]["date"],
+        "to": growth["timeline"][-1]["date"],
+        "daily": [{"date": day["date"], **{key: day[key] for key in (*counts, "repeatHosts")}} for day in growth["timeline"]],
+        "totals": {key: growth["last30d"][key] for key in (*counts, "repeatHosts")},
+        "sources": sources,
+        "games": [
+            {"id": game["id"], "title": game["title"], "last7d": game["last7d"], "last30d": game["last30d"]}
+            for game in stats["games"]
+            if game["published"]
+        ],
     }
 
 
@@ -1682,6 +1721,20 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self._send_json(200, build_admin_analytics_payload(days=days, force_refresh=force_refresh))
             return
 
+        if pathname == "/api/growth-report":
+            key = growth_report_key()
+            if not key:
+                self._send_json(404, {"error": "Not found."})
+                return
+            if not self._check_rate_limit("growth_report", self._client_ip(), 10, 60, strike=False):
+                return
+            given = str(self.headers.get("X-Growth-Key") or "").strip().encode("utf-8", "replace")
+            if not hmac.compare_digest(given, key):
+                self._send_json(401, {"error": "Wrong or missing key."})
+                return
+            self._send_json(200, build_growth_report())
+            return
+
         if pathname == "/api/server-info":
             if not self._check_rate_limit("server_info", self._client_ip(), 600, 60, strike=False):
                 return
@@ -2045,9 +2098,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 if google_on and not is_passcode_fallback_allowed():
                     self._send_json(403, {"error": "Please sign in with the owner Google account."})
                     return
-                import hmac as _hmac
 
-                if not ADMIN_INVITE_CODE or not _hmac.compare_digest(code_val, ADMIN_INVITE_CODE):
+                if not ADMIN_INVITE_CODE or not hmac.compare_digest(code_val, ADMIN_INVITE_CODE):
                     self._send_json(401, {"error": "Invalid admin passcode."})
                     return
                 admin_user = store.upsert_user(ADMIN_EMAIL, "Arcade Admin", "admin")
