@@ -437,7 +437,7 @@ def build_growth_report() -> Dict:
     """Growth totals of the last 30 days for a scheduled check. Each field is named here, so nothing else gets out."""
     stats = store.get_analytics_summary(days=30)
     growth = stats["growth"]
-    counts = ("visits", "roomsCreated", "activatedRooms", "completedGames", "replays", "shareClicks")
+    counts = ("visits", "roomsCreated", "activatedRooms", "completedGames", "replays", "shareClicks", "uniqueDevices")
     sources = []
     for row in growth["attribution30d"]:
         labels = {key: row[key] for key in ("utmSource", "utmMedium", "utmCampaign", "referrerHost")}
@@ -450,6 +450,7 @@ def build_growth_report() -> Dict:
     return {
         "from": growth["timeline"][0]["date"],
         "to": growth["timeline"][-1]["date"],
+        "uniqueDevicesSince": growth["uniqueDevicesSince"],
         "daily": [{"date": day["date"], **{key: day[key] for key in (*counts, "repeatHosts")}} for day in growth["timeline"]],
         "totals": {key: growth["last30d"][key] for key in (*counts, "repeatHosts")},
         "sources": sources,
@@ -576,6 +577,12 @@ def get_base_url(host_header: Optional[str], forwarded_proto: Optional[str] = No
 
 def _counts_toward_analytics(room: Dict) -> bool:
     return not (room.get("isPreview") or room.get("_testRoom"))
+
+
+def _record_player_device(room: Dict, client_id: str, data: Dict) -> None:
+    if _counts_toward_analytics(room):
+        attribution = data.get("attribution") if isinstance(data.get("attribution"), dict) else room.get("attribution")
+        store.record_device(client_id, attribution=attribution)
 
 
 def _maybe_record_room_activated(room: Dict) -> None:
@@ -778,6 +785,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                     game_id=game_id,
                     host_id=client_id,
                 )
+                store.record_device(client_id, attribution=room["attribution"])
             if joined_host:
                 add_or_reconnect_player(room, client_id, data.get("name", ""))
             room_snapshots.mark_dirty(new_code)
@@ -817,6 +825,8 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
             if not already_in and _counts_toward_analytics(room) and room.get("gameId"):
                 store.record_game_activity(room["gameId"], players=1)
+            if not already_in:
+                _record_player_device(room, client_id, data)
             _maybe_record_room_activated(room)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {
@@ -913,6 +923,8 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             player = add_or_reconnect_player(room, client_id, data.get("name", ""))
             if not already_in and _counts_toward_analytics(room) and room.get("gameId"):
                 store.record_game_activity(room["gameId"], players=1)
+            if not already_in:
+                _record_player_device(room, client_id, data)
             _maybe_record_room_activated(room)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
@@ -2181,6 +2193,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             attr = body.get("attribution") if isinstance(body.get("attribution"), dict) else body
             gid = str(body.get("gameId") or "").strip()[:64]
             store.record_funnel_event(ev, attribution=attr, game_id=gid)
+            if ev == "visit":
+                store.record_device(body.get("visitorId"), attribution=attr)
             self._send_json(200, {"ok": True})
             return
 

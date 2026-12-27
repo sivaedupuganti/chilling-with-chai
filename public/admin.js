@@ -402,7 +402,7 @@
     };
 
     const steps = [
-      { label: "Landing", sub: "Unique visits", count: visits, conv: null, convLabel: "" },
+      { label: "Landing", sub: "Browser sessions", count: visits, conv: null, convLabel: "" },
       { label: "Room Created", sub: "Host lobbies", count: rooms, conv: rates.visitToRoomPct, convLabel: "of visits" },
       { label: "Activated", sub: "2+ players & 1+ rd", count: activated, conv: rates.roomToActivatedPct, convLabel: "of rooms" },
       { label: "Completed", sub: "Reached finished", count: completed, conv: rates.activatedToCompletedPct, convLabel: "of activated" },
@@ -467,6 +467,11 @@
         <!-- Secondary Growth Signals -->
         <div class="admin-growth-meta-row">
           <div class="admin-growth-stat-chip">
+            <span class="admin-muted">Unique Users</span>
+            <strong>${fmtNum(totals.uniqueDevices)}</strong>
+            <span class="admin-muted">in ${is7d ? "7" : "30"} days · ${fmtNum(g.today?.uniqueDevices)} today${g.uniqueDevicesSince ? ` · counted since ${esc(g.uniqueDevicesSince)}` : ""}</span>
+          </div>
+          <div class="admin-growth-stat-chip">
             <span class="admin-muted">Share Clicks</span>
             <strong>${fmtNum(shares)}</strong>
             <span class="admin-muted">(${fmtPct(rates.sharePerRoomPct)} / room)</span>
@@ -497,6 +502,7 @@
                        <th>Medium</th>
                        <th>Campaign</th>
                        <th>Referrer</th>
+                       <th>Users</th>
                        <th>Visits</th>
                        <th>Rooms</th>
                        <th>Activated (2+p)</th>
@@ -515,6 +521,7 @@
                          <td class="admin-muted">${esc(row.utmMedium || "—")}</td>
                          <td>${row.utmCampaign ? `<code class="admin-branch-code">${esc(row.utmCampaign)}</code>` : `<span class="admin-muted">—</span>`}</td>
                          <td class="admin-muted">${esc(row.referrerHost || "—")}</td>
+                         <td><strong>${fmtNum(row.uniqueDevices)}</strong></td>
                          <td>${fmtNum(row.visits)}</td>
                          <td>${fmtNum(row.roomsCreated)}</td>
                          <td><strong>${fmtNum(row.activatedRooms)}</strong></td>

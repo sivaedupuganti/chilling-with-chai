@@ -184,7 +184,7 @@ class TestSeoLandingPages(unittest.TestCase):
             for (const [, src, code] of landing.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
               vm.runInContext(src === "/growth.js" ? growth : code, page);
             }
-            const expected = [[path, "/api/track", { event: "visit", gameId, attribution }]];
+            const expected = [[path, "/api/track", { event: "visit", gameId, visitorId: "host", attribution }]];
             assert.deepEqual(requests, expected);
             if (startsRoom) {
               click({ preventDefault: noop });

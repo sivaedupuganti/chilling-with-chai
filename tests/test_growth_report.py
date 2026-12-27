@@ -65,8 +65,8 @@ class TestGrowthReport(unittest.TestCase):
         self.store.record_funnel_event("room_created", host_id="host-client-id")
         _, report = self._call(headers={"X-Growth-Key": KEY})
 
-        self.assertEqual(set(report), {"from", "to", "daily", "totals", "sources", "games"})
-        counts = {"visits", "roomsCreated", "activatedRooms", "completedGames", "replays", "shareClicks"}
+        self.assertEqual(set(report), {"from", "to", "uniqueDevicesSince", "daily", "totals", "sources", "games"})
+        counts = {"visits", "roomsCreated", "activatedRooms", "completedGames", "replays", "shareClicks", "uniqueDevices"}
         self.assertEqual(set(report["totals"]), counts | {"repeatHosts"})
         for day in report["daily"]:
             self.assertEqual(set(day), counts | {"date", "repeatHosts"})
