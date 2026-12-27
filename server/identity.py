@@ -9,6 +9,8 @@ import hashlib
 import re
 from typing import Any, Dict, List
 
+from server import most_likely
+
 # What a browser makes up for itself. Shorter or spaced strings could collide with words in a game.
 _KEY_SHAPE = re.compile(r"[A-Za-z0-9_-]{16,128}\Z")
 _ID_FIELDS = ("playerId", "targetId", "entryId")
@@ -45,5 +47,7 @@ def hide_keys(room: Dict, view: Dict, viewer_key: str) -> Dict:
 def keys_from_ids(room: Dict, data: Dict) -> Dict:
     """An action with the public ids it names turned back into keys."""
     keys = {public_id(key): key for key in _known_keys(room)}
-    named = {field: keys[data[field]] for field in _ID_FIELDS if isinstance(data.get(field), str) and data[field] in keys}
+    # In Most Likely To the answer is the player picked. In other games it is what somebody typed.
+    fields = _ID_FIELDS + (("answer",) if most_likely.is_most_likely(room) else ())
+    named = {field: keys[data[field]] for field in fields if isinstance(data.get(field), str) and data[field] in keys}
     return {**data, **named} if named else data

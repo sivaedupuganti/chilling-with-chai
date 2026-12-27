@@ -52,6 +52,19 @@ class TestKeysStayPrivate(unittest.TestCase):
         self.assertEqual([p["id"] for p in room["players"]], [self.ben])
         self.assert_no_other_key(self.ben, self.act(self.ben, "rejoin")[1])
 
+    def test_most_likely_vote_with_an_id_from_the_voters_view(self):
+        _, made = app_mod.handle_action({"type": "create_room", "clientId": self.host, "gameId": "most-likely-to", "testRoom": True})
+        self.code = made["code"]
+        self.addCleanup(app_mod.rooms.pop, self.code, None)
+        for key, name in ((self.asha, "Asha"), (self.ben, "Ben"), (str(uuid.uuid4()), "Cy")):
+            view = self.act(key, "join_room", name=name)[1]["room"]
+        self.act(self.host, "start_game")
+        view = self.act(self.asha, "rejoin")[1]["room"]
+        ben = next(p["id"] for p in view["players"] if p["name"] == "Ben")
+        self.act(self.asha, "submit_answer", answer=ben)
+        voter = next(p for p in app_mod.rooms[self.code]["players"] if p["id"] == self.asha)
+        self.assertEqual(voter["vote"], self.ben)
+
 
 if __name__ == "__main__":
     unittest.main()
