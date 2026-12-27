@@ -6,9 +6,11 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import server.app as app_mod
 from server.game_logic import Phases
+from server.room_persistence import RoomSnapshotStore
 from server.store import ArcadeStore
 
 
@@ -198,6 +200,7 @@ class TestGtmAnalytics(unittest.TestCase):
             )
             self.assertEqual(st_ov, 200)
             ov = json.loads(ov_raw)
+            self.assertEqual(ov["testRoomsExcludedFrom"], self.test_store.data["testRoomsExcludedFrom"])
             growth = ov["growth"]
             self.assertEqual(growth["today"]["visits"], 1)
             self.assertEqual(growth["today"]["roomsCreated"], 2)
@@ -211,6 +214,89 @@ class TestGtmAnalytics(unittest.TestCase):
         finally:
             with app_mod.state_lock:
                 app_mod.rooms.pop(code2, None)
+
+
+    def test_test_room_mark_excludes_only_opted_in_rooms_from_analytics(self):
+        snapshots = RoomSnapshotStore(self.store_path.parent / "rooms")
+        for test_room in (None, "true", True):
+            with self.subTest(test_room=test_room), patch.object(app_mod, "room_snapshots", snapshots):
+                # Compare stored plays, activity, ranking inputs and funnel metrics.
+                before = self.store_path.read_text(encoding="utf-8")
+                baseline = self.test_store.get_analytics_summary()
+                create = {
+                    "type": "create_room",
+                    "gameId": "great-minds",
+                    "clientId": "qa-host",
+                    "joinAsPlayer": True,
+                    "name": "QA-Host",
+                }
+                if test_room is not None:
+                    create["testRoom"] = test_room
+                status, raw, _ = self._invoke("POST", "/api/action", body=create)
+                self.assertEqual(status, 200, raw)
+                response = json.loads(raw)
+                code = response["code"]
+                self.assertNotIn("_testRoom", response["room"])
+                self.assertNotIn("testRoom", response["room"])
+
+                def act(action, client_id="qa-host", expected_status=200, **payload):
+                    status, result = app_mod.handle_action(
+                        {"type": action, "clientId": client_id, "code": code, **payload}
+                    )
+                    self.assertEqual(status, expected_status, result)
+                    return result
+
+                try:
+                    act("join_room", "guest", name="Guest", testRoom=test_room is not True)
+                    act("join_as_player", "guest2", name="Guest 2")
+                    act("start_game", "guest", expected_status=403)
+                    act("update_settings", targetScore=3)
+                    act("start_game")
+
+                    # Resume from a persisted snapshot during play, as in a rollout.
+                    with app_mod.state_lock:
+                        self.assertTrue(snapshots.save_room(app_mod.rooms.pop(code)))
+                    for client_id in ("qa-host", "guest", "guest2"):
+                        act("submit_answer", client_id, answer="COFFEE")
+                    act("lock_scores")
+                    self.assertEqual([p["score"] for p in app_mod.rooms[code]["players"]], [1, 1, 1])
+                    # Reach the target with a matched pair, since a three-way match scores one.
+                    act("next_round")
+                    act("submit_answer", "qa-host", answer="TEA")
+                    act("submit_answer", "guest", answer="TEA")
+                    act("submit_answer", "guest2", answer="COFFEE")
+                    act("lock_scores")
+                    self.assertEqual(app_mod.rooms[code]["phase"], Phases.FINISHED)
+                    act("reset_game", testRoom=test_room is not True)
+                    act("switch_game", gameId="quick-bluff", testRoom=test_room is not True)
+
+                    if test_room is True:
+                        self.assertEqual(self.store_path.read_text(encoding="utf-8"), before)
+                    else:
+                        after = self.test_store.get_analytics_summary()
+                        today_before, today_after = baseline["summary"]["today"], after["summary"]["today"]
+                        self.assertEqual(today_after["rooms"] - today_before["rooms"], 2)
+                        self.assertEqual(today_after["players"] - today_before["players"], 6)
+                        self.assertEqual(today_after["rounds"] - today_before["rounds"], 2)
+                        self.assertEqual(after["summary"]["allTimePlays"] - baseline["summary"]["allTimePlays"], 2)
+                        before_funnel, after_funnel = baseline["growth"]["today"], after["growth"]["today"]
+                        for event, count in {
+                            "roomsCreated": 1, "activatedRooms": 1, "completedGames": 1, "replays": 2,
+                        }.items():
+                            self.assertEqual(after_funnel[event] - before_funnel[event], count, event)
+                finally:
+                    for client_id in ("guest", "guest2", "qa-host"):
+                        act("leave_room", client_id)
+                    snapshots.delete_room(code)
+
+    def test_legacy_store_reports_first_full_utc_day_without_test_rooms(self):
+        legacy = self.test_store.data.copy()
+        legacy.pop("testRoomsExcludedFrom")
+        self.store_path.write_text(json.dumps(legacy), encoding="utf-8")
+        with patch("server.store._utc_today", return_value=date(2026, 12, 31)):
+            upgraded = ArcadeStore(self.store_path)
+        self.assertEqual(upgraded.get_analytics_summary()["testRoomsExcludedFrom"], "2027-01-01")
+        self.assertEqual(ArcadeStore(self.store_path).get_analytics_summary()["testRoomsExcludedFrom"], "2027-01-01")
 
 
 if __name__ == "__main__":
