@@ -55,4 +55,13 @@ function trackGrowthEvent(event, extra = {}) {
   } catch {}
 }
 
+function trackSessionVisit(gameId = "") {
+  captureFirstTouchAttribution();
+  try {
+    if (sessionStorage.getItem(VISIT_TRACKED_KEY)) return;
+    sessionStorage.setItem(VISIT_TRACKED_KEY, "1");
+    trackGrowthEvent("visit", { gameId });
+  } catch {}
+}
+
 window.ChaiTrackEvent = trackGrowthEvent;
