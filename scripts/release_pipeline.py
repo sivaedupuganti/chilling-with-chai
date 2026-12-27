@@ -342,6 +342,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--body", default="")
         p.add_argument("--body-file", default="")
 
+    p_credits = sub.add_parser("remove-credits", help="Remove tool credits from the post in a GitHub event (credits.yml)")
+    p_credits.add_argument("--event-file", required=True)
+    p_credits.set_defaults(func=cmd_remove_credits)
+
     return parser
 
 
@@ -399,6 +403,21 @@ def cmd_open_pr(args: argparse.Namespace) -> int:
         {"title": args.title.strip(), "body": body, "head": args.head, "base": "main", "draft": args.draft},
     )
     print(f"Opened PR #{pr['number']}: {pr.get('html_url')}")
+    return 0
+
+
+def cmd_remove_credits(args: argparse.Namespace) -> int:
+    event = json.loads(Path(args.event_file).read_text(encoding="utf-8"))
+    post = event.get("comment") or event.get("pull_request") or event.get("issue")
+    if post:
+        path = post["url"].split("api.github.com/", 1)[-1]
+    else:  # started by hand for an older issue or PR
+        path = f"repos/{args.repo}/issues/{int(event['inputs']['number'])}"
+    body = (support.gh_api(path) or {}).get("body") or ""
+    cleaned = _without_credits(body)
+    if cleaned and cleaned != body:
+        support.gh_api(path, "PATCH", {"body": cleaned})
+        print(f"Removed a tool credit from {path}")
     return 0
 
 
