@@ -103,23 +103,37 @@ function codenamesWinnerLine(room) {
 
 function renderSendToFamily(room) {
   const href = `https://wa.me/?text=${encodeURIComponent(buildWinnerRecapText(room))}`;
-  return `<a id="btn-send-family" class="btn btn-whatsapp btn-lg" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Send to family group</a>`;
+  return `<a id="btn-send-family" class="btn btn-whatsapp btn-lg" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>`;
 }
 
+// The room plays on, so what comes next stays in this room.
+function renderPlayOn(room) {
+  if (room.isHost) {
+    return `
+      <div class="host-controls">
+        <button id="btn-play-again" class="btn btn-gold btn-lg">Play Again</button>
+        <button type="button" id="btn-switch-game" class="btn btn-teal" data-open-switch-game="true">🔄 Try Another Game</button>
+      </div>`;
+  }
+  if (room.isPreview || !getMe()) return "";
+  return `<p class="play-on-note">Stay right here. The next game starts in this room.</p>`;
+}
+
+// A quiet way to take the fun elsewhere. It must not pull players away from this room.
 function renderOwnGameInvite(room) {
   // The host has Play Again, and a shared TV screen is nobody's phone.
   if (room.isHost || room.isPreview || !getMe()) return "";
   return `
-    <div class="own-game-card">
-      <strong>Had fun? Now it's your turn to host.</strong>
-      <button id="btn-own-game" type="button" class="btn btn-gold btn-lg">Start a game with your own group</button>
-      <span>Opens a new ${esc(room.gameTitle)} room and leaves this one.</span>
-    </div>`;
+    <p class="own-game-note">
+      Liked it? Another time, with other friends:
+      <button id="btn-own-game" type="button" class="link-button">start your own room</button>
+      (this leaves the current one).
+    </p>`;
 }
 
 // For the games that have their own final screen.
 function renderAfterGame(room) {
-  return `<div class="after-game">${renderOwnGameInvite(room)}${renderSendToFamily(room)}</div>`;
+  return `<div class="after-game">${renderSendToFamily(room)}${renderOwnGameInvite(room)}</div>`;
 }
 
 async function startOwnGame(room) {
@@ -164,7 +178,7 @@ function buildWinnerRecapText(room) {
       : `${entry.score} pts`;
     return `${medals[idx]} ${entry.name} ${bar} ${scoreText}`;
   });
-  const challenge = `Can your family beat us? Play free, no app needed: ${buildRecapUrl(room)}`;
+  const challenge = `That was fun! Try it with your friends, free and no app: ${buildRecapUrl(room)}`;
   if (room.template === "codenames") {
     return [`☕ Chilling with Chai — ${info.gameTitle}`, `👑 ${codenamesWinnerLine(room)}`, challenge].join("\n");
   }
@@ -308,8 +322,8 @@ function drawWinnerCardCanvas(canvas, room) {
   pill.addColorStop(1, "#fbbf24");
   ctx.fillStyle = pill;
   ctx.fill();
-  text("Can your family beat us?", W / 2, 1210, `800 36px ${display}`, "#1c1204", W - 240);
-  text(`Play free • chillinwithchai.fun${room.gamePage || ""}`, W / 2, 1254, `600 26px ${display}`, "#3b2503", W - 220);
+  text("Play it with your friends", W / 2, 1210, `800 36px ${display}`, "#1c1204", W - 240);
+  text(`Free, no app • chillinwithchai.fun${room.gamePage || ""}`, W / 2, 1254, `600 26px ${display}`, "#3b2503", W - 220);
 }
 
 function exportWinnerCardBlob(canvas) {
@@ -336,12 +350,15 @@ function renderFinished(room) {
         <h1 class="winner-title">${esc(info.winnerHeading)}</h1>
         <p class="victory-stat">${esc(info.funStat)}</p>
       </div>
-      ${renderOwnGameInvite(room)}
+      ${renderPlayOn(room)}
+      ${room.template === "most-likely" ? renderMostLikelyTitles(room) : ""}
+      ${renderLeaderboard(room)}
       <div class="winner-share-card">
+        <h2 class="winner-share-title">Share this win</h2>
         <canvas id="winner-card-canvas" class="winner-card-canvas" width="1080" height="1350" aria-label="Shareable winner card for ${esc(info.gameTitle)}"></canvas>
         <div class="winner-share-actions">
           ${renderSendToFamily(room)}
-          <button id="btn-share-result" type="button" class="btn btn-gold">📤 Share Result</button>
+          <button id="btn-share-result" type="button" class="btn btn-gold">📤 Share Picture</button>
           <button id="btn-copy-recap" type="button" class="btn btn-teal btn-sm">📋 Copy Recap</button>
           <button id="btn-download-card" type="button" class="btn btn-ghost btn-sm">⬇️ Save Card</button>
         </div>
@@ -350,11 +367,9 @@ function renderFinished(room) {
           <pre id="winner-recap-preview" class="winner-recap-preview">${esc(recapText)}</pre>
         </details>
       </div>
-      ${room.template === "most-likely" ? renderMostLikelyTitles(room) : ""}
-      ${renderLeaderboard(room)}
+      ${renderOwnGameInvite(room)}
       <div class="host-controls">
         <button id="btn-replay-confetti" class="btn btn-ghost">🎉 Celebrate</button>
-        ${room.isHost ? `<button type="button" id="btn-switch-game" class="btn btn-teal" data-open-switch-game="true">🔄 Try Another Game</button><button id="btn-play-again" class="btn btn-gold btn-lg">Play Again</button>` : ""}
       </div>
     </section>
   `;

@@ -98,7 +98,7 @@ def render_daily_page(base_url: Optional[str] = None) -> str:
         '<div id="daily-after" class="daily-after" hidden>'
         "<h2>More fun together</h2>"
         "<p>Everyone answers on their own phone, and the TV shows whose rocket flies highest.</p>"
-        '<button type="button" class="seo-btn-primary" data-start-game="starshot">Play it with the whole family</button>'
+        '<button type="button" class="seo-btn-primary" data-start-game="starshot">Play it with friends</button>'
         '<div id="seo-cta-status" class="seo-status" role="status" aria-live="polite"></div>'
         "</div>"
         "</section>"

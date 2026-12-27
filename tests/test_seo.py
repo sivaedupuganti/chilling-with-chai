@@ -71,7 +71,7 @@ class TestSeoAndOpenGraph(unittest.TestCase):
         self.assertIn('rel="canonical" href="https://chillinwithchai.fun/"', text)
         self.assertIn('property="og:title"', text)
         self.assertIn('property="og:description"', text)
-        self.assertIn('property="og:image" content="https://chillinwithchai.fun/og-card.png"', text)
+        self.assertIn('property="og:image" content="https://chillinwithchai.fun/og-card.png?v=2"', text)
         self.assertIn('name="twitter:card" content="summary_large_image"', text)
         self.assertNotIn('name="robots" content="noindex', text)
 

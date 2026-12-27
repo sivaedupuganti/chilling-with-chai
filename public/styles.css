@@ -1950,7 +1950,6 @@ html[data-theme="dark"] .btn-sms:hover {
   flex: 1 1 100%;
 }
 
-.own-game-card,
 .after-game {
   width: 100%;
   max-width: 640px;
@@ -1961,17 +1960,35 @@ html[data-theme="dark"] .btn-sms:hover {
   text-align: center;
 }
 
-.own-game-card {
-  padding: 16px;
-  background: var(--gold-soft);
-  border: 1px solid var(--gold-border);
-  border-radius: var(--radius-xl);
-  color: var(--ink);
+.play-on-note,
+.own-game-note {
+  margin: 0;
+  text-align: center;
+  color: var(--ink-soft);
 }
 
-.own-game-card span {
+.play-on-note {
+  font-weight: 700;
+}
+
+.own-game-note {
   font-size: 0.85rem;
-  color: var(--ink-soft);
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.winner-share-title {
+  margin: 0;
+  text-align: center;
+  font-size: 1.05rem;
 }
 
 .winner-card-canvas {

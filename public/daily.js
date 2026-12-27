@@ -46,7 +46,7 @@
       `🚀 Today's Shooting Stars, ${dayName}`,
       ...results.map((r, i) => `${i + 1}. ${starRow(r.stars)}`),
       `${total()} of ${prompts.length * 100} points`,
-      `Can you beat me? Play free, no app needed: ${root.dataset.shareUrl}`,
+      `Try today's three. Free, no app: ${root.dataset.shareUrl}`,
     ].join("\n");
   }
 
@@ -124,7 +124,7 @@
     const whatsapp = el(
       "a",
       { class: "seo-btn-primary daily-whatsapp", href: `https://wa.me/?text=${encodeURIComponent(shareText())}`, target: "_blank", rel: "noopener noreferrer" },
-      "Send to family group"
+      "Share on WhatsApp"
     );
     whatsapp.addEventListener("click", () => track("whatsapp"));
     const copy = el("button", { type: "button", class: "seo-btn-secondary" }, "📋 Copy result");
