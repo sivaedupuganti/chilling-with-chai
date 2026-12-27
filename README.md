@@ -187,6 +187,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── app.py                  # ArcadeHTTPServer, REST API, /api/health, Admin/Releases API, SSE & SIGTERM drain
 │   ├── auth.py                 # Owner-only Google Sign-In verification & signed HttpOnly admin sessions
 │   ├── game_logic.py           # Multi-template room state machine & viewer-scoped serialization
+│   ├── identity.py             # Keeps each browser's key private; rooms show players under a public id
 │   ├── spell_fix.py            # Great Minds offline spell-check, US/UK & OOV typo grouping engine
 │   ├── room_persistence.py     # Per-room atomic JSON snapshots (/data/rooms/<CODE>.json) for handoff
 │   ├── store.py                # Atomic JSON persistence, analytics, daily ranking & seeding

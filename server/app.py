@@ -8,6 +8,7 @@ import json
 import mimetypes
 import os
 import queue
+import secrets
 import re
 import signal
 import socket
@@ -26,6 +27,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from server import daily, mind_dial
+from server.identity import hide_keys, keys_from_ids
 from server.auth import (
     ADMIN_INVITE_CODE,
     GOOGLE_CLIENT_ID,
@@ -612,6 +614,11 @@ def _maybe_record_game_completed(room: Dict) -> None:
         )
 
 
+def room_view(room: Dict, viewer_id: str) -> Dict:
+    """The room as this browser may see it. Everything sent to a browser goes through here."""
+    return hide_keys(room, serialize_room_for_client(room, viewer_id), viewer_id)
+
+
 def broadcast_room(room: Dict, event: Optional[str] = None, payload: Optional[Dict] = None) -> None:
     code = room["code"]
     if not room.get("isPreview"):
@@ -622,7 +629,7 @@ def broadcast_room(room: Dict, event: Optional[str] = None, payload: Optional[Di
     for client_id, q in subs:
         message = {
             "type": "state",
-            "room": serialize_room_for_client(room, client_id),
+            "room": room_view(room, client_id),
             "event": event,
             "payload": payload,
         }
@@ -755,7 +762,7 @@ def background_ticker() -> None:
 
 def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
     action_type = str(data.get("type") or "").strip()
-    client_id = str(data.get("clientId") or "").strip() or f"c-{int(time.time() * 1000)}"
+    client_id = str(data.get("clientId") or "").strip() or f"c-{secrets.token_hex(16)}"
     code = str(data.get("code") or "").upper().strip()
 
     with state_lock:
@@ -796,7 +803,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 "code": new_code,
                 "clientId": client_id,
                 "role": "host",
-                "room": serialize_room_for_client(room, client_id),
+                "room": room_view(room, client_id),
             }
 
         if action_type == "join_room":
@@ -814,7 +821,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                     "code": clean_code,
                     "clientId": client_id,
                     "role": "display",
-                    "room": serialize_room_for_client(room, client_id),
+                    "room": room_view(room, client_id),
                 }
                 broadcast_room(room)
                 return 200, resp
@@ -836,7 +843,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 "code": clean_code,
                 "clientId": client_id,
                 "role": "player",
-                "room": serialize_room_for_client(room, client_id),
+                "room": room_view(room, client_id),
             }
 
         room = get_or_restore_room(code)
@@ -845,13 +852,15 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 return 200, {"type": "session_expired"}
             return 404, {"type": "error", "message": "Room not found or expired."}
 
+        data = keys_from_ids(room, data)
+
         if action_type == "rejoin":
             player = next((p for p in room["players"] if p["id"] == client_id), None)
             if player:
                 player["connected"] = True
                 player.pop("left", None)
                 broadcast_room(room)
-            return 200, {"type": "state", "room": serialize_room_for_client(room, client_id)}
+            return 200, {"type": "state", "room": room_view(room, client_id)}
 
         if action_type == "leave_room":
             was_host = client_id == room["hostId"]
@@ -912,7 +921,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                     room["deckIndex"] = 0
             room["updatedAt"] = int(time.time() * 1000)
             broadcast_room(room)
-            return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
+            return 200, {"ok": True, "room": room_view(room, client_id)}
 
         if action_type == "join_as_player":
             raw_max = room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or DEFAULT_MAX_PLAYERS
@@ -927,14 +936,14 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 _record_player_device(room, client_id, data)
             _maybe_record_room_activated(room)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
-            return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
+            return 200, {"ok": True, "room": room_view(room, client_id)}
 
         if action_type == "rename_player":
             player = rename_player(room, client_id, data.get("name", ""))
             if not player:
                 return 400, {"type": "error", "message": "Enter a valid name."}
             broadcast_room(room, event="player_renamed", payload={"name": player["name"]})
-            return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
+            return 200, {"ok": True, "room": room_view(room, client_id)}
 
         if action_type == "kick_player":
             if client_id != room["hostId"]:
@@ -950,7 +959,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if room["phase"] in (Phases.WRITING, Phases.VOTING):
                 auto_play_bots_for_phase(room)
             broadcast_room(room, event="player_joined", payload={"name": f"{len(added)} bot(s)"})
-            return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
+            return 200, {"ok": True, "room": room_view(room, client_id)}
 
         if action_type in ("start_game", "next_round"):
             if client_id != room["hostId"]:
@@ -1176,7 +1185,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 voting_timer_seconds=voting_timer_arg if isinstance(voting_timer_arg, int) and not isinstance(voting_timer_arg, bool) else None,
             ):
                 broadcast_room(room, event="imp_updated")
-            return 200, {"ok": True, "room": serialize_room_for_client(room, client_id)}
+            return 200, {"ok": True, "room": room_view(room, client_id)}
 
         if action_type == "imp_submit_clue":
             if imposter_submit_clue(room, client_id, data.get("clue", "")):
@@ -1343,7 +1352,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 "type": "game_switched",
                 "code": room.get("code") or code,
                 "gameId": game_id,
-                "room": serialize_room_for_client(room, client_id),
+                "room": room_view(room, client_id),
             }
 
     return 400, {"type": "error", "message": f"Unknown action: {action_type}"}
@@ -1967,7 +1976,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                     player["connected"] = True
                 initial = {
                     "type": "state",
-                    "room": serialize_room_for_client(room, client_id),
+                    "room": room_view(room, client_id),
                     "event": None,
                 }
                 broadcast_room(room)
