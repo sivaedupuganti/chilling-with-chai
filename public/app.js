@@ -461,15 +461,7 @@ async function init() {
   window.soundFX.setMuted(state.muted);
   saveSession({ clientId: state.clientId });
 
-  captureFirstTouchAttribution();
-  try {
-    if (!sessionStorage.getItem(VISIT_TRACKED_KEY)) {
-      sessionStorage.setItem(VISIT_TRACKED_KEY, "1");
-      const pathParts = String(window.location.pathname || "").replace(/^\/+|\/+$/g, "").split("/");
-      const landingGameId = pathParts[0] === "games" && pathParts[1] ? pathParts[1] : "";
-      trackGrowthEvent("visit", { gameId: landingGameId });
-    }
-  } catch {}
+  trackSessionVisit();
 
   bindGlobalEvents();
   startTimerLoop();

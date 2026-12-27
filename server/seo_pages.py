@@ -733,6 +733,7 @@ a:hover { text-decoration: underline; }
 _THEME_BOOT_JS = """(function(){try{var s=localStorage.getItem("cwc_theme");var t=(s==="dark"||s==="light")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#0b1120":"#F7F7F5");}catch(e){}})();"""
 
 _INTERACTION_JS = """(function(){
+  window.trackSessionVisit?.(document.body.dataset.landingGameId);
   var btn=document.getElementById("seo-theme-toggle");
   if(btn){
     function sync(){
@@ -771,7 +772,12 @@ _INTERACTION_JS = """(function(){
       fetch("/api/action",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({type:"create_room",gameId:gameId,clientId:info.clientId})
+        body:JSON.stringify({
+          type:"create_room",
+          gameId:gameId,
+          clientId:info.clientId,
+          attribution:window.getAttribution?.()
+        })
       }).then(function(r){
         return r.json().then(function(d){return{ok:r.ok,data:d};});
       }).then(function(res){
@@ -826,6 +832,7 @@ def _render_shell(
     json_ld_graph: List[Dict[str, Any]],
     accent: str,
     body_html: str,
+    game_id: str = "",
 ) -> str:
     json_ld = _safe_json_ld({"@context": "https://schema.org", "@graph": json_ld_graph})
     return (
@@ -856,7 +863,7 @@ def _render_shell(
         f"    <script>{_THEME_BOOT_JS}</script>\n"
         f"    <style>{_BASE_CSS}\n:root {{ --accent: {_esc(accent)}; }}</style>\n"
         "  </head>\n"
-        "  <body>\n"
+        f'  <body data-landing-game-id="{_esc(game_id)}">\n'
         '    <div class="seo-wrap">\n'
         '      <header class="seo-nav">\n'
         '        <a class="seo-brand" href="/"><span aria-hidden="true">☕</span><span>Chilling with Chai</span></a>\n'
@@ -871,6 +878,7 @@ def _render_shell(
         f"      <main>{body_html}</main>\n"
         f"      {_render_footer()}\n"
         "    </div>\n"
+        '    <script src="/growth.js"></script>\n'
         f"    <script>{_INTERACTION_JS}</script>\n"
         "  </body>\n"
         "</html>\n"
@@ -983,6 +991,7 @@ def render_game_landing_page(slug: str, base_url: Optional[str] = None) -> Optio
         json_ld_graph=[video_game_ld, faq_ld],
         accent=game["accent"],
         body_html=body_html,
+        game_id=game["gameId"],
     )
 
 
