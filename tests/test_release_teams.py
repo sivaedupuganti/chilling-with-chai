@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 import server.app as app_mod
 from scripts import release_pipeline as pipeline
+from scripts import release_changes
 from scripts import release_support as support
 from scripts import validate_gameplay
 from server.claims import declared_issue_numbers, issue_claim, linked_issue_numbers, pr_association, pr_claim_problems
@@ -491,11 +492,46 @@ class TestRequestApproval(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("did not say which version", summary)
 
+    def test_the_owner_sees_the_issues(self):
+        answers = {
+            "pulls/7": {"title": "Fix sound", "body": "Fixes #5\nFixes #6"},
+            "pulls/8": {"title": "Tidy up", "body": ""},
+            "issues/5": {"title": "No sound [x](http://bad.test) <img src=y> on TV"},
+            "issues/6": {"title": "A very long title that says far more than anybody wants to read in a list"},
+        }
+
+        def api(path, method="GET", payload=None):
+            name = path.split(f"{REPO}/", 1)[1]
+            if name not in answers:
+                raise support.GitHubError("not found", 404)
+            return answers[name]
+
+        for subject in ("Fix sound (#7)", "Merge pull request #8 from x/y", "Lost (#9)"):
+            self.git("-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "--allow-empty", "-m", subject)
+        real_run = subprocess.run
+        with patch.object(support, "gh_api", api), patch.object(
+            release_changes.subprocess, "run", lambda cmd, **kw: real_run(cmd, cwd=self.repo, **kw)
+        ):
+            items = release_changes.changes(REPO, self.versions[-1], "HEAD")
+        self.assertEqual([(i["issue"], i["pr"]) for i in items], [(0, 0), (0, 8), (5, 7), (6, 7)])
+        page = release_changes.as_markdown(REPO, items)
+        self.assertIn("- Tidy up ([PR #8](https://github.com/org/repo/pull/8))", page)
+        self.assertIn("- [#5](https://github.com/org/repo/issues/5) No sound &#91;x&#93;&#40;http://bad.test&#41; &#60;img", page)
+        title = release_changes.as_title(items[1:], SHA_A)
+        self.assertEqual(
+            title,
+            "Publish #8 Tidy up; #5 No sound [x](http://bad.test) <img src=y> on TV; "
+            f"#6 A very long title that says far more than anybody… · {SHA_A[:7]}",
+        )
+        self.assertIn("; 1 more · ", release_changes.as_title(items, SHA_A))
+
     def test_a_newer_version_replaces_older_requests_but_not_one_to_go_back(self):
         old, live, new, newest = self.versions
         waiting = ((10, new), (11, old), (60, newest))
         self.assertEqual(self.ask(newest, live, waiting=waiting)[2], ["10"])
         self.assertEqual(self.ask(old, live, waiting=waiting)[2], ["10"])
+        named = ((12, f"#5 No sound; #6 Too loud · {new[:7]}"),)
+        self.assertEqual(self.ask(newest, live, waiting=named)[2], ["12"])
         self.assertEqual(self.ask(newest, "", waiting=waiting)[::2], (0, []))
 
 

@@ -1074,7 +1074,7 @@ class GitHubFeedbackService:
                     return list(self._release_runs_cache)
             for raw in data.get("workflow_runs") or []:
                 sha = str(raw.get("head_sha") or "")
-                if workflow == "publish":  # started on main, for the version named in "Publish <commit id>"
+                if workflow == "publish":  # started on main, for the version at the end of its title
                     sha = str(raw.get("display_title") or "").split(" ")[-1]
                 runs.append({
                     "workflow": workflow,
