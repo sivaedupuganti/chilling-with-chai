@@ -244,6 +244,10 @@ function renderView(root) {
       bindImposterEvents(state.room);
       return;
     }
+    if (state.room.template === "mind-dial" && phase !== "lobby" && phase !== "finished") {
+      mountMindDial(root, state.room);
+      return;
+    }
     if (phase === "lobby") root.innerHTML = renderLobby(state.room);
     else if (phase === "writing") root.innerHTML = renderWriting(state.room);
     else if (phase === "voting") root.innerHTML = renderVoting(state.room);

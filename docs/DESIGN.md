@@ -77,7 +77,7 @@ flowchart LR
 
 - **Shared:** `core.js` (state, session, API calls, topbar), `connection.js` (SSE and reconnecting), `growth.js`, `dialogs.js` (rules, leave, switch game), `app.js` (URLs, which screen to show, page-wide events), `styles.css` (light and dark theme tokens with `html[data-theme="dark"]`, layout, shared screens) and `phone.css` (loaded last).
 - **Hub and rooms:** `hub.js`, `hub.css` and `join.css` (Arcade Hub, join links, invites), `room.js` (screens most games share), `winner.js`.
-- **Games:** `codenames.*`, `imposter.*`, `trivia.*` (also Flag Quest and Melody Maestro), `starshot-view.js` with `starshot.css`, and `bubble-view.js` with `bubble-hop.css`.
+- **Games:** `codenames.*`, `imposter.*`, `mind-dial.*`, `trivia.*` (also Flag Quest and Melody Maestro), `starshot-view.js` with `starshot.css`, and `bubble-view.js` with `bubble-hop.css`.
 - **Other modules:** `public/starshot.js` (launch animation), `public/bubble-hop.js` (unpublished on Staging), `public/audio.js` (Web Audio SFX), `public/qr.js` (offline QR generator), `public/feedback.js` (Help Me Improve drawer), `public/admin.js` (Production owner dashboard).
 
 ---
@@ -92,6 +92,7 @@ All multiplayer state updates pass through `serialize_room_for_client(room, view
 | `starshot` | `starshot` | Never leak `tiers` during `writing`; host-only (`403`) override via `starshot_override_tier`; 6 altitude tiers + `scrubbed` (`0`). |
 | `trivia` | `trivia-showdown`, `melody-movie-maestro`, `flag-quest` | Hide `answerIndex` and `songTitle` during `writing`; `melody-movie-maestro` sends `audioUrl` **only** to Host (`viewer_id == room["hostId"]`); non-hosts get `""`. Team Blitz enforces 1 Scribe per team. |
 | `prompt-vote` | `quick-bluff` | During `voting`, strip `playerId` (`""`) and `votes` (`0`); reject self-votes; `+2` per vote received. |
+| `mind-dial` | `mind-dial` | Only the clue giver receives `secretTarget`, and only while the round runs; a player's dial goes to nobody else until the reveal. The timer starts with the clue. Host-only (`403`) reveal and change of clue giver; the clue giver may also swap the card before the clue. Rules in `server/mind_dial.py`. |
 | `codenames` | `english-codenames`, `telugu-codenames` | 25 unique cards (`9/8/7/1`), `0/25` overlap on `next_round`; Operatives & TV Displays get `viewerCanSeeKey: false`, `hints: []`, `hintsLeft: 0`, and `role: "hidden"` for unrevealed cards; hints (max 2/game) never target the unrevealed assassin. |
 
 ### Room Lifecycle & Zero-Downtime Handoff

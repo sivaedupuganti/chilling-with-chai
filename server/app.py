@@ -25,6 +25,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from server import mind_dial
 from server.auth import (
     ADMIN_INVITE_CODE,
     GOOGLE_CLIENT_ID,
@@ -56,6 +57,8 @@ from server.game_logic import (
     finalize_round_scores,
     generate_room_code,
     imposter_advance_speaker,
+    mind_dial_give_clue,
+    mind_dial_set_mode,
     imposter_cast_vote,
     imposter_finish_voting,
     imposter_last_chance_guess,
@@ -879,6 +882,10 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                     rounds_per_team=rounds_per_team if isinstance(rounds_per_team, int) else None,
                     timer_provided=timer_provided,
                 )
+            if mind_dial.is_mind_dial(room) and room["phase"] == Phases.LOBBY:
+                mind_dial_set_mode(room, str(play_mode or ""))
+                if data.get("roundCount") in mind_dial.ROUND_CHOICES:
+                    room["settings"]["roundCount"] = int(data["roundCount"])
             theme_pack = data.get("themePack")
             if isinstance(theme_pack, str):
                 set_theme_pack(room, theme_pack)
@@ -952,6 +959,9 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                         "type": "error",
                         "message": f"Need at least {needed} player{'' if needed == 1 else 's'} to start.",
                     }
+                problem = mind_dial.start_problem(room) if action_type == "start_game" else ""
+                if problem:
+                    return 400, {"type": "error", "message": problem}
             if action_type == "start_game" and room["phase"] != Phases.LOBBY:
                 if _counts_toward_analytics(room) and (room.get("_funnelCompleted") or int(room.get("round") or 0) >= 1):
                     store.record_funnel_event(
@@ -967,6 +977,42 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             _maybe_record_room_activated(room)
             auto_play_bots_for_phase(room)
             broadcast_room(room, event="round_started")
+            return 200, {"ok": True}
+
+        if mind_dial.is_mind_dial(room) and action_type in ("skip_prompt", "reveal_now", "md_pass_clue"):
+            if client_id != room["hostId"] and not (action_type == "skip_prompt" and mind_dial.may_change_card(room, client_id)):
+                return 403, {"type": "error", "message": "Only the host can do that."}
+
+        if action_type == "md_pass_clue":
+            if mind_dial.is_mind_dial(room) and room["phase"] == Phases.WRITING and mind_dial.pass_clue(room):
+                room["updatedAt"] = int(time.time() * 1000)
+                auto_play_bots_for_phase(room)
+                broadcast_room(room, event="prompt_skipped")
+            return 200, {"ok": True}
+
+        if action_type == "md_give_clue":
+            if not mind_dial.is_mind_dial(room) or not mind_dial.is_clue_giver(room, client_id):
+                return 403, {"type": "error", "message": "Only the clue giver can give the clue."}
+            problem = mind_dial_give_clue(room, client_id, data.get("clue", ""))
+            if problem:
+                return 400, {"type": "error", "message": problem}
+            auto_play_bots_for_phase(room)
+            if all_active_players_locked(room):
+                enter_reveal(room)
+            broadcast_room(room, event="reveal" if room["phase"] != Phases.WRITING else "answer_locked")
+            return 200, {"ok": True}
+
+        if action_type == "md_set_dial":
+            # Kept without telling the others, so that a dial that was never locked still counts.
+            player = next((p for p in room["players"] if p["id"] == client_id), None)
+            if player and mind_dial.is_mind_dial(room) and room["phase"] == Phases.WRITING:
+                was_locked = player["locked"]
+                if (not was_locked or data.get("unlock") is True) and mind_dial.set_dial(
+                    room, player, data.get("value"), lock=False
+                ):
+                    room["updatedAt"] = int(time.time() * 1000)
+                    if was_locked:
+                        broadcast_room(room)
             return 200, {"ok": True}
 
         if action_type == "skip_prompt":

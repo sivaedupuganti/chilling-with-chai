@@ -21,7 +21,7 @@ function renderCueCard(prompt, previewWord = "") {
 function renderLeaderboard(room) {
   const topScore = room.players.length ? room.players[0].score : 0;
   const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
-  const target = isLightning ? Math.max(10, topScore) : (room.settings.targetScore || 25);
+  const target = room.template === "mind-dial" ? Math.max(8, topScore) : isLightning ? Math.max(10, topScore) : (room.settings.targetScore || 25);
   return `
     ${renderTeamScoreBanner(room)}
     <div class="leaderboard">
@@ -160,7 +160,7 @@ function renderLobby(room) {
           </div>
           ${!me ? renderHostJoinCta(me, "Enter your name to join this game right here as a player.") : ""}
           ${
-            room.template === "trivia" && room.settings?.teamMode
+            (room.template === "trivia" || room.template === "mind-dial") && room.settings?.teamMode
               ? (() => {
                   const teamIds = getTriviaTeamIds(room);
                   const renderTeamCol = (team) => {
@@ -292,6 +292,8 @@ function renderLobby(room) {
                                 .join("")}
                             </div>
                           </div>`
+                       : room.template === "mind-dial"
+                       ? renderMindDialSettings(room)
                        : `<div class="seg-group">
                             <span class="field-label">${
                               room.template === "bubble-pop"
@@ -781,6 +783,10 @@ function bindRoomEvents(phase) {
       btn.addEventListener("click", () =>
         sendAction({ type: "update_settings", roundsPerTeam: Number(btn.dataset.triviaRoundsPerTeam) })
       );
+    });
+    bindTeamLobbyEvents();
+    document.querySelectorAll("[data-round-count]").forEach((btn) => {
+      btn.addEventListener("click", () => sendAction({ type: "update_settings", roundCount: Number(btn.dataset.roundCount) }));
     });
     document.querySelectorAll("[data-target-score]").forEach((btn) => {
       btn.addEventListener("click", () => sendAction({ type: "update_settings", targetScore: Number(btn.dataset.targetScore) }));

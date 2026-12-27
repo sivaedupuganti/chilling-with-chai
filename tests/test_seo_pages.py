@@ -28,6 +28,7 @@ REQUIRED_GAME_SLUGS = [
     "trivia-showdown",
     "flag-quest",
     "quick-bluff",
+    "mind-dial",
 ]
 
 REQUIRED_OCCASION_PATHS = [

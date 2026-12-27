@@ -137,6 +137,23 @@ const GAME_RULES_CATALOG = [
     ],
   },
   {
+    key: "mind-dial",
+    match: (id, tpl) => id === "mind-dial" || tpl === "mind-dial",
+    icon: "🎯",
+    badgeClass: "badge-card",
+    title: "Mind Dial",
+    summary: "One player sees a secret spot between two opposites and gives a clue. Everyone else turns a dial to where the clue belongs.",
+    details: [
+      "<strong>The clue:</strong> Type it, or say it out loud. No numbers, and none of the words on the card.",
+      "<strong>Scoring:</strong> Bullseye <strong>+4</strong>, close <strong>+3</strong>, near <strong>+2</strong>. The clue giver earns the average of everyone's points.",
+      "<strong>2 Teams:</strong> Teams take turns. A team's needle is the middle of its players' dials and earns the points. The other team steals <strong>+1</strong> if its needle is closer.",
+    ],
+    host: [
+      "Pick free-for-all or two teams, the number of rounds, the timer and the theme in the lobby. Two teams need at least 2 players each.",
+      "The timer starts when the clue is out. If the clue giver is stuck or away, skip the card or let someone else give the clue.",
+    ],
+  },
+  {
     key: "bubble-hop",
     match: (id, tpl) => id === "bubble-hop" || tpl === "bubble-pop",
     icon: "🫧",

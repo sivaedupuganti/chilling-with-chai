@@ -438,21 +438,6 @@ function bindCodenamesEvents(room) {
       sendAction({ type: "kick_player", playerId: btn.dataset.kickId });
     });
   });
-  document.querySelectorAll("[data-trivia-team]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const payload = { type: "trivia_set_team", team: btn.dataset.triviaTeam };
-      if (btn.dataset.triviaPlayer) payload.playerId = btn.dataset.triviaPlayer;
-      sendAction(payload);
-    });
-  });
-  document.getElementById("trivia-shuffle-btn")?.addEventListener("click", () => {
-    sendAction({ type: "trivia_randomize_teams" });
-  });
-  document.querySelectorAll("[data-trivia-scribe]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      sendAction({ type: "trivia_set_scribe", playerId: btn.dataset.triviaScribe });
-    });
-  });
   document.querySelectorAll("[data-cn-team]").forEach((btn) => {
     btn.addEventListener("click", () => {
       sendAction({

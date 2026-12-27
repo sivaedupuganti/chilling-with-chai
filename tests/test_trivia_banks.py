@@ -89,9 +89,10 @@ class TestTriviaBanks(unittest.TestCase):
                 "great-minds",
                 "trivia-showdown",
                 "quick-bluff",
+                "mind-dial",
             }
             self.assertEqual(ids, expected)
-            self.assertEqual(len(public_games), 9)
+            self.assertEqual(len(public_games), 10)
             for g in public_games:
                 self.assertEqual(g["maxPlayers"], 40, f"{g['id']} should support 40 players")
 
@@ -122,7 +123,7 @@ class TestTriviaBanks(unittest.TestCase):
             reloaded = ArcadeStore(p)
             self.assertIsNone(reloaded.get_game("trivia-pulse"))
             self.assertIsNone(reloaded.get_game("cosmic-creature-quiz"))
-            self.assertEqual(len(reloaded.list_public_games()), 9)
+            self.assertEqual(len(reloaded.list_public_games()), 10)
             self.assertFalse(reloaded.get_game("bubble-hop")["published"])
             self.assertEqual(reloaded.get_game("bubble-hop").get("stage"), "staging")
             self.assertEqual(len(reloaded.get_game("trivia-showdown")["live"]["content"]["questions"]), len(TRIVIA_QUESTIONS))

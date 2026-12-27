@@ -1,0 +1,247 @@
+/* --- Mind Dial (.md-*) --- */
+.md-dial-wrap {
+  width: 100%;
+  max-width: min(760px, 96vh);
+}
+
+.md-dial {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: hidden;
+}
+
+.md-dial-live {
+  cursor: grab;
+  touch-action: none;
+  border-radius: var(--radius-md);
+}
+
+.md-dial-live:active {
+  cursor: grabbing;
+}
+
+.md-dial-live:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 4px;
+}
+
+.md-face {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 3;
+}
+
+.md-ticks {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.md-hub {
+  fill: var(--ink);
+}
+
+.md-zone-near {
+  fill: #f59e0b;
+}
+
+.md-zone-close {
+  fill: #ea580c;
+}
+
+.md-zone-bullseye {
+  fill: #be123c;
+}
+
+.md-zone-label {
+  fill: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 2.5px;
+}
+
+.md-needle line {
+  stroke: var(--primary);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.md-needle circle {
+  fill: var(--primary);
+  stroke: var(--surface);
+  stroke-width: 3;
+}
+
+.md-needle-team line {
+  stroke: var(--tint-solid);
+}
+
+.md-needle-team circle {
+  fill: var(--tint-solid);
+}
+
+.md-pin path {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+
+.md-pin circle {
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.md-pin text {
+  fill: #fff;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.45);
+  stroke-width: 1.5px;
+}
+
+.md-poles {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1rem, 2.6vw, 1.6rem);
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.md-poles span {
+  max-width: 48%;
+  overflow-wrap: anywhere;
+}
+
+.md-poles span:last-child {
+  text-align: right;
+}
+
+.md-note {
+  margin: 0;
+  max-width: 560px;
+  text-align: center;
+  font-size: 0.98rem;
+  color: var(--ink-soft);
+}
+
+.md-clue h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: clamp(1.5rem, 4.4vw, 2.8rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.md-clue p {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.md-clue-input {
+  text-transform: none;
+  font-size: 1.25rem;
+}
+
+.md-turn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.86rem;
+}
+
+.md-reveal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.md-reveal-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.md-summary {
+  margin: 0;
+  max-width: 640px;
+  text-align: center;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+.md-mine {
+  width: 100%;
+  max-width: 460px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  color: var(--ink);
+  font-weight: 800;
+  text-align: center;
+}
+
+.md-mine-win {
+  border-color: var(--success-border);
+  background: var(--success-soft);
+}
+
+/* The reveal: the pins land first, then the curtain turns away and the words follow. */
+.md-curtain {
+  fill: var(--primary);
+  transform-origin: 200px 200px;
+  transform: rotate(180deg);
+  opacity: 0;
+  animation: md-curtain-lift 1.3s 1.2s ease-in-out backwards;
+}
+
+.md-pins {
+  animation: md-fade-in 0.5s 0.4s ease-out backwards;
+}
+
+.md-reveal-text,
+.md-after-reveal {
+  animation: md-fade-in 0.5s 2.3s ease-out backwards;
+}
+
+@keyframes md-curtain-lift {
+  from {
+    transform: rotate(0deg);
+    opacity: 1;
+  }
+
+  90% {
+    opacity: 1;
+  }
+}
+
+@keyframes md-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-curtain,
+  .md-pins,
+  .md-reveal-text,
+  .md-after-reveal {
+    animation: none;
+  }
+}

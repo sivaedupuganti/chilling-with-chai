@@ -381,6 +381,53 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
         ],
         "occasions": ["holiday-party-games", "family-game-night", "indian-family-party-games"],
     },
+    "mind-dial": {
+        "slug": "mind-dial",
+        "gameId": "mind-dial",
+        "icon": "🎯",
+        "title": "Mind Dial",
+        "seoTitle": "Play Mind Dial Online Free — Spectrum Guessing Party Game | Chilling with Chai",
+        "description": (
+            "Play Mind Dial free online! One player gives a clue for a secret spot between two "
+            "opposites, everyone turns a dial on their phone, and the TV reveals who read their mind."
+        ),
+        "tagline": "One clue, two opposites, and a secret spot. How well do you know how your friends think?",
+        "players": "2–40 players",
+        "duration": "10–20 min",
+        "genre": "Spectrum guessing party game",
+        "badge": "Best for Debates",
+        "accent": "#4f46e5",
+        "highlights": [
+            "A smooth dial on every phone, and a big reveal with everyone's pins on the TV.",
+            "170 original kid-safe cards: Everyday, Kids 6–12, Holiday and Pop Culture.",
+            "Play free-for-all, or split the room into two teams that can steal points.",
+        ],
+        "rules": [
+            "Launch a free room on the TV and have everyone join on their own phones.",
+            "The TV shows two opposites, such as Harmless and Dangerous. Only the clue giver sees the secret spot between them.",
+            "The clue giver names something that belongs right at that spot, and the others turn their dials to it.",
+            "Bullseye earns +4, close +3 and near +2. The clue giver earns the average of everyone's points.",
+        ],
+        "faqs": [
+            {
+                "q": "How do you play Mind Dial?",
+                "a": "One player gives a clue for a secret spot between two opposites. Everyone else turns a dial on their phone to where they think the clue belongs. The closer you are, the more points you earn.",
+            },
+            {
+                "q": "Can we play Mind Dial in teams?",
+                "a": "Yes. Two teams take turns to give the clue. The dials of a team are averaged into one needle, and the other team steals a point if its needle is closer.",
+            },
+            {
+                "q": "Is Mind Dial good for kids?",
+                "a": "Yes. All cards are kid-safe, and the host can pick the Kids 6–12 theme in the lobby.",
+            },
+            {
+                "q": "How many players do you need for Mind Dial?",
+                "a": "Mind Dial works with 2 to 40 players, each on their own phone. Team play needs at least 4.",
+            },
+        ],
+        "occasions": ["holiday-party-games", "family-game-night"],
+    },
     "imposter-word": {
         "slug": "imposter-word",
         "gameId": "imposter-word",
@@ -453,6 +500,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             "shooting-stars",
             "melody-maestro",
             "trivia-showdown",
+            "mind-dial",
             "quick-bluff",
             "imposter-word",
             "flag-quest",
@@ -500,6 +548,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             "flag-quest",
             "trivia-showdown",
             "melody-maestro",
+            "mind-dial",
             "quick-bluff",
         ],
         "tips": [
