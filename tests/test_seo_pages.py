@@ -29,6 +29,7 @@ REQUIRED_GAME_SLUGS = [
     "flag-quest",
     "quick-bluff",
     "most-likely-to",
+    "mind-dial",
 ]
 
 REQUIRED_OCCASION_PATHS = [

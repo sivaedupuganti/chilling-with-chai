@@ -2,6 +2,7 @@
 
 function getWinnerCardSummary(room) {
   const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
+  const isDialTeams = room.template === "mind-dial" && Boolean(room.settings?.teamMode);
   const isStarshot = room.template === "starshot";
   const players = Array.isArray(room.players) ? [...room.players] : [];
   players.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
@@ -10,7 +11,7 @@ function getWinnerCardSummary(room) {
   let funStat = "";
   let podium = [];
 
-  if (isLightning) {
+  if (isLightning || isDialTeams) {
     const rpt = Math.max(1, Math.min(5, Number(room.settings?.roundsPerTeam || 2)));
     const winningTeamIds =
       room.winningTeams && room.winningTeams.length
@@ -28,7 +29,8 @@ function getWinnerCardSummary(room) {
         ? `${teamLabels[0]} Wins!`
         : "Game Complete!";
     const memberNames = (room.winners || []).map((w) => w.name).join(", ");
-    funStat = `Most points (${topScore} pts) after ${rpt} ${rpt === 1 ? "round" : "rounds"} per team${memberNames ? ` • ${memberNames}` : ""}`;
+    const roundsText = isDialTeams ? `${room.round} rounds` : `${rpt} ${rpt === 1 ? "round" : "rounds"} per team`;
+    funStat = `Most points (${topScore} pts) after ${roundsText}${memberNames ? ` • ${memberNames}` : ""}`;
 
     if (room.teamScores && typeof room.teamScores === "object") {
       podium = Object.entries(room.teamScores)

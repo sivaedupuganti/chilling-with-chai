@@ -66,6 +66,7 @@ PUBLISHED_EXPECTED_GAMES = [
     "telugu-codenames",
     "imposter-word",
     "most-likely-to",
+    "mind-dial",
 ]
 
 DEFAULT_GAME_RETRIES = 2
@@ -1652,6 +1653,149 @@ def validate_imposter_word(client: ArcadeClient, report: ValidationReport, timeo
         sess.cleanup()
 
 
+def validate_mind_dial(client: ArcadeClient, report: ValidationReport, timeout: float, verbose: bool) -> None:
+    gid = "mind-dial"
+    sess = RoomSession(client, report, gid, timeout)
+    ids: List[str] = []
+    tv = ""
+
+    def points(distance: int) -> int:
+        return 4 if distance <= 4 else 3 if distance <= 10 else 2 if distance <= 17 else 0
+
+    def assert_secret(viewers: List[str], giver: str, label: str) -> None:
+        for viewer in viewers:
+            room = sess.state(viewer)
+            md = room["mindDial"]
+            require((md["secretTarget"] is not None) == (viewer == giver), f"Secret spot wrong for {viewer} ({label}): {md}")
+            require(md["result"] is None, f"LEAKED the result to {viewer} ({label})")
+            for p in room["players"]:
+                require(p["id"] == viewer or not p["answer"], f"LEAKED a dial to {viewer} ({label}): {p}")
+
+    def play_round(number: int, offsets: List[int]) -> Dict[str, Any]:
+        """Everyone but the clue giver turns the dial this far from the spot."""
+        opened = sess.sse[tv].wait_for(
+            lambda rm, _e: rm["phase"] == "writing" and rm["round"] == number and rm["mindDial"]["step"] == "clue",
+            desc=f"round {number}",
+        )
+        giver = opened["mindDial"]["clueGiverId"]
+        assert_secret(ids + [tv], giver, "clue step")
+        target = sess.state(giver)["mindDial"]["secretTarget"]
+        dialers = [c for c in ids if c != giver]
+        st, _ = sess.act(dialers[0], "md_give_clue", clue="Mine")
+        require(st == 403, f"md_give_clue by another player should return 403, got {st}")
+        sess.act(dialers[0], "submit_answer", answer="50")
+        st, _ = sess.act(giver, "md_give_clue", clue="50%")
+        require(st == 400, f"A number was accepted as a clue: {st}")
+        st, _ = sess.act(giver, "md_give_clue", clue="Paper airplane")
+        require(st == 200, f"md_give_clue failed: {st}")
+        out = sess.sse[tv].wait_for(lambda rm, _e: rm["mindDial"]["step"] == "dial", desc="dials open")
+        require(out["mindDial"]["clue"] == "Paper airplane", f"Clue mismatch: {out['mindDial']}")
+        sess.act(giver, "submit_answer", answer=str(target))
+        values = {}
+        for cid, offset in zip(dialers, offsets):
+            values[cid] = target + offset if target + offset <= 100 else target - offset
+        for cid in dialers[:-1]:
+            sess.act(cid, "submit_answer", answer=str(values[cid]))
+        assert_secret(ids + [tv], giver, "dial step")
+        sess.act(dialers[-1], "submit_answer", answer=str(values[dialers[-1]]))
+        out = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] != "writing" and rm["round"] == number, desc="reveal")
+        result = out["mindDial"]["result"]
+        require(result["target"] == target, f"Target mismatch: {result} vs {target}")
+        require({p["playerId"]: p["value"] for p in result["pins"]} == values, f"Pins mismatch: {result} vs {values}")
+        for pin in result["pins"]:
+            require(pin["points"] == points(abs(pin["value"] - target)), f"Points mismatch: {pin} for {target}")
+        return out
+
+    try:
+        def step_setup_and_guards() -> str:
+            nonlocal tv
+            h, code = sess.create("h1", "QA-Dial1")
+            ids.append(h)
+            for n in (2, 3, 4):
+                ids.append(sess.join(f"p{n}", f"QA-Dial{n}"))
+            tv = sess.join_display()
+            sess.connect_sse(ids + [tv])
+            for action in ("start_game", "update_settings", "reset_game"):
+                st, _ = sess.act(ids[1], action, roundCount=4)
+                require(st == 403, f"non-host {action} should return 403, got {st}")
+            st, _ = sess.act(h, "update_settings", roundCount=4, timerSeconds=0)
+            require(st == 200 and sess.state(h)["settings"]["roundCount"] == 4, "roundCount was not saved")
+            return f"room={code}, 4 players + TV & host guards OK"
+
+        def step_free_for_all() -> str:
+            h = ids[0]
+            sess.act(h, "start_game")
+            first = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "writing", desc="first card")
+            giver = first["mindDial"]["clueGiverId"]
+            other = next(c for c in ids[1:] if c != giver)
+            for action in ("skip_prompt", "reveal_now", "md_pass_clue"):
+                for cid in (other, tv):
+                    st, _ = sess.act(cid, action)
+                    require(st == 403, f"non-host {action} should return 403, got {st}")
+            sess.act(h, "reveal_now")
+            require(sess.state(h)["phase"] == "writing", "A round without a clue was revealed")
+            sess.act(h, "md_pass_clue")
+            passed = sess.sse[tv].wait_for(lambda rm, _e: rm["mindDial"]["clueGiverId"] != giver, desc="new clue giver")
+            require(passed["round"] == 1, "Passing the clue changed the round")
+
+            givers = set()
+            for number in (1, 2, 3, 4):
+                out = play_round(number, [0, 7, 40])
+                givers.add(out["mindDial"]["clueGiverId"])
+                deltas = {p["id"]: p["lastDelta"] for p in out["players"]}
+                require(sorted(deltas.values()) == [0, 2, 3, 4], f"Round points mismatch: {deltas}")
+                require(deltas[out["mindDial"]["clueGiverId"]] == 2, f"Clue giver bonus mismatch: {deltas}")
+                require(out["phase"] == ("reveal" if number == 4 else "scored"), f"Phase mismatch: {out['phase']}")
+                if number < 4:
+                    st, _ = sess.act(ids[1], "next_round")
+                    require(st == 403, f"non-host next_round should return 403, got {st}")
+                    sess.act(h, "next_round")
+            require(givers == set(ids), f"Not everyone gave a clue: {givers}")
+            st, _ = sess.act(ids[1], "lock_scores")
+            require(st == 403, f"non-host lock_scores should return 403, got {st}")
+            sess.act(h, "lock_scores")
+            fin = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "finished", desc="finish")
+            best = max(p["score"] for p in fin["players"])
+            require({w["id"] for w in fin["winners"]} == {p["id"] for p in fin["players"] if p["score"] == best}, "Winners mismatch")
+            return "secret spot & dials for 4 players + TV, zones, clue-giver bonus, turns & winners OK"
+
+        def step_teams() -> str:
+            h = ids[0]
+            sess.act(h, "reset_game")
+            sess.act(h, "update_settings", playMode="team")
+            room = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "lobby" and rm["teamScores"], desc="team lobby")
+            teams = {p["id"]: p["team"] for p in room["players"]}
+            require(sorted(teams.values()) == ["blue", "blue", "red", "red"], f"Unbalanced teams: {teams}")
+            mover = next(c for c in ids if teams[c] == "blue")
+            sess.act(mover, "trivia_set_team", team="red")
+            st, _ = sess.act(h, "start_game")
+            require(st == 400, f"start with one player in a team returned {st}")
+            sess.act(mover, "trivia_set_team", team="blue")
+            sess.act(h, "start_game")
+            expected = {"red": 0, "blue": 0}
+            for number in (1, 2, 3, 4):
+                out = play_round(number, [0, 0, 0])
+                active = "red" if number % 2 else "blue"
+                require(out["mindDial"]["team"] == active, f"Wrong team on turn {number}: {out['mindDial']['team']}")
+                expected[active] += 4
+                require(out["teamScores"] == expected, f"Team scores mismatch: {out['teamScores']} vs {expected}")
+                if number < 4:
+                    sess.act(h, "next_round")
+            sess.act(h, "lock_scores")
+            fin = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "finished", desc="team finish")
+            require(sorted(fin["winningTeams"]) == ["blue", "red"], f"Tie mismatch: {fin['winningTeams']}")
+            sess.act(h, "reset_game")
+            again = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "lobby", desc="reset")
+            require(again["round"] == 0 and again["teamScores"] == {"red": 0, "blue": 0}, "reset kept the last game")
+            return "team balance, minimum, alternating turns, team needles, tie & reset OK"
+
+        run_check(report, gid, "room setup & host guards", step_setup_and_guards, verbose)
+        run_check(report, gid, "free-for-all: secrecy, scoring & finish", step_free_for_all, verbose)
+        run_check(report, gid, "two teams: turns, scoring & reset", step_teams, verbose)
+    finally:
+        sess.cleanup()
+
+
 # ---------------------------------------------------------------------------
 # In-process transport (`--in-process`) for zero-socket CI / sandbox runs
 # ---------------------------------------------------------------------------
@@ -2039,6 +2183,7 @@ GAME_VALIDATORS: Dict[str, Tuple[str, Callable[[ArcadeClient, ValidationReport, 
     "telugu-codenames": ("codenames", lambda c, r, t, v: validate_codenames(c, r, "telugu-codenames", t, v)),
     "imposter-word": ("imposter", validate_imposter_word),
     "most-likely-to": ("most-likely", validate_most_likely),
+    "mind-dial": ("mind-dial", validate_mind_dial),
     "bubble-hop": ("bubble-pop", validate_bubble_hop),
 }
 

@@ -21,6 +21,7 @@ from server.english_words import ENGLISH_CODENAMES_WORDS
 from server.flag_bank import FLAG_QUESTIONS
 from server.imposter_bank import get_all_imposter_words
 from server.melody_bank import MELODY_QUESTIONS
+from server.mind_dial_bank import MIND_DIAL_CARDS
 from server.prompts import RAW_PROMPTS
 from server.starshot_bank import STARSHOT_QUESTIONS
 from server.telugu_words import TELUGU_CODENAMES_WORDS
@@ -39,7 +40,7 @@ THEMES: Dict[str, Dict[str, str]] = {
     "ocean": {"name": "Sky Teal", "accent": "#0284c7", "secondary": "#4f46e5", "cardBg": "#f0f9ff"},
 }
 
-TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "most-likely", "custom-code")
+TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "most-likely", "mind-dial", "custom-code")
 
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
 
@@ -55,6 +56,7 @@ INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
     ("trivia-showdown", "trivia showdown"),
     ("quick-bluff", "quick bluff"),
     ("most-likely-to", "most likely to"),
+    ("mind-dial", "mind dial"),
 ]
 
 RANKING_WINDOW_DAYS = 14
@@ -568,6 +570,25 @@ def _default_games() -> List[Dict]:
         },
     }
 
+    mind_dial_live = {
+        "id": "mind-dial",
+        "slug": "mind-dial",
+        "title": "Mind Dial",
+        "tagline": "Is a hot dog a sandwich? Get one clue and turn your dial to the secret spot between two opposites!",
+        "icon": "🎯",
+        "template": "mind-dial",
+        "theme": "midnight",
+        "minPlayers": 2,
+        "maxPlayers": 40,
+        "settings": {
+            "roundCount": 8,
+            "timerSeconds": 45,
+        },
+        "content": {
+            "prompts": copy.deepcopy(MIND_DIAL_CARDS),
+        },
+    }
+
     return [
         wrap(imposter_word_live, featured=True),
         wrap(starshot_live, featured=True),
@@ -580,6 +601,7 @@ def _default_games() -> List[Dict]:
         wrap(trivia_showdown_live, featured=True),
         wrap(quick_bluff_live, featured=True),
         wrap(most_likely_live, featured=True),
+        wrap(mind_dial_live, featured=True),
     ]
 
 

@@ -155,6 +155,7 @@ function templateLabel(t) {
   if (t === "codenames") return "Team Word Grid";
   if (t === "starshot") return "Space Launch";
   if (t === "imposter") return "Social Deduction";
+  if (t === "mind-dial") return "Guess the Spot";
   if (t === "custom-code") return "AI Built Game";
   return "Word Match";
 }
@@ -381,6 +382,8 @@ function updateTopbar() {
         roundPill.textContent = `Round ${cycleRound}/${rpt} • Turn ${state.room.round}/${totalTurns}`;
       } else if (state.room.template === "most-likely") {
         roundPill.textContent = `Round ${state.room.round} of ${Math.max(state.room.round, state.room.settings.roundCount || 10)}`;
+      } else if (state.room.template === "mind-dial") {
+        roundPill.textContent = `Round ${state.room.round} of ${Math.max(state.room.round, state.room.settings.roundCount || 8)}`;
       } else {
         roundPill.textContent = `Round ${state.room.round} • First to ${state.room.settings.targetScore}`;
       }

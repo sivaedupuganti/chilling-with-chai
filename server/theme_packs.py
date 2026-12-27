@@ -6,6 +6,7 @@ classics follow, so a long session does not run out.
 
 from typing import Dict, List
 
+from server.mind_dial_bank import MIND_DIAL_PACKS
 from server.most_likely_bank import MOST_LIKELY_PACKS
 from server.quick_bluff_bank import QUICK_BLUFF_PACKS
 
@@ -16,6 +17,7 @@ THEME_PACKS: List[Dict] = [
     {"id": "holiday", "label": "🎉 Holiday"},
     {"id": "kids", "label": "🧒 Kids 6–12"},
     {"id": "desi", "label": "🪔 Desi Family"},
+    {"id": "pop", "label": "🎬 Pop Culture"},
 ]
 
 _GREAT_MINDS_WORDS = {
@@ -177,6 +179,7 @@ TRIVIA_BANK_PACK_IDS = {
 }
 
 _PACKS_BY_GAME = {
+    "mind-dial": MIND_DIAL_PACKS,
     "great-minds": GREAT_MINDS_PACKS,
     "quick-bluff": QUICK_BLUFF_PACKS,
     "most-likely-to": MOST_LIKELY_PACKS,
@@ -186,7 +189,10 @@ _PACKS_BY_GAME = {
 
 def theme_packs_for_game(game_id: str) -> List[Dict]:
     """Packs a host can pick for this game. Empty when the game has none."""
-    return THEME_PACKS if game_id in _PACKS_BY_GAME else []
+    packs = _PACKS_BY_GAME.get(game_id)
+    if packs is None:
+        return []
+    return [p for p in THEME_PACKS if p["id"] == DEFAULT_THEME_PACK or p["id"] in packs]
 
 
 def is_theme_pack(game_id: str, pack: str) -> bool:

@@ -3,6 +3,7 @@
 Supports three real-time party-game templates on one shared room/QR/SSE engine:
   - 'blank-slate': Fill-in-the-blank word matching (+3 pair, +1 crowd, 0 unique)
   - 'prompt-vote': Write a funny answer, then vote anonymously (+2 per vote)
+  - 'mind-dial':   Turn a dial to a secret spot from one clue (rules in server/mind_dial.py)
   - 'trivia':      4-choice quick-fire trivia (+2 per correct answer)
   - 'most-likely': Secretly pick a player for a prompt (rules in server/most_likely.py)
 """
@@ -12,6 +13,7 @@ import re
 import time
 from typing import Dict, List, Optional, Set, Tuple
 
+from server import mind_dial
 from server import most_likely
 from server.live_validator import verified_cache
 from server.prompts import create_shuffled_deck
@@ -245,7 +247,7 @@ def _build_deck_for_game(game_config: Optional[Dict], custom_prompts: Optional[L
         items = list(content.get("questions") or [])
         random.shuffle(items)
         return items
-    if template in ("prompt-vote", most_likely.TEMPLATE):
+    if template in ("prompt-vote", most_likely.TEMPLATE, mind_dial.TEMPLATE):
         items = list(content.get("prompts") or [])
         random.shuffle(items)
         return items
@@ -326,7 +328,9 @@ TRIVIA_TEAM_ORDER = ("red", "blue", "green", "amber")
 
 
 def get_trivia_teams(room: Dict) -> List[str]:
-    """Return active team ids for a Trivia room (2..4 teams)."""
+    """Return active team ids for a Trivia room (2..4 teams) or a Mind Dial room (2 teams)."""
+    if mind_dial.is_team_mode(room):
+        return list(mind_dial.TEAMS)
     if room.get("template") != "trivia" or not room.get("settings", {}).get("teamMode"):
         return []
     raw_count = int(room.get("settings", {}).get("teamCount", 2) or 2)
@@ -363,6 +367,7 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
             or bool(cfg_settings.get("lightningMode", False)),
             "teamCount": max(2, min(4, int(cfg_settings.get("teamCount", 2) or 2))),
             "roundsPerTeam": max(1, min(5, int(cfg_settings.get("roundsPerTeam", 2) or 2))),
+            "roundCount": int(cfg_settings.get("roundCount") or 0),
             "allowModeSwitch": bool(cfg_settings.get("allowModeSwitch", False)),
             "lightningMode": bool(cfg_settings.get("lightningMode", False)),
             "scribeMode": bool(cfg_settings.get("scribeMode", False)),
@@ -376,7 +381,6 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
             "imposterCount": max(1, min(2, int(cfg_settings.get("imposterCount", 1) or 1))),
             "imposterHint": bool(cfg_settings.get("imposterHint", True)),
             "votingTimerSeconds": max(30, min(180, int(cfg_settings.get("votingTimerSeconds", 45) or 45))),
-            "roundCount": int(cfg_settings.get("roundCount") or most_likely.DEFAULT_ROUNDS),
             "themePack": DEFAULT_THEME_PACK,
             "customPrompts": [],
         },
@@ -398,6 +402,7 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
         "codenames": None,  # For codenames: { board, turn, turnPhase, clue, ... }
         "imposter": None,  # For imposter: { secretWord, imposterIds, subPhase, speakingOrder, ... }
         "imposterUsedWords": [],
+        "mindDial": None,  # For mind-dial: { step, target, clue, clueGiverId, teamScores, result, ... }
         "imposterLastIds": [],
         "mostLikely": None,  # For most-likely: { result, titles }, never who voted for whom
         "history": [],
@@ -449,10 +454,12 @@ def add_or_reconnect_player(room: Dict, player_id: str, name: str) -> Dict:
         red_count = sum(1 for p in room["players"] if p.get("team") == "red")
         blue_count = sum(1 for p in room["players"] if p.get("team") == "blue")
         player["team"] = "red" if red_count <= blue_count else "blue"
-    elif room.get("template") == "trivia" and room.get("settings", {}).get("teamMode"):
+    elif get_trivia_teams(room):
         teams = get_trivia_teams(room)
         counts = {t: sum(1 for p in room["players"] if p.get("team") == t) for t in teams}
         player["team"] = min(teams, key=lambda t: counts[t])
+        if mind_dial.is_team_mode(room) and room.get("mindDial"):
+            player["score"] = room["mindDial"]["teamScores"][player["team"]]
     room["players"].append(player)
     if room.get("template") == "trivia" and room.get("settings", {}).get("scribeMode"):
         _ensure_trivia_scribes(room)
@@ -518,6 +525,8 @@ def remove_player(room: Dict, player_id: str) -> None:
         most_likely.forget_player(room, player_id)
     if room.get("template") == "trivia" and room.get("settings", {}).get("scribeMode"):
         _ensure_trivia_scribes(room)
+    if mind_dial.is_mind_dial(room):
+        mind_dial.forget_player(room, player_id, writing=room["phase"] == Phases.WRITING)
     room["updatedAt"] = _now_ms()
 
 
@@ -545,6 +554,8 @@ def required_players(room: Dict) -> int:
     needed = max(1, int((room.get("gameConfig") or {}).get("minPlayers") or 2))
     if room.get("template") == "trivia" and room.get("settings", {}).get("teamMode"):
         needed = max(2, needed)
+    if mind_dial.is_team_mode(room):
+        needed = max(4, needed)
     return needed
 
 
@@ -629,6 +640,13 @@ def auto_play_bots_for_phase(room: Dict) -> None:
                     pick = random.choice(entries)
                     ans = pick["name"] if isinstance(pick, dict) else str(pick)
                     submit_answer(room, bot["id"], ans)
+        elif template == mind_dial.TEMPLATE:
+            for bot in bots:
+                if mind_dial.is_clue_giver(room, bot["id"]):
+                    mind_dial_give_clue(room, bot["id"], "")
+            for bot in bots:
+                if not bot.get("locked"):
+                    submit_answer(room, bot["id"], str(random.randint(0, 100)))
     elif room["phase"] == Phases.VOTING and template == "prompt-vote":
         entries = room.get("voteEntries") or []
         for bot in bots:
@@ -637,6 +655,11 @@ def auto_play_bots_for_phase(room: Dict) -> None:
             choices = [e for e in entries if e["playerId"] != bot["id"]]
             if choices:
                 submit_vote(room, bot["id"], random.choice(choices)["id"])
+
+
+def _start_round_timer(room: Dict) -> None:
+    timer = room["settings"]["timerSeconds"]
+    room["roundEndsAt"] = (_now_ms() + timer * 1000) if timer > 0 else None
 
 
 def start_round(room: Dict) -> None:
@@ -724,9 +747,10 @@ def start_round(room: Dict) -> None:
         room["lightningLog"] = []
     if template == "trivia" and room.get("settings", {}).get("scribeMode"):
         _ensure_trivia_scribes(room)
-    timer = room["settings"]["timerSeconds"]
-    room["roundEndsAt"] = (_now_ms() + timer * 1000) if timer > 0 else None
+    _start_round_timer(room)
     room["lastRoundEndsAt"] = None
+    if template == mind_dial.TEMPLATE:
+        mind_dial.begin_round(room)
     room["updatedAt"] = _now_ms()
 
 
@@ -814,8 +838,9 @@ def skip_prompt(room: Dict) -> bool:
         p["answer"] = ""
         p["vote"] = ""
         p["locked"] = False
-    timer = room["settings"]["timerSeconds"]
-    room["roundEndsAt"] = (_now_ms() + timer * 1000) if timer > 0 else None
+    _start_round_timer(room)
+    if mind_dial.is_mind_dial(room):
+        mind_dial.restart_with_new_card(room)
     room["updatedAt"] = _now_ms()
     return True
 
@@ -830,6 +855,11 @@ def submit_answer(room: Dict, player_id: str, raw_answer: str) -> bool:
         return False
     if most_likely.is_most_likely(room):
         if not most_likely.cast_vote(room, player, raw_answer):
+            return False
+        room["updatedAt"] = _now_ms()
+        return True
+    if mind_dial.is_mind_dial(room):
+        if not mind_dial.set_dial(room, player, raw_answer, lock=True):
             return False
         room["updatedAt"] = _now_ms()
         return True
@@ -907,7 +937,7 @@ def unlock_answer(room: Dict, player_id: str) -> bool:
     if room["phase"] != Phases.WRITING:
         return False
     player = next((p for p in room["players"] if p["id"] == player_id), None)
-    if not player:
+    if not player or mind_dial.is_mind_dial(room):
         return False
     player["locked"] = False
     room["updatedAt"] = _now_ms()
@@ -971,6 +1001,16 @@ def all_voters_done(room: Dict) -> bool:
 
 def enter_reveal(room: Dict) -> None:
     template = room.get("template", "blank-slate")
+    if template == mind_dial.TEMPLATE:
+        if room["mindDial"]["step"] != mind_dial.STEP_DIAL:
+            return  # No clue yet, so there is nothing to show.
+        mind_dial.score_round(room)
+        room["roundEndsAt"] = None
+        # The points are already on this screen. Only the last round waits in REVEAL, so that
+        # everybody sees it before the final scores.
+        room["phase"] = Phases.REVEAL if mind_dial.is_last_round(room) else Phases.SCORED
+        room["updatedAt"] = _now_ms()
+        return
     room["lastRoundEndsAt"] = room.get("roundEndsAt")
     room["roundEndsAt"] = None
     if template == "imposter":
@@ -1323,6 +1363,13 @@ def finalize_round_scores(room: Dict) -> bool:
         room["phase"] = Phases.FINISHED
         room["updatedAt"] = _now_ms()
         return True
+    if template == mind_dial.TEMPLATE:
+        room["winners"] = mind_dial.pick_winners(room)
+        room["winningTeams"] = mind_dial.winning_teams(room)
+        room["activeTurnTeam"] = ""
+        room["phase"] = Phases.FINISHED
+        room["updatedAt"] = _now_ms()
+        return True
     for p in room["players"]:
         p["lastDelta"] = 0
         p["lastSpeedBonus"] = False
@@ -1425,6 +1472,7 @@ def reset_game(room: Dict) -> None:
     room["codenames"] = None
     room["imposter"] = None
     room["mostLikely"] = None
+    room["mindDial"] = None
     room["winners"] = []
     room["history"] = []
     # Only reshuffle when near the end of the deck so Play Again won't repeat questions!
@@ -1476,6 +1524,7 @@ def switch_room_game(room: Dict, game_config: Dict) -> None:
         "voteEntries",
         "codenames",
         "mostLikely",
+        "mindDial",
         "history",
         "winners",
         "updatedAt",
@@ -1509,7 +1558,7 @@ def switch_room_game(room: Dict, game_config: Dict) -> None:
         for idx, p in enumerate(room["players"]):
             p["team"] = "red" if idx % 2 == 0 else "blue"
             p["cnRole"] = "operative"
-    elif template == "trivia" and room.get("settings", {}).get("teamMode"):
+    elif get_trivia_teams(room):
         teams = get_trivia_teams(room)
         if teams:
             for idx, p in enumerate(room["players"]):
@@ -1721,6 +1770,8 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
                 for t in get_trivia_teams(room)
             }
             if template == "trivia" and room.get("settings", {}).get("teamMode")
+            else (room.get("mindDial") or mind_dial.new_state())["teamScores"]
+            if mind_dial.is_team_mode(room)
             else None
         ),
         "groups": groups_out,
@@ -1734,6 +1785,11 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
                 room, viewer_id, phase_is_voting=is_writing, finished=room["phase"] == Phases.FINISHED
             )
             if template == most_likely.TEMPLATE
+            else None
+        ),
+        "mindDial": (
+            mind_dial.serialize_for_client(room, viewer_id, writing=is_writing)
+            if template == mind_dial.TEMPLATE
             else None
         ),
     }
@@ -1962,11 +2018,14 @@ def init_codenames_board(room: Dict) -> Dict:
     return cn
 
 
+def _mind_dial_teams_are_fixed(room: Dict) -> bool:
+    """Mind Dial keeps one score per team, so nobody changes teams during a game."""
+    return mind_dial.is_mind_dial(room) and room["phase"] != Phases.LOBBY
+
+
 def trivia_set_team(room: Dict, player_id: str, team: str) -> bool:
-    if room.get("template") != "trivia" or not room.get("settings", {}).get("teamMode"):
-        return False
     clean_team = str(team or "").strip().lower()
-    if clean_team not in get_trivia_teams(room):
+    if clean_team not in get_trivia_teams(room) or _mind_dial_teams_are_fixed(room):
         return False
     player = next((p for p in room["players"] if p["id"] == player_id), None)
     if not player:
@@ -1994,9 +2053,9 @@ def trivia_set_scribe(room: Dict, player_id: str) -> bool:
 
 
 def trivia_randomize_teams(room: Dict) -> bool:
-    if room.get("template") != "trivia" or not room.get("settings", {}).get("teamMode") or not room["players"]:
-        return False
     teams = get_trivia_teams(room)
+    if not teams or not room["players"] or _mind_dial_teams_are_fixed(room):
+        return False
     shuffled = list(room["players"])
     random.shuffle(shuffled)
     for i, p in enumerate(shuffled):
@@ -2006,6 +2065,27 @@ def trivia_randomize_teams(room: Dict) -> bool:
         _ensure_trivia_scribes(room)
     room["updatedAt"] = _now_ms()
     return True
+
+
+def mind_dial_set_mode(room: Dict, play_mode: str) -> bool:
+    """Switch a Mind Dial room between everyone for themselves ("solo") and two teams ("team")."""
+    if not mind_dial.is_mind_dial(room) or room["phase"] != Phases.LOBBY or play_mode not in ("solo", "team"):
+        return False
+    room["settings"]["teamMode"] = play_mode == "team"
+    for idx, p in enumerate(room["players"]):
+        p["team"] = mind_dial.TEAMS[idx % len(mind_dial.TEAMS)] if play_mode == "team" else ""
+    return True
+
+
+def mind_dial_give_clue(room: Dict, player_id: str, clue: str) -> str:
+    """Open the dials with this clue. Returns what is wrong, or an empty string."""
+    if room["phase"] != Phases.WRITING or not mind_dial.is_clue_giver(room, player_id):
+        return "Only the clue giver can give the clue."
+    problem = mind_dial.give_clue(room, clue)
+    if not problem:
+        _start_round_timer(room)
+        room["updatedAt"] = _now_ms()
+    return problem
 
 
 def trivia_update_mode(
