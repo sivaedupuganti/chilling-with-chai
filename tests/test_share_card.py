@@ -1,9 +1,11 @@
 """Unit tests for Issue #26: 1-tap lobby invites & shareable post-game winner card."""
 
 import re
+import shutil
+import subprocess
 import unittest
 
-from tests.frontend import CSS, JS
+from tests.frontend import CSS, JS, PUBLIC
 
 
 class TestShareCardAndInvites(unittest.TestCase):
@@ -23,6 +25,103 @@ class TestShareCardAndInvites(unittest.TestCase):
         self.assertIn('id="btn-share-whatsapp"', self.js)
         self.assertIn('id="btn-copy-link"', self.js)
         self.assertIn('id="btn-share-link"', self.js)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_shared_links_keep_their_own_first_touch_source(self):
+        scripts = ("growth.js", "hub.js", "winner.js", "qr.js")
+        harness = r"""
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const vm = require("node:vm");
+            const handlers = {};
+            const storage = new Map();
+            const requests = [];
+            let copied, shared;
+            const clickTarget = id => ({
+              addEventListener: (event, fn) => { handlers[id + ":" + event] = fn; },
+              classList: { add() {} },
+            });
+            const playButton = Object.assign(clickTarget("play"), {
+              dataset: { playGame: "great-minds" },
+            });
+            const context = vm.createContext({
+              URL, URLSearchParams, TextEncoder,
+              document: {
+                getElementById: id => ({
+                  ...clickTarget(id), value: { "join-name": "Guest", "join-code": "JOIN" }[id],
+                }),
+                querySelectorAll: query => query === "[data-play-game]" ? [playButton] : [clickTarget("copy")],
+              },
+              navigator: {
+                clipboard: { writeText: async text => { copied = text; } },
+                share: async data => { shared = data; },
+              },
+              sessionStorage: {
+                getItem: key => storage.get(key),
+                setItem: (key, value) => storage.set(key, value),
+              },
+              fetch: async (_, options) => { requests.push(JSON.parse(options.body)); },
+              state: { serverInfo: { baseUrl: "https://chillinwithchai.fun" } },
+              esc: text => text,
+              setTimeout() {},
+              showToast() {},
+              soundFX: { init() {} },
+              saveSession() {},
+              sendAction: data => { requests.push(data); },
+            });
+            vm.runInContext("window = globalThis", context);
+            vm.runInContext(fs.readFileSync(0, "utf8"), context);
+            (async () => {
+              context.location = new URL("https://chillinwithchai.fun/");
+              const room = { code: "JOIN", gameId: "great-minds", gameTitle: "Great Minds" };
+              context.bindShareLinkEvents(room);
+              await handlers["copy:click"]();
+              await handlers["btn-share-link:click"]();
+              const whatsapp = context.renderShareLinkBlock(room).match(/href="([^"]+)"/)[1];
+              const inviteUrl = context.buildJoinUrl(room.code);
+              const recapUrl = context.buildWinnerRecapText(room).split("\n").at(-1).split(" ").at(-1);
+              const invite = new URL(inviteUrl);
+              const recap = new URL(recapUrl);
+              assert.deepEqual([...invite.searchParams], [["room", "JOIN"], ["utm_source", "invite"]]);
+              assert.deepEqual([...recap.searchParams], [["utm_source", "recap"]]);
+              assert.equal(recap.pathname, "/");
+              assert.equal(copied, inviteUrl);
+              assert.equal(shared.url, inviteUrl);
+              assert(new URL(whatsapp).searchParams.get("text").endsWith(inviteUrl));
+              assert(context.renderQRSvg(inviteUrl, 192).startsWith("<svg"));
+              context.location = invite;
+              assert.equal(vm.runInContext("extractRoomCodeFromLocation()", context), "JOIN");
+
+              for (const [url, source] of [[invite, "invite"], [recap, "recap"]]) {
+                storage.clear();
+                requests.length = 0;
+                context.location = url;
+                context.trackSessionVisit();
+                context.bindArcadeEvents();
+                const expected = [["visit", source]];
+                if (source === "invite") {
+                  await handlers["join-form:submit"]({ preventDefault() {} });
+                  expected.push(["join_room", source]);
+                }
+                context.location = new URL("https://chillinwithchai.fun/?utm_source=second");
+                context.trackSessionVisit();
+                await handlers["play:click"]();
+                expected.push(["create_room", source]);
+                assert.deepEqual(
+                  requests.map(event => [event.event || event.type, event.attribution.utmSource]),
+                  expected,
+                );
+              }
+            })().catch(error => { console.error(error); process.exitCode = 1; });
+        """
+        result = subprocess.run(
+            ["node", "-e", harness],
+            input="\n".join((PUBLIC / name).read_text(encoding="utf-8") for name in scripts),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_lobby_share_events_track_analytics(self):
         """Lobby invite buttons wire up defensive GTM/analytics share tracking."""

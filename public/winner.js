@@ -97,7 +97,7 @@ function buildWinnerRecapText(room) {
     `👑 ${info.winnerHeading}`,
     info.roundStatLine,
     ...podiumLines,
-    `Play free (no app): ${baseUrl}`,
+    `Play free (no app): ${baseUrl}/?utm_source=recap`,
   ].join("\n");
 }
 
