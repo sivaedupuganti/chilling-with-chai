@@ -772,6 +772,9 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
 
             new_code = generate_room_code(set(rooms.keys()))
             room = create_room(new_code, client_id, game_config=game_config)
+            theme_pack = data.get("themePack")
+            if isinstance(theme_pack, str):
+                set_theme_pack(room, theme_pack)
             room["_testRoom"] = data.get("testRoom") is True
             room["attribution"] = store.normalize_attribution(data.get("attribution"))
             room["_funnelActivated"] = False

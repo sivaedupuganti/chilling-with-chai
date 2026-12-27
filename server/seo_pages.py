@@ -479,6 +479,40 @@ GAME_SLUG_ALIASES: Dict[str, str] = {
 }
 
 OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
+    "sankranti-games": {
+        "path": "/sankranti-games",
+        "icon": "🪁",
+        "title": "Sankranti Games for Families",
+        "seoTitle": "Free Sankranti Games for Families on Phones & TV | Chilling with Chai",
+        "description": (
+            "Host free Sankranti party games for 10 to 40 people. Play Great Minds, Quick Bluff, "
+            "and Trivia Showdown with cards about kites, muggulu, festive foods, and more."
+        ),
+        "intro": (
+            "Bring the whole family together for Sankranti. Match words, make each other laugh, "
+            "or play a team quiz with cards about kites, colorful muggulu, and harvest traditions."
+        ),
+        "accent": "#92400e",
+        "darkAccent": "#fbbf77",
+        "themePack": "sankranti",
+        "gameSlugs": ["great-minds", "quick-bluff", "trivia-showdown"],
+        "tipsTitle": "How to Host for 10 to 40 People",
+        "tips": [
+            "Start a free room on a TV browser or connect a laptop to the TV. The Sankranti cards are already selected.",
+            "Ask guests to scan the QR code on the shared screen with their own phones. They can also enter the room code in a browser.",
+            "Play Great Minds for a quick warm-up, vote for funny answers in Quick Bluff, or split a big group into teams in Trivia Showdown’s Team Blitz mode.",
+        ],
+        "faqs": [
+            {
+                "q": "Do guests need to know Telugu?",
+                "a": "No. The cards are in English, with clues for unfamiliar festival words. Kids and grown-ups can play together.",
+            },
+            {
+                "q": "Can I pick the Sankranti cards in a room I already opened?",
+                "a": "Yes. In the host lobby for Great Minds, Quick Bluff, or Trivia Showdown, choose Sankranti under Theme.",
+            },
+        ],
+    },
     "holiday-party-games": {
         "path": "/holiday-party-games",
         "icon": "🎉",
@@ -599,6 +633,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             "Team up elders and younger players in Telugu Codenames for unforgettable clue debates.",
             "Rooms support up to 40 cousins, friends, and relatives all playing at once.",
         ],
+        "relatedOccasion": "sankranti-games",
         "faqs": [
             {
                 "q": "What are the best Telugu party games to play online with family?",
@@ -750,7 +785,7 @@ a:hover { text-decoration: underline; }
 .seo-faq h3 { margin: 0 0 6px; font-size: 1.04rem; }
 .seo-faq p { margin: 0; color: var(--muted); }
 .seo-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
   gap: 14px; margin-top: 14px;
 }
 .seo-card {
@@ -816,6 +851,7 @@ _INTERACTION_JS = """(function(){
       var gameId=el.getAttribute("data-start-game");
       var status=document.getElementById("seo-cta-status");
       if(!gameId)return;
+      var themePack=document.body.dataset.themePack;
       el.setAttribute("disabled","disabled");
       if(status)status.textContent="Creating your free room...";
       var info=getClientId();
@@ -825,6 +861,7 @@ _INTERACTION_JS = """(function(){
         body:JSON.stringify({
           type:"create_room",
           gameId:gameId,
+          themePack:themePack||undefined,
           clientId:info.clientId,
           attribution:window.getAttribution?.()
         })
@@ -841,8 +878,8 @@ _INTERACTION_JS = """(function(){
         window.location.href="/room/"+encodeURIComponent(res.data.code);
       }).catch(function(err){
         el.removeAttribute("disabled");
-        if(status)status.textContent=(err&&err.message)||"Redirecting to Arcade...";
-        window.location.href="/game/"+encodeURIComponent(gameId);
+        if(status)status.textContent=(err&&err.message)||(themePack?"Could not start room. Try again.":"Redirecting to Arcade...");
+        if(!themePack)window.location.href="/game/"+encodeURIComponent(gameId);
       });
     });
   });
@@ -884,8 +921,14 @@ def _render_shell(
     accent: str,
     body_html: str,
     game_id: str = "",
+    theme_pack: str = "",
+    dark_accent: str = "",
 ) -> str:
     json_ld = _safe_json_ld({"@context": "https://schema.org", "@graph": json_ld_graph})
+    dark_accent_css = (
+        f'html[data-theme="dark"] {{ --accent: {_esc(dark_accent)}; --accent-text: #0b1120; }}'
+        if dark_accent else ""
+    )
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
@@ -912,9 +955,9 @@ def _render_shell(
         f'    <meta name="twitter:image" content="{_esc(og_image_url)}" />\n'
         f'    <script type="application/ld+json">{json_ld}</script>\n'
         f"    <script>{_THEME_BOOT_JS}</script>\n"
-        f"    <style>{_BASE_CSS}\n:root {{ --accent: {_esc(accent)}; }}</style>\n"
+        f"    <style>{_BASE_CSS}\n:root {{ --accent: {_esc(accent)}; }}{dark_accent_css}</style>\n"
         "  </head>\n"
-        f'  <body data-landing-game-id="{_esc(game_id)}">\n'
+        f'  <body data-landing-game-id="{_esc(game_id)}" data-theme-pack="{_esc(theme_pack)}">\n'
         '    <div class="seo-wrap">\n'
         '      <header class="seo-nav">\n'
         '        <a class="seo-brand" href="/"><span aria-hidden="true">☕</span><span>Chilling with Chai</span></a>\n'
@@ -1092,6 +1135,12 @@ def render_occasion_landing_page(key: str, base_url: Optional[str] = None) -> Op
         )
 
     tips_html = "".join(f"<li>{_esc(t)}</li>" for t in page["tips"])
+    tips_title = page.get("tipsTitle", "Hosting Tips")
+    related_page = OCCASION_PAGES.get(page.get("relatedOccasion"))
+    related_html = (
+        f'<p><a href="{_esc(related_page["path"])}">{_esc(related_page["title"])}</a></p>'
+        if related_page else ""
+    )
     faqs_html = "".join(
         f'<div class="seo-faq"><h3>{_esc(f["q"])}</h3><p>{_esc(f["a"])}</p></div>'
         for f in page["faqs"]
@@ -1114,8 +1163,9 @@ def render_occasion_landing_page(key: str, base_url: Optional[str] = None) -> Op
         f'<div class="seo-grid">{"".join(cards_html)}</div>'
         "</section>"
         '<section class="seo-section">'
-        "<h2>Hosting Tips</h2>"
+        f"<h2>{_esc(tips_title)}</h2>"
         f'<ul class="seo-list">{tips_html}</ul>'
+        f"{related_html}"
         "</section>"
         '<section class="seo-section">'
         "<h2>Frequently Asked Questions</h2>"
@@ -1130,6 +1180,8 @@ def render_occasion_landing_page(key: str, base_url: Optional[str] = None) -> Op
         og_image_url=og_image_url,
         json_ld_graph=[collection_ld, faq_ld],
         accent=page["accent"],
+        theme_pack=page.get("themePack", ""),
+        dark_accent=page.get("darkAccent", ""),
         body_html=body_html,
     )
 

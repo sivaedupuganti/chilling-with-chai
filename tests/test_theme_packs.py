@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from server import app as app_mod
 from server import store as store_mod
 from server.game_logic import (
     Phases,
@@ -30,13 +31,15 @@ def _room(game_id):
 def _pack_card_ids(game_id, pack):
     bank = {"great-minds": GREAT_MINDS_PACKS, "quick-bluff": QUICK_BLUFF_PACKS, "trivia-showdown": TRIVIA_PACKS}[game_id]
     ids = {card["id"] for card in bank[pack]}
-    return ids | TRIVIA_BANK_PACK_IDS[pack] if game_id == "trivia-showdown" else ids
+    return ids | TRIVIA_BANK_PACK_IDS.get(pack, set()) if game_id == "trivia-showdown" else ids
 
 
 class TestThemePacks(unittest.TestCase):
     def test_banks_are_big_enough_and_unique(self):
         self.assertGreaterEqual(len(QUICK_BLUFF_PROMPTS), 80)
         self.assertGreaterEqual(sum(len(bank["holiday"]) for bank in ALL_PACKS), 50)
+        for bank in ALL_PACKS:
+            self.assertGreaterEqual(len(bank["sankranti"]), 20)
         quick_bluff = QUICK_BLUFF_PROMPTS + [c for pack in QUICK_BLUFF_PACKS.values() for c in pack]
         trivia = TRIVIA_QUESTIONS + [c for pack in TRIVIA_PACKS.values() for c in pack]
         for cards in (quick_bluff, trivia):
@@ -65,7 +68,7 @@ class TestThemePacks(unittest.TestCase):
 
     def test_picked_theme_comes_first_then_classics(self):
         for game_id in ("great-minds", "quick-bluff", "trivia-showdown"):
-            for pack in ("holiday", "kids", "desi"):
+            for pack in ("holiday", "kids", "desi", "sankranti"):
                 with self.subTest(game=game_id, pack=pack):
                     room = _room(game_id)
                     classics = len(room["deck"])
@@ -73,6 +76,31 @@ class TestThemePacks(unittest.TestCase):
                     ids = _pack_card_ids(game_id, pack)
                     self.assertEqual({c["id"] for c in room["deck"][: len(ids)]}, ids)
                     self.assertGreaterEqual(len(room["deck"]), classics)
+
+    def test_room_creation_applies_valid_theme_before_returning_lobby(self):
+        for game_id, requested, expected in (
+            ("great-minds", "sankranti", "sankranti"),
+            ("quick-bluff", "sankranti", "sankranti"),
+            ("trivia-showdown", "sankranti", "sankranti"),
+            ("flag-quest", "sankranti", "classic"),
+            ("great-minds", "unknown", "classic"),
+            ("great-minds", {"id": "sankranti"}, "classic"),
+        ):
+            with self.subTest(game=game_id, requested=requested):
+                status, created = app_mod.handle_action({
+                    "type": "create_room", "clientId": "theme-host", "gameId": game_id,
+                    "themePack": requested, "testRoom": True,
+                })
+                self.assertEqual(status, 200)
+                code = created["code"]
+                try:
+                    self.assertEqual(created["room"]["settings"]["themePack"], expected)
+                    if expected == "sankranti":
+                        ids = _pack_card_ids(game_id, expected)
+                        deck = app_mod.rooms[code]["deck"]
+                        self.assertEqual({card["id"] for card in deck[:len(ids)]}, ids)
+                finally:
+                    app_mod.handle_action({"type": "leave_room", "clientId": "theme-host", "code": code})
 
     def test_theme_only_changes_in_the_lobby_of_a_game_that_has_themes(self):
         room = _room("quick-bluff")
@@ -83,7 +111,8 @@ class TestThemePacks(unittest.TestCase):
 
     def test_only_the_host_gets_the_theme_list(self):
         room = _room("quick-bluff")
-        self.assertEqual(len(serialize_room_for_client(room, "host")["themePacks"]), 4)
+        packs = serialize_room_for_client(room, "host")["themePacks"]
+        self.assertEqual({pack["id"] for pack in packs}, {"classic", "holiday", "kids", "desi", "sankranti"})
         self.assertEqual(serialize_room_for_client(room, "guest")["themePacks"], [])
         self.assertNotIn("seenCards", serialize_room_for_client(room, "host"))
 
