@@ -69,6 +69,7 @@ FUNNEL_EVENT_FIELDS: Dict[str, str] = {
 }
 MAX_ATTRIBUTION_KEYS_PER_DAY = 200
 MAX_HOST_HISTORY_ENTRIES = 10000
+MAX_DEVICES_PER_DAY = 5000  # keeps the data file small if somebody sends made-up ids
 HOST_HISTORY_RETENTION_DAYS = 90
 
 
@@ -1196,6 +1197,29 @@ class ArcadeStore:
             self._save_locked()
             return True
 
+    def record_device(self, device_id: object, attribution: Optional[Dict] = None, today: Optional[date] = None) -> None:
+        """Remember that this browser was here today: only a hash of its random id, for 30 days."""
+        clean = str(device_id or "").strip() if isinstance(device_id, str) else ""
+        if not 8 <= len(clean) <= 120:
+            return
+        device = hashlib.sha256(clean.encode("utf-8")).hexdigest()[:16]
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        source = _attribution_key(self.normalize_attribution(attribution))
+        with self.lock:
+            growth = self.data.setdefault("growthAnalytics", {})
+            daily = growth.setdefault("dailyDevices", {})
+            growth.setdefault("uniqueDevicesSince", today_str)
+            devices = daily.setdefault(today_str, {})
+            if device in devices or len(devices) >= MAX_DEVICES_PER_DAY:
+                return
+            known = set(devices.values())
+            devices[device] = source if source in known or len(known) < MAX_ATTRIBUTION_KEYS_PER_DAY else "other|||"
+            first_day = (today_date - timedelta(days=STATS_RETENTION_DAYS - 1)).isoformat()
+            for old_day in [day for day in daily if day < first_day]:
+                del daily[old_day]
+            self._save_locked()
+
     def get_growth_analytics(self, days: int = 30, today: Optional[date] = None) -> Dict:
         days = max(7, min(STATS_RETENTION_DAYS, int(days or 30)))
         today_date = _utc_today(today)
@@ -1229,6 +1253,22 @@ class ArcadeStore:
                         totals_today[key] += val
                 timeline.append(row)
 
+            daily_devices = growth.get("dailyDevices") if isinstance(growth.get("dailyDevices"), dict) else {}
+
+            def _devices(allowed_days: set) -> Dict[str, str]:
+                """Each device once, with the first source it came from in these days."""
+                found: Dict[str, str] = {}
+                for day in sorted(allowed_days):
+                    for device, source in (daily_devices.get(day) or {}).items():
+                        found.setdefault(device, source)
+                return found
+
+            totals_today["uniqueDevices"] = len(_devices({today_str}))
+            totals_7d["uniqueDevices"] = len(_devices(last7_set))
+            totals_30d["uniqueDevices"] = len(_devices(last30_set))
+            for row in timeline:
+                row["uniqueDevices"] = len(daily_devices.get(row["date"]) or {})
+
             def _aggregate_attr(allowed_days: set) -> List[Dict]:
                 merged: Dict[str, Dict] = {}
                 for d_str, sources in daily_attr.items():
@@ -1254,6 +1294,18 @@ class ArcadeStore:
                         )
                         for f in ("visits", "roomsCreated", "activatedRooms", "completedGames", "replays", "shareClicks"):
                             slot[f] += int(srow.get(f, 0) or 0)
+                for slot in merged.values():
+                    slot["uniqueDevices"] = 0
+                for skey in _devices(allowed_days).values():
+                    if skey not in merged:
+                        labels = dict(zip(("utmSource", "utmMedium", "utmCampaign", "referrerHost"), skey.split("|")))
+                        if skey == "direct|||":
+                            labels["utmSource"] = ""
+                        merged[skey] = {
+                            **labels,
+                            **{f: 0 for f in ("visits", "roomsCreated", "activatedRooms", "completedGames", "replays", "shareClicks", "uniqueDevices")},
+                        }
+                    merged[skey]["uniqueDevices"] += 1
                 out: List[Dict] = []
                 for slot in merged.values():
                     label = slot["utmSource"] or slot["referrerHost"] or "direct"
@@ -1288,6 +1340,7 @@ class ArcadeStore:
                 "attribution7d": _aggregate_attr(last7_set),
                 "attribution30d": _aggregate_attr(last30_set),
                 "timeline": timeline,
+                "uniqueDevicesSince": str(growth.get("uniqueDevicesSince") or ""),
             }
 
     def get_analytics_summary(self, days: int = 30, today: Optional[date] = None) -> Dict:
