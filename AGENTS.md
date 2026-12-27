@@ -5,7 +5,7 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
 ## Architecture Constraints (Non-Negotiable)
 - **Zero backend dependencies:** Pure Python 3 standard library only (`ThreadingHTTPServer` + SSE + atomic JSON persistence). Never add `pip` / third-party packages.
 - **Zero frontend build step:** Vanilla HTML (`public/index.html`), CSS (`public/*.css`), and JS (`public/*.js`). Never introduce npm/webpack/bundlers.
-- **9 published multiplayer games** (up to 40 players/room, hard cap 50):
+- **10 published multiplayer games** (up to 40 players/room, hard cap 50):
   - `great-minds` (`blank-slate`) — `server/game_logic.py`, `server/spell_fix.py`, `server/prompts.py`
   - `starshot` (`starshot`) — `server/starshot_bank*.py`, `server/live_validator.py`, `public/starshot.js`
   - `melody-movie-maestro` (`trivia` + audio) — `server/melody_bank.py`, `public/audio.js`
@@ -15,6 +15,7 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
   - `english-codenames` (`codenames`) — `server/english_words.py`, `server/game_logic.py`
   - `telugu-codenames` (`codenames`) — `server/telugu_words.py`, `server/telugu_clues.py`, `server/game_logic.py`
   - `imposter-word` (`imposter`) — `server/imposter_bank.py`, `server/game_logic.py`
+  - `most-likely-to` (`most-likely`) — `server/most_likely.py`, `server/most_likely_bank.py`, `public/most-likely.js`
   - *(Unpublished Staging game: `bubble-hop` / `bubble-pop` — `public/bubble-hop.js`)*
 
 ## Hard Gameplay & Security Invariants
@@ -23,6 +24,7 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
    - Never leak `answerIndex`, `songTitle`, or Starshot `tiers` during `writing`.
    - `melody-movie-maestro`: `audioUrl` is sent **ONLY** to the Host (`viewer_id == room["hostId"]`); non-hosts must receive `""`.
    - `quick-bluff`: during `voting`, `playerId` must be `""` and `votes` must be `0`; self-votes must be rejected.
+   - `most-likely-to`: send only vote totals, never who voted for whom, also after the reveal; other players' `score` and `lastDelta` are `0` until the game is finished, because a new point gives a vote away.
    - `codenames`: Operatives & TV Displays must receive `viewerCanSeeKey: false`, `hints: []`, `hintsLeft: 0`, and `role: "hidden"` for every unrevealed card; hints must never target the unrevealed assassin.
 2. **Theme & Accessibility:** Any UI/CSS change must remain readable with high contrast in **both** light mode and dark mode (`html[data-theme="dark"]`).
 3. **Auth & Admin Separation:** `/admin` and `/api/analytics/*` are owner-only on Production (`https://chillinwithchai.fun`); Staging (`APP_ENV=staging`) redirects `/admin` to Production.

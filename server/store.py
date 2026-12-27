@@ -24,6 +24,7 @@ from server.melody_bank import MELODY_QUESTIONS
 from server.prompts import RAW_PROMPTS
 from server.starshot_bank import STARSHOT_QUESTIONS
 from server.telugu_words import TELUGU_CODENAMES_WORDS
+from server.most_likely_bank import MOST_LIKELY_PROMPTS
 from server.quick_bluff_bank import QUICK_BLUFF_PROMPTS
 from server.trivia_bank import TRIVIA_QUESTIONS
 
@@ -38,7 +39,7 @@ THEMES: Dict[str, Dict[str, str]] = {
     "ocean": {"name": "Sky Teal", "accent": "#0284c7", "secondary": "#4f46e5", "cardBg": "#f0f9ff"},
 }
 
-TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "custom-code")
+TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "most-likely", "custom-code")
 
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
 
@@ -53,6 +54,7 @@ INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
     ("flag-quest", "flag quest", "flagquest"),
     ("trivia-showdown", "trivia showdown"),
     ("quick-bluff", "quick bluff"),
+    ("most-likely-to", "most likely to"),
 ]
 
 RANKING_WINDOW_DAYS = 14
@@ -546,6 +548,25 @@ def _default_games() -> List[Dict]:
         },
     }
 
+    most_likely_live = {
+        "id": "most-likely-to",
+        "slug": "most-likely-to",
+        "title": "Most Likely To",
+        "tagline": "Who would survive on a desert island? Everyone secretly picks a friend, and the TV shows who the room chose!",
+        "icon": "🏆",
+        "template": "most-likely",
+        "theme": "coral",
+        "minPlayers": 3,
+        "maxPlayers": 40,
+        "settings": {
+            "roundCount": 10,
+            "timerSeconds": 30,
+        },
+        "content": {
+            "prompts": copy.deepcopy(MOST_LIKELY_PROMPTS),
+        },
+    }
+
     return [
         wrap(imposter_word_live, featured=True),
         wrap(starshot_live, featured=True),
@@ -557,6 +578,7 @@ def _default_games() -> List[Dict]:
         wrap(great_minds_live, featured=True),
         wrap(trivia_showdown_live, featured=True),
         wrap(quick_bluff_live, featured=True),
+        wrap(most_likely_live, featured=True),
     ]
 
 

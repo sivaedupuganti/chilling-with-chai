@@ -23,6 +23,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from server import most_likely
 from server.auth import (
     ADMIN_INVITE_CODE,
     GOOGLE_CLIENT_ID,
@@ -812,6 +813,12 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             target = data.get("targetScore")
             if isinstance(target, int) and 3 <= target <= 1000:
                 room["settings"]["targetScore"] = target
+            if (
+                most_likely.is_most_likely(room)
+                and room["phase"] == Phases.LOBBY
+                and data.get("roundCount") in most_likely.ROUND_CHOICES
+            ):
+                room["settings"]["roundCount"] = int(data["roundCount"])
             timer = data.get("timerSeconds")
             timer_provided = isinstance(timer, int) and timer in (0, 15, 20, 25, 30, 45, 60, 90)
             if timer_provided:
@@ -922,6 +929,13 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             auto_play_bots_for_phase(room)
             broadcast_room(room, event="round_started")
             return 200, {"ok": True}
+
+        if (
+            action_type in ("skip_prompt", "reveal_now")
+            and most_likely.is_most_likely(room)
+            and client_id != room["hostId"]
+        ):
+            return 403, {"type": "error", "message": "Only the host can skip a card or show the votes early."}
 
         if action_type == "skip_prompt":
             if skip_prompt(room):

@@ -6,6 +6,7 @@ classics follow, so a long session does not run out.
 
 from typing import Dict, List
 
+from server.most_likely_bank import MOST_LIKELY_PACKS
 from server.quick_bluff_bank import QUICK_BLUFF_PACKS
 
 DEFAULT_THEME_PACK = "classic"
@@ -178,6 +179,7 @@ TRIVIA_BANK_PACK_IDS = {
 _PACKS_BY_GAME = {
     "great-minds": GREAT_MINDS_PACKS,
     "quick-bluff": QUICK_BLUFF_PACKS,
+    "most-likely-to": MOST_LIKELY_PACKS,
     "trivia-showdown": TRIVIA_PACKS,
 }
 

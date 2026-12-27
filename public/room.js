@@ -21,7 +21,7 @@ function renderCueCard(prompt, previewWord = "") {
 function renderLeaderboard(room) {
   const topScore = room.players.length ? room.players[0].score : 0;
   const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
-  const target = isLightning ? Math.max(10, topScore) : (room.settings.targetScore || 25);
+  const target = room.template === "most-likely" ? room.round || 1 : isLightning ? Math.max(10, topScore) : (room.settings.targetScore || 25);
   return `
     ${renderTeamScoreBanner(room)}
     <div class="leaderboard">
@@ -292,6 +292,8 @@ function renderLobby(room) {
                                 .join("")}
                             </div>
                           </div>`
+                       : room.template === "most-likely"
+                       ? renderMostLikelyRounds(room)
                        : `<div class="seg-group">
                             <span class="field-label">${
                               room.template === "bubble-pop"
@@ -785,6 +787,9 @@ function bindRoomEvents(phase) {
     document.querySelectorAll("[data-target-score]").forEach((btn) => {
       btn.addEventListener("click", () => sendAction({ type: "update_settings", targetScore: Number(btn.dataset.targetScore) }));
     });
+    document.querySelectorAll("[data-round-count]").forEach((btn) => {
+      btn.addEventListener("click", () => sendAction({ type: "update_settings", roundCount: Number(btn.dataset.roundCount) }));
+    });
     document.querySelectorAll("[data-timer-sec]").forEach((btn) => {
       btn.addEventListener("click", () => sendAction({ type: "update_settings", timerSeconds: Number(btn.dataset.timerSec) }));
     });
@@ -836,6 +841,8 @@ function bindRoomEvents(phase) {
     });
     document.getElementById("btn-reveal-now")?.addEventListener("click", () => sendAction({ type: "reveal_now" }));
   }
+
+  if (state.room?.template === "most-likely") bindMostLikelyEvents(state.room);
 
   if (phase === "voting") {
     document.querySelectorAll("[data-vote-id]").forEach((btn) => {

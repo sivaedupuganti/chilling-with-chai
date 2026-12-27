@@ -137,6 +137,23 @@ const GAME_RULES_CATALOG = [
     ],
   },
   {
+    key: "most-likely-to",
+    match: (id, tpl) => id === "most-likely-to" || tpl === "most-likely",
+    icon: "🏆",
+    badgeClass: "badge-coral",
+    title: "Most Likely To",
+    summary: "Secretly pick the player each question fits best. Picking the room's favorite earns +1, and the favorite wins a funny title.",
+    details: [
+      "<strong>Secret votes:</strong> Pick anyone on your own phone, also yourself. The screens show how many votes each player got, never who voted for whom.",
+      "<strong>Scoring:</strong> Everyone who picked the most-voted player gets <strong>+1</strong>. In a tie, picking any of the tied players counts, and they share the title.",
+      "<strong>Scores wait until the end:</strong> A new point would show who you voted for, so until then you see only your own.",
+    ],
+    host: [
+      "Pick the number of rounds, the timer and the theme in the lobby.",
+      "Skip a question that does not fit your group, or show the votes early.",
+    ],
+  },
+  {
     key: "bubble-hop",
     match: (id, tpl) => id === "bubble-hop" || tpl === "bubble-pop",
     icon: "🫧",

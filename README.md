@@ -31,6 +31,7 @@ All **8 published games** support **up to 40 simultaneous players** and are rank
 | **🎯 Trivia Showdown** | Solo Sprint / Team Blitz (`trivia`) | 2–40 | **555** questions | Switch between **Solo Sprint** (answer fast for `+1` speed bonus, first to reach the target score wins) and **Team Blitz** (2–4 teams + Scribes racing a fixed clock across 1–5 equal rounds per team — most points wins!). |
 | **🏁 Flag Quest** | World Flag Trivia (`trivia`) | 1–40 | **155** country flags | Identify flags from 155 countries around the globe — `+3` for every right answer and `0` for wrong (lose nothing!). |
 | **🎭 Quick Bluff** | Prompt & Vote (`prompt-vote`) | 3–40 | **12** prompts | Secretly write the funniest answer to a party prompt, then vote anonymously for your favorite (`+2` per vote received). |
+| **🏆 Most Likely To** | Secret Vote (`most-likely`) | 3–40 | **178** questions | Secretly pick the player each kind, kid-safe question fits best. Picking the most-voted player earns `+1`, and everyone takes home friendly titles. Votes are never shown, only totals. |
 
 > **Staging (unpublished):** **🫧 Bubble Hop** (`bubble-pop`) is currently moved to staging (`published: false`) and hidden from the live Arcade Hub.
 >
