@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 
 DEFAULT_ORIGIN = "https://chillinwithchai.fun"
-DEFAULT_OG_IMAGE_PATH = "/og-card.png?v=2"
+DEFAULT_OG_IMAGE_PATH = "/og-card.png?v=3"
 
 
 def _safe_json_ld(payload: Dict[str, Any]) -> str:
