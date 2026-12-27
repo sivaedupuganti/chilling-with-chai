@@ -33,6 +33,8 @@ class TestGreatMindsLogic(unittest.TestCase):
 
     def test_full_round_and_privacy(self):
         room = create_room("ABCD", "host-1")
+        self.assertEqual(room["settings"].pop("greatMindsScoring"), "pairs")
+        # Snapshots written before the scoring toggle still use Pairs.
         room["settings"]["targetScore"] = 6
         add_or_reconnect_player(room, "p1", "Maya")
         add_or_reconnect_player(room, "p2", "Leo")
@@ -101,6 +103,43 @@ class TestGreatMindsLogic(unittest.TestCase):
         gid = room["groups"][0]["id"]
         self.assertTrue(split_player_from_group(room, gid, "p2"))
         self.assertEqual(len(room["groups"]), 2)
+
+    def test_herd_scoring_matches_reveal_after_group_edits(self):
+        room = create_room("HERD", "host-1")
+        room["settings"]["greatMindsScoring"] = "herd"
+        for pid in ("p1", "p2", "p3", "p4", "p5"):
+            add_or_reconnect_player(room, pid, pid)
+        start_round(room)
+        for player, answer in zip(room["players"], ("Choclate", "Chocolate", "Chocolate", "Pizza", "Pizza")):
+            submit_answer(room, player["id"], answer)
+        enter_reveal(room)
+
+        def reveal_points():
+            return {g["label"]: g["points"] for g in serialize_room_for_client(room, "p1")["groups"]}
+
+        self.assertEqual(reveal_points(), {"CHOCOLATE": 1, "PIZZA": 0})
+        chocolate = next(g for g in room["groups"] if g["label"] == "CHOCOLATE")
+        self.assertTrue(split_player_from_group(room, chocolate["id"], "p1"))
+        self.assertTrue(all(points == 0 for points in reveal_points().values()))
+
+        single = next(g for g in room["groups"] if g["playerIds"] == ["p1"])
+        self.assertTrue(merge_groups(room, single["id"], chocolate["id"]))
+        self.assertEqual(reveal_points(), {"CHOCOLATE": 1, "PIZZA": 0})
+        self.assertTrue(finalize_round_scores(room))
+        self.assertEqual([p["score"] for p in room["players"]], [1, 1, 1, 0, 0])
+
+    def test_herd_tie_awards_no_points(self):
+        room = create_room("TIED", "host-1")
+        room["settings"]["greatMindsScoring"] = "herd"
+        for pid in ("p1", "p2", "p3", "p4"):
+            add_or_reconnect_player(room, pid, pid)
+        start_round(room)
+        for player, answer in zip(room["players"], ("Sun", "Sun", "Moon", "Moon")):
+            submit_answer(room, player["id"], answer)
+        enter_reveal(room)
+        self.assertEqual([g["points"] for g in serialize_room_for_client(room, "p1")["groups"]], [0, 0])
+        self.assertTrue(finalize_round_scores(room))
+        self.assertEqual([p["score"] for p in room["players"]], [0, 0, 0, 0])
 
     def test_rename_player_mid_game(self):
         room = create_room("NAME", "host-1")

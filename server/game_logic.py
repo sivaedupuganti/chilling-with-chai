@@ -96,6 +96,16 @@ def score_for_group_size(size: int) -> int:
     return 0
 
 
+def _blank_slate_group_points(room: Dict) -> Dict[str, int]:
+    groups = room["groups"]
+    sizes = [len(group["playerIds"]) for group in groups]
+    if room.get("gameId") == "great-minds" and room["settings"].get("greatMindsScoring") == "herd":
+        largest = max(sizes, default=0)
+        has_winner = largest >= 2 and sizes.count(largest) == 1
+        return {group["id"]: int(has_winner and size == largest) for group, size in zip(groups, sizes)}
+    return {group["id"]: score_for_group_size(size) for group, size in zip(groups, sizes)}
+
+
 def sort_groups(groups: List[Dict]) -> List[Dict]:
     return sorted(
         groups,
@@ -360,6 +370,7 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
             "targetScore": int(cfg_settings.get("targetScore", 25)),
             "timerSeconds": int(cfg_settings.get("timerSeconds", 45)),
             "pointsCorrect": int(cfg_settings.get("pointsCorrect", 2)),
+            "greatMindsScoring": "pairs",
             "bubbleColorMode": cfg_settings.get("bubbleColorMode", "classic"),
             "teamMode": bool(cfg_settings.get("teamMode", False))
             or bool(cfg_settings.get("scribeMode", False))
@@ -1406,8 +1417,9 @@ def finalize_round_scores(room: Dict) -> bool:
         p["lastStreakBonus"] = False
 
     if template == "blank-slate":
+        points = _blank_slate_group_points(room)
         for g in room["groups"]:
-            pts = score_for_group_size(len(g["playerIds"]))
+            pts = points[g["id"]]
             for pid in g["playerIds"]:
                 player = next((p for p in room["players"] if p["id"] == pid), None)
                 if player:
@@ -1695,6 +1707,7 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
 
     groups_out = []
     if not is_writing and not is_voting:
+        blank_slate_points = _blank_slate_group_points(room) if template == "blank-slate" else {}
         for g in room["groups"]:
             if template == "trivia":
                 groups_out.append(
@@ -1711,7 +1724,7 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
                     {
                         "id": g["id"],
                         "label": g["label"],
-                        "points": score_for_group_size(len(g["playerIds"])),
+                        "points": blank_slate_points[g["id"]] if template == "blank-slate" else score_for_group_size(len(g["playerIds"])),
                         "playerIds": list(g["playerIds"]),
                         "corrections": dict(g.get("corrections") or {}),
                         "spellFixed": bool(g.get("spellFixed")),

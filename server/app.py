@@ -931,6 +931,14 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             theme_pack = data.get("themePack")
             if isinstance(theme_pack, str):
                 set_theme_pack(room, theme_pack)
+            scoring = data.get("greatMindsScoring")
+            if (
+                scoring in ("pairs", "herd")
+                and room["phase"] == Phases.LOBBY
+                and room.get("gameId") == "great-minds"
+                and room.get("template") == "blank-slate"
+            ):
+                room["settings"]["greatMindsScoring"] = scoring
             custom = data.get("customPrompts")
             if isinstance(custom, list):
                 room["settings"]["customPrompts"] = [

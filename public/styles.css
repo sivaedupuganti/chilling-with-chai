@@ -1507,6 +1507,10 @@ html[data-theme="dark"] .tint-indigo {
   font-size: 0.98rem;
 }
 
+.reveal-banner .great-minds-scoring-rule {
+  color: var(--ink-soft);
+}
+
 .groups-grid {
   width: 100%;
   max-width: 1060px;

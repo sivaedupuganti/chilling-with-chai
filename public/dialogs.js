@@ -187,8 +187,27 @@ const GAME_RULES_CATALOG = [
   },
 ];
 
+const GREAT_MINDS_SCORING = {
+  pairs: { label: "Pairs", description: "Pairs earn +3 each, groups of 3 or more earn +1 each, and solo answers earn 0." },
+  herd: { label: "Herd", description: "Everyone in the largest matching group earns +1. If the largest groups tie, nobody scores." },
+};
+
+function getGreatMindsScoring(room) {
+  return room.gameId === "great-minds" && room.template === "blank-slate"
+    ? GREAT_MINDS_SCORING[room.settings?.greatMindsScoring === "herd" ? "herd" : "pairs"]
+    : null;
+}
+
 function findGameRules(room) {
-  return GAME_RULES_CATALOG.find((g) => g.match(room.gameId || "", room.template || "")) || null;
+  const entry = GAME_RULES_CATALOG.find((g) => g.match(room.gameId || "", room.template || "")) || null;
+  const scoring = getGreatMindsScoring(room);
+  if (!entry || scoring !== GREAT_MINDS_SCORING.herd) return entry;
+  return {
+    ...entry,
+    summary: "Complete the blank with one word. Try to match the most players.",
+    details: [entry.details[0], `<strong>Herd scoring:</strong> ${scoring.description}`],
+    host: [entry.host[0], "Choose Pairs or Herd in the lobby. Nothing counts until you tap <strong>Award Points</strong>.", entry.host[2]],
+  };
 }
 
 // What the host can do in this game. Used in the lobby and in How to Play.
@@ -211,9 +230,7 @@ function renderRulesModal() {
   let modeNote = "";
 
   if (state.room) {
-    const gid = state.room.gameId || "";
-    const tpl = state.room.template || "";
-    activeEntry = GAME_RULES_CATALOG.find((g) => g.match(gid, tpl)) || null;
+    activeEntry = findGameRules(state.room);
     activeTitle = state.room.gameTitle || activeEntry?.title || "Current Game";
     if (activeEntry?.key === "trivia-showdown") {
       const isTeams = state.room.triviaMode === "teams" || state.room.settings?.triviaMode === "teams";
