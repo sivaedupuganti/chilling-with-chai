@@ -2,8 +2,6 @@
 
 function renderCodenamesLobby(room) {
   const me = getMe();
-  const joinUrl = buildJoinUrl(room.code);
-  const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 170) : "";
   const isTelugu = room.gameId === "telugu-codenames" || (room.gameTitle || "").includes("తెలుగు");
   const redPlayers = room.players.filter((p) => p.team === "red");
   const bluePlayers = room.players.filter((p) => p.team === "blue");
@@ -19,7 +17,7 @@ function renderCodenamesLobby(room) {
   if (blueOps.length < 1) missingRoles.push("Blue Operative");
   const canStart = (hasMinPlayers && missingRoles.length === 0) || room.isPreview;
   const startBlockReason = !hasMinPlayers
-    ? `Need at least 4 players (${room.players.length}/4)`
+    ? lobbyPlayerRequirement(room)
     : missingRoles.length
     ? `Need: ${missingRoles.join(", ")}`
     : "";
@@ -33,14 +31,84 @@ function renderCodenamesLobby(room) {
       </div>
       ${
         room.isHost && p.id !== state.clientId
-          ? `<button class="kick-btn" data-kick-id="${esc(p.id)}" title="Remove">✕</button>`
+          ? `<button class="kick-btn" data-kick-id="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">✕</button>`
           : ""
       }
     </div>
   `;
 
+  const rules = `
+    <div class="cn-rules-mini">
+      <span><strong>${isTelugu ? "Spymaster (క్లూ ఇచ్చేవారు)" : "Spymaster"}</strong> sees the full color key and gives a 1-word clue + count.</span>
+      <span><strong>${isTelugu ? "Operatives (జట్టు సభ్యులు)" : "Operatives"}</strong> see clean cards and guess their team's words. Avoid the Assassin ☠️!</span>
+      <span><strong>Team setup (min 4 players):</strong> Each team needs at least <strong>1 Spymaster</strong> and <strong>1 Operative</strong> to start.</span>
+    </div>
+  `;
+  const teams = `
+    <div class="cn-teams-grid">
+      <div class="panel-card cn-team-card cn-team-red">
+        <div class="cn-team-head">
+          <h3>🔴 Red Team${isTelugu ? ` <span class="cn-te-sub">ఎరుపు జట్టు</span>` : ""}</h3>
+          <span class="cn-count-pill">${redPlayers.length}</span>
+        </div>
+        <div class="cn-role-section">
+          <div class="cn-role-label">🔑 Spymaster (Clue-Giver)</div>
+          <div class="players-grid">${redSpy.length ? redSpy.map(renderMember).join("") : `<div class="cn-empty-slot">No Spymaster yet</div>`}</div>
+        </div>
+        <div class="cn-role-section">
+          <div class="cn-role-label">👥 Operatives (Guessers)</div>
+          <div class="players-grid">${redOps.length ? redOps.map(renderMember).join("") : `<div class="cn-empty-slot">No operatives yet</div>`}</div>
+        </div>
+        ${
+          me
+            ? `<div class="cn-role-btns">
+                 <button class="btn btn-sm ${me.team === "red" && me.cnRole === "spymaster" ? "btn-red-solid" : "btn-ghost"}" data-cn-team="red" data-cn-role="spymaster">🔑 Be Red Spymaster</button>
+                 <button class="btn btn-sm ${me.team === "red" && me.cnRole !== "spymaster" ? "btn-red-solid" : "btn-ghost"}" data-cn-team="red" data-cn-role="operative">👥 Join Red Team</button>
+               </div>`
+            : ""
+        }
+      </div>
+
+      <div class="panel-card cn-team-card cn-team-blue">
+        <div class="cn-team-head">
+          <h3>🔵 Blue Team${isTelugu ? ` <span class="cn-te-sub">నీలం జట్టు</span>` : ""}</h3>
+          <span class="cn-count-pill">${bluePlayers.length}</span>
+        </div>
+        <div class="cn-role-section">
+          <div class="cn-role-label">🔑 Spymaster (Clue-Giver)</div>
+          <div class="players-grid">${blueSpy.length ? blueSpy.map(renderMember).join("") : `<div class="cn-empty-slot">No Spymaster yet</div>`}</div>
+        </div>
+        <div class="cn-role-section">
+          <div class="cn-role-label">👥 Operatives (Guessers)</div>
+          <div class="players-grid">${blueOps.length ? blueOps.map(renderMember).join("") : `<div class="cn-empty-slot">No operatives yet</div>`}</div>
+        </div>
+        ${
+          me
+            ? `<div class="cn-role-btns">
+                 <button class="btn btn-sm ${me.team === "blue" && me.cnRole === "spymaster" ? "btn-blue-solid" : "btn-ghost"}" data-cn-team="blue" data-cn-role="spymaster">🔑 Be Blue Spymaster</button>
+                 <button class="btn btn-sm ${me.team === "blue" && me.cnRole !== "spymaster" ? "btn-blue-solid" : "btn-ghost"}" data-cn-team="blue" data-cn-role="operative">👥 Join Blue Team</button>
+               </div>`
+            : ""
+        }
+      </div>
+    </div>
+  `;
+  if (room.isHost) {
+    return renderHostLobby(room, {
+      startId: "cn-start-btn",
+      startProblem: canStart ? "" : startBlockReason,
+      teamsLabel: "Teams & roles",
+      teams: room.players.length ? `
+        <button id="cn-shuffle-btn" type="button" class="btn btn-ghost btn-sm">Shuffle Teams</button>
+        ${rules}
+        ${teams}` : "",
+    });
+  }
+
+  const joinUrl = buildJoinUrl(room.code);
+  const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 170) : "";
   return `
-    <section class="cn-lobby ${room.isHost ? "cn-lobby--host" : "cn-lobby--player"}">
+    <section class="cn-lobby cn-lobby--player">
       <div class="cn-lobby-top">
         <div class="panel-card cn-join-card">
           <div class="qr-box">${qrSvg}</div>
@@ -58,79 +126,21 @@ function renderCodenamesLobby(room) {
               <p>${esc(room.gameTagline || "Two teams, separate Spymaster & Team views!")}</p>
             </div>
           </div>
-          <div class="cn-rules-mini">
-            <span><strong>${isTelugu ? "Spymaster (క్లూ ఇచ్చేవారు)" : "Spymaster"}</strong> sees the full color key and gives a 1-word clue + count.</span>
-            <span><strong>${isTelugu ? "Operatives (జట్టు సభ్యులు)" : "Operatives"}</strong> see clean cards and guess their team's words. Avoid the Assassin ☠️!</span>
-            <span><strong>Team setup (min 4 players):</strong> Each team needs at least <strong>1 Spymaster</strong> and <strong>1 Operative</strong> to start.</span>
-          </div>
+          ${rules}
           ${renderHostJoinCta(
             me,
             "Enter your name to play on this device and pick a team below. (Spymasters should use their own phone to keep the key private.)"
           )}
           <div class="cn-lobby-actions">
-            ${
-              room.isHost
-                ? `<button id="cn-shuffle-btn" class="btn btn-ghost btn-sm">🔀 Shuffle Teams</button>
-                   <button type="button" class="btn btn-switch-game-pill" data-open-switch-game="true">⇄ Try Another Game</button>
-                   <button id="cn-start-btn" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"} title="${esc(startBlockReason || "Start game")}">
-                     ${canStart ? "Start Game →" : esc(startBlockReason)}
-                   </button>`
-                : `<div class="lobby-waiting-status">
-                     <span class="join-link-live-dot" aria-hidden="true"></span>
-                     <span>${canStart ? "All teams ready — waiting for host to start…" : `${esc(startBlockReason)} — pick your team &amp; role below`}</span>
-                   </div>`
-            }
+            <div class="lobby-waiting-status">
+              <span class="join-link-live-dot" aria-hidden="true"></span>
+              <span>${canStart ? "All teams ready — waiting for host to start…" : `${esc(startBlockReason)} — pick your team &amp; role below`}</span>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="cn-teams-grid">
-        <div class="panel-card cn-team-card cn-team-red">
-          <div class="cn-team-head">
-            <h3>🔴 Red Team${isTelugu ? ` <span class="cn-te-sub">ఎరుపు జట్టు</span>` : ""}</h3>
-            <span class="cn-count-pill">${redPlayers.length}</span>
-          </div>
-          <div class="cn-role-section">
-            <div class="cn-role-label">🔑 Spymaster (Clue-Giver)</div>
-            <div class="players-grid">${redSpy.length ? redSpy.map(renderMember).join("") : `<div class="cn-empty-slot">No Spymaster yet</div>`}</div>
-          </div>
-          <div class="cn-role-section">
-            <div class="cn-role-label">👥 Operatives (Guessers)</div>
-            <div class="players-grid">${redOps.length ? redOps.map(renderMember).join("") : `<div class="cn-empty-slot">No operatives yet</div>`}</div>
-          </div>
-          ${
-            me
-              ? `<div class="cn-role-btns">
-                   <button class="btn btn-sm ${me.team === "red" && me.cnRole === "spymaster" ? "btn-red-solid" : "btn-ghost"}" data-cn-team="red" data-cn-role="spymaster">🔑 Be Red Spymaster</button>
-                   <button class="btn btn-sm ${me.team === "red" && me.cnRole !== "spymaster" ? "btn-red-solid" : "btn-ghost"}" data-cn-team="red" data-cn-role="operative">👥 Join Red Team</button>
-                 </div>`
-              : ""
-          }
-        </div>
-
-        <div class="panel-card cn-team-card cn-team-blue">
-          <div class="cn-team-head">
-            <h3>🔵 Blue Team${isTelugu ? ` <span class="cn-te-sub">నీలం జట్టు</span>` : ""}</h3>
-            <span class="cn-count-pill">${bluePlayers.length}</span>
-          </div>
-          <div class="cn-role-section">
-            <div class="cn-role-label">🔑 Spymaster (Clue-Giver)</div>
-            <div class="players-grid">${blueSpy.length ? blueSpy.map(renderMember).join("") : `<div class="cn-empty-slot">No Spymaster yet</div>`}</div>
-          </div>
-          <div class="cn-role-section">
-            <div class="cn-role-label">👥 Operatives (Guessers)</div>
-            <div class="players-grid">${blueOps.length ? blueOps.map(renderMember).join("") : `<div class="cn-empty-slot">No operatives yet</div>`}</div>
-          </div>
-          ${
-            me
-              ? `<div class="cn-role-btns">
-                   <button class="btn btn-sm ${me.team === "blue" && me.cnRole === "spymaster" ? "btn-blue-solid" : "btn-ghost"}" data-cn-team="blue" data-cn-role="spymaster">🔑 Be Blue Spymaster</button>
-                   <button class="btn btn-sm ${me.team === "blue" && me.cnRole !== "spymaster" ? "btn-blue-solid" : "btn-ghost"}" data-cn-team="blue" data-cn-role="operative">👥 Join Blue Team</button>
-                 </div>`
-              : ""
-          }
-        </div>
-      </div>
+      ${teams}
     </section>
   `;
 }

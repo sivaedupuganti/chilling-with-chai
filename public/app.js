@@ -133,12 +133,17 @@ function captureViewState(root) {
   const active = root.contains(document.activeElement) && document.activeElement.id ? document.activeElement : null;
   const selection = active && "selectionStart" in active ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
   const page = [window.scrollX, window.scrollY];
+  const disclosures = [...root.querySelectorAll("details[id][open]")].map((el) => el.id);
   // Scrolled boxes have no ids, so remember each one by its class and position among those.
   const boxes = [...root.querySelectorAll("[class]")]
     .filter((el) => el.scrollTop || el.scrollLeft)
     .map((el) => [el, el.className, [...root.getElementsByClassName(el.className)].indexOf(el), el.scrollTop, el.scrollLeft]);
 
   return () => {
+    for (const id of disclosures) {
+      const details = document.getElementById(id);
+      if (details) details.open = true;
+    }
     for (const [old, value] of fields) {
       const el = document.getElementById(old.id);
       // The room has a newer value, for example the clue as it was just accepted.
