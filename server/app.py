@@ -104,11 +104,12 @@ from server.security import (
     resolve_client_ip,
 )
 from server.seo_pages import (
+    RENAMED_GAME_SLUGS,
     get_seo_landing_route,
     list_seo_sitemap_paths,
     render_seo_landing_page,
 )
-from server.store import ADMIN_EMAIL, THEMES, store
+from server.store import ADMIN_EMAIL, CODE_RUSH_TAGLINE, CODE_RUSH_TITLES, THEMES, store
 
 PUBLIC_DIR = ROOT_DIR / "public"
 PORT = int(os.environ.get("PORT", "3000"))
@@ -250,6 +251,10 @@ def get_or_restore_room(code: str) -> Optional[Dict]:
         return room
     restored = room_snapshots.load_room(clean)
     if restored is not None:
+        # A room handed off from the previous release can still carry its old display name.
+        if title := CODE_RUSH_TITLES.get(restored.get("gameId")):
+            restored["gameTitle"] = title
+            restored["gameTagline"] = CODE_RUSH_TAGLINE
         rooms[clean] = restored
         return restored
     return None
@@ -1427,7 +1432,7 @@ def build_sitemap_xml(base_url: Optional[str] = None) -> str:
     ]
     for game in store.list_public_games():
         gid = str(game.get("id") or "").strip()
-        if gid:
+        if gid and gid not in RENAMED_GAME_SLUGS:
             entries.append((f"{origin}/game/{gid}", "weekly", "0.8"))
     for path, changefreq, priority in list_seo_sitemap_paths():
         entries.append((f"{origin}{path}", changefreq, priority))
@@ -1542,7 +1547,10 @@ def render_seo_index_html(
                 g_tagline
                 or f"Play {g_title} free with family & friends on Chilling with Chai — phones + TV, no downloads!"
             )
-            canonical_url = f"{origin}/game/{gid}"
+            if renamed_slug := RENAMED_GAME_SLUGS.get(gid):
+                canonical_url = f"{origin}/games/{renamed_slug}"
+            else:
+                canonical_url = f"{origin}/game/{gid}"
     elif pathname in ("/admin", "/analytics", "/releases", "/issues", "/studio", "/invites") or pathname.startswith("/studio/"):
         noindex = True
 
@@ -2097,6 +2105,17 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
 
         is_daily_page = pathname.rstrip("/") == daily.DAILY_PATH
         seo_route = get_seo_landing_route(pathname)
+        if seo_route and seo_route[0] == "game_redirect":
+            destination = f"/games/{seo_route[1]}"
+            if parsed.query:
+                destination += f"?{parsed.query}"
+            self.send_response(301)
+            self.send_header("Location", destination)
+            self.send_header("Content-Length", "0")
+            self._send_security_headers()
+            self.end_headers()
+            return
+
         if seo_route or is_daily_page:
             if seo_route and seo_route[0] == "game_not_found":
                 self.send_error(404, "Not found")

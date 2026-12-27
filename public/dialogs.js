@@ -41,7 +41,7 @@ const GAME_RULES_CATALOG = [
     match: (id, tpl) => id === "english-codenames" || id === "telugu-codenames" || tpl === "codenames",
     icon: "🕵️",
     badgeClass: "badge-teal",
-    title: "Codenames (English & తెలుగు)",
+    title: "Code Rush (English & తెలుగు)",
     summary: "Split into Red & Blue teams. One Spymaster sees the color key and gives clues while Operatives tap matching words on the board.",
     details: [
       "<strong>Spymaster role:</strong> Sees the full 5×5 color key (keep your screen hidden!) and gives a <strong>one-word clue + number</strong>.",

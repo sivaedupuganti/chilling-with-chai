@@ -1,6 +1,10 @@
-"""Unit tests for తెలుగు Codenames game logic and staging setup."""
+"""Unit tests for Code Rush game logic and catalog setup."""
 
+import copy
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from server.app import handle_action, rooms
 from server.game_logic import (
@@ -18,7 +22,7 @@ from server.game_logic import (
     start_round,
 )
 from server.english_words import ENGLISH_CODENAMES_WORDS
-from server.store import ADMIN_EMAIL, store
+from server.store import ADMIN_EMAIL, ArcadeStore, store
 from server.telugu_clues import CLUE_THEMES
 from server.telugu_words import TELUGU_CODENAMES_WORDS
 
@@ -357,6 +361,43 @@ class TestEnglishCodenames(unittest.TestCase):
         self.assertTrue(game["published"])
         self.assertEqual(game["template"], "codenames")
         self.assertEqual(store.get_game(game["id"])["live"]["minPlayers"], 4)
+
+
+class TestCodeRushCatalogRename(unittest.TestCase):
+    def test_saved_catalog_and_version_history_keep_content_and_play_counts(self):
+        renamed_games = (
+            ("english-codenames", "English Codenames", "code-rush", "Code Rush"),
+            ("telugu-codenames", "తెలుగు Codenames", "telugu-code-rush", "తెలుగు Code Rush"),
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "arcade.json"
+            previous_store = ArcadeStore(path)
+            saved_data = previous_store.data
+            for game_id, old_title, _, _ in renamed_games:
+                previous_store.increment_plays(game_id)
+                game = next(item for item in saved_data["games"] if item["id"] == game_id)
+                game["slug"] = game_id
+                for cfg in (game["live"], game["draft"]):
+                    cfg.update(slug=game_id, title=old_title, tagline="Old tagline")
+                    cfg["settings"]["timerSeconds"] = 73
+                game["history"] = [{"version": 1, "config": copy.deepcopy(game["live"])}]
+            path.write_text(json.dumps(saved_data), encoding="utf-8")
+
+            migrated = ArcadeStore(path)
+            public_games = {game["id"]: game for game in migrated.list_public_games()}
+            for game_id, _, slug, new_title in renamed_games:
+                with self.subTest(game_id=game_id):
+                    game = public_games[game_id]
+                    self.assertEqual((game["slug"], game["title"], game["plays"]), (slug, new_title, 1))
+                    before = previous_store.get_game(game_id)
+                    after = migrated.get_game(game_id)
+                    for cfg in (after["live"], after["draft"], after["history"][0]["config"]):
+                        self.assertEqual((cfg["id"], cfg["slug"], cfg["title"]), (game_id, slug, new_title))
+                        self.assertEqual(cfg["tagline"], "One-word clues. Race to find your team’s words.")
+                        self.assertEqual(cfg["template"], "codenames")
+                        self.assertEqual(cfg["content"], before["live"]["content"])
+                        self.assertEqual(cfg["settings"]["timerSeconds"], 73)
+            self.assertEqual(ArcadeStore(path).data, migrated.data)
 
 
 class TestCodenamesStartRequirements(unittest.TestCase):

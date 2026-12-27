@@ -26,8 +26,8 @@ All **11 published games** support **up to 40 simultaneous players** and are ran
 | **🧠 Great Minds** | Word Match (`blank-slate`) | 2–40 | **267** cue cards | Fill in the blank with one word — match **exact 1 friend** for `+3` or a crowd of 3+ for `+1`. Includes automatic spell-check, variant matching, and host merge/split controls. |
 | **🌠 Shooting Stars** | Space-Launch Trivia (`starshot`) | 2–40 | **225** prompts | Think obscure! Type the rarest valid answer you know to blast your rocket farthest across 7 altitude tiers (`+10` to `+100 pts` / `1,000 km`), with auto spell-check and optional live Gemini fact-checking. |
 | **🎵 Melody Maestro** | Audio Movie Trivia (`trivia`) | 1–40 | **74** song clips | Listen to 15-second Hollywood, Bollywood, and Telugu movie song clips played on the host TV/laptop and guess the film fast on your phone, with speed and streak bonuses. |
-| **🕵️ English Codenames** | Team Word Grid (`codenames`) | 2–40 | **1,015** words (48 themes) | Classic 5×5 Red vs. Blue word association with a private Spymaster color key, Operatives board, and safe 2-per-game Spymaster clue hints. |
-| **🕵️ తెలుగు Codenames** | Team Word Grid (`codenames`) | 2–40 | **808** words (72 themes) | 5×5 Telugu-in-English Codenames (with Telugu script support), separate Spymaster color key & Operatives board, and curated Telugu clue-theme hints. |
+| **[🕵️ Code Rush](https://chillinwithchai.fun/games/code-rush)** | Team Word Grid (`codenames`) | 2–40 | **1,015** words (48 themes) | Classic 5×5 Red vs. Blue word association with a private Spymaster color key, Operatives board, and safe 2-per-game Spymaster clue hints. |
+| **[🕵️ తెలుగు Code Rush](https://chillinwithchai.fun/games/telugu-code-rush)** | Team Word Grid (`codenames`) | 2–40 | **808** words (72 themes) | 5×5 Telugu word grid with Telugu script and English transliteration, separate Spymaster color key & Operatives board, and curated Telugu clue-theme hints. |
 | **🎯 Trivia Showdown** | Solo Sprint / Team Blitz (`trivia`) | 2–40 | **555** questions | Switch between **Solo Sprint** (answer fast for `+1` speed bonus, first to reach the target score wins) and **Team Blitz** (2–4 teams + Scribes racing a fixed clock across 1–5 equal rounds per team — most points wins!). |
 | **🏁 Flag Quest** | World Flag Trivia (`trivia`) | 1–40 | **155** country flags | Identify flags from 155 countries around the globe — `+3` for every right answer and `0` for wrong (lose nothing!). |
 | **🎭 Quick Bluff** | Prompt & Vote (`prompt-vote`) | 3–40 | **12** prompts | Secretly write the funniest answer to a party prompt, then vote anonymously for your favorite (`+2` per vote received). |
@@ -201,8 +201,8 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── melody_bank.py          # 74 verified Hollywood, Bollywood & Telugu movie song clips
 │   ├── starshot_bank*.py       # 225 Shooting Stars prompts across core + packs 1–4
 │   ├── daily.py                # Today's Shooting Stars at /daily: three prompts a day to play alone
-│   ├── english_words.py        # 1,015 English Codenames words & 48 clue themes
-│   ├── telugu_words.py         # 808 Telugu Codenames words (English + Telugu script)
+│   ├── english_words.py        # 1,015 English Code Rush words & 48 clue themes
+│   ├── telugu_words.py         # 808 Telugu Code Rush words (English + Telugu script)
 │   └── telugu_clues.py         # 72 curated Telugu clue themes for Spymaster hints
 ├── public/
 │   ├── index.html              # SPA shell, How to Play & Rename modals
