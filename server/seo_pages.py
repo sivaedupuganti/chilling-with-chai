@@ -772,6 +772,9 @@ html[data-theme="dark"] .nav-pill { background: #1e2250; border-color: #4a50a0; 
   background: var(--surface); color: var(--text); font-size: 0.95rem; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; flex: none;
 }
+@media (max-width: 360px) {
+  .topbar { gap: 8px; padding-left: 12px; padding-right: 12px; }
+}
 .seo-hero {
   background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
   padding: 32px 28px; margin-top: 24px; box-shadow: var(--shadow);
