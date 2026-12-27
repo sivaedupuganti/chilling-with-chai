@@ -3,6 +3,8 @@
 import io
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -61,6 +63,83 @@ class TestAdminAnalytics(unittest.TestCase):
         else:
             h.do_POST()
         return h._status, h.wfile.getvalue().decode("utf-8"), h._resp_headers
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_sign_out_is_available_during_overview_failure_and_can_be_retried(self):
+        js = Path(app_mod.__file__).parent.parent / "public" / "admin.js"
+        harness = r"""
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const vm = require("node:vm");
+            const source = fs.readFileSync(process.argv[1], "utf8");
+            const flush = () => new Promise(setImmediate);
+            const response = (status, data) => ({ ok: status < 400, status, json: async () => data });
+
+            async function checkTab(tab, heading, failLogout) {
+              const container = {};
+              const button = {
+                addEventListener: (_, listener) => { button.click = listener; },
+                focus: () => {},
+              };
+              const reloads = [];
+              const attempts = [];
+              let rejectOverview;
+              const context = vm.createContext({
+                window: { location: { reload: () => reloads.push(true) } },
+                document: {
+                  getElementById: (id) => {
+                    if (id === "admin-analytics-root") return container;
+                    if (id === "btn-admin-logout" && container.innerHTML?.includes(id)) return button;
+                    return null;
+                  },
+                  querySelectorAll: () => [],
+                },
+                setInterval: () => 1,
+                clearInterval: () => {},
+                fetch: async (url, options) => {
+                  if (url === "/api/analytics/config") return response(200, { authenticated: true });
+                  if (url.startsWith("/api/analytics/overview?")) {
+                    return new Promise((_, reject) => { rejectOverview = reject; });
+                  }
+                  assert.equal(url, "/api/analytics/logout");
+                  assert.equal(options.method, "POST");
+                  assert.equal(options.credentials, "same-origin");
+                  attempts.push(true);
+                  if (attempts.length === 1) return failLogout();
+                  return response(200, { ok: true });
+                },
+              });
+              vm.runInContext(source, context);
+              const admin = context.window.ChaiAdmin;
+              admin.setActiveTab(tab, { silent: true });
+              admin.mountFullView();
+              await flush();
+              assert.ok(container.innerHTML.includes(heading));
+              assert.match(container.innerHTML, /Loading analytics/);
+              assert.match(container.innerHTML, /id="btn-admin-logout"/);
+
+              rejectOverview(new Error("unavailable"));
+              await flush();
+              assert.match(container.innerHTML, /Failed to load analytics/);
+              const signingOut = button.click();
+              assert.match(container.innerHTML, /Signing Out/);
+              await signingOut;
+              assert.match(container.innerHTML, /Could not sign out/);
+              assert.match(container.innerHTML, /id="btn-admin-logout"[^>]+>\s*Sign Out/);
+              assert.equal(reloads.length, 0);
+
+              await button.click();
+              assert.equal(reloads.length, 1);
+              assert.equal(attempts.length, 2);
+            }
+
+            (async () => {
+              await checkTab("analytics", "Arcade Analytics", () => response(503, {}));
+              await checkTab("releases", "Issues &amp; Releases", () => { throw Error("offline"); });
+            })().catch(error => { console.error(error); process.exitCode = 1; });
+        """
+        result = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_store_analytics_summary_aggregation(self):
         today = date(2026, 12, 25)

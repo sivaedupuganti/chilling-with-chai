@@ -3,6 +3,7 @@
 
   const adminState = {
     loading: false,
+    signingOut: false,
     busyKey: "",
     rejectingNum: 0, // issue whose reject form is open
     rejectReason: "",
@@ -120,7 +121,7 @@
 
   function syncAutoRefresh() {
     stopAutoRefresh();
-    if (!adminState.mounted || !adminState.autoRefresh || !adminState.config?.authenticated) return;
+    if (!adminState.mounted || !adminState.autoRefresh || !adminState.config?.authenticated || adminState.signingOut) return;
     const intervalMs = adminState.activeTab === "releases" ? 60000 : 10000;
     adminState.refreshTimer = setInterval(() => {
       if (
@@ -267,9 +268,9 @@
       repaint();
     }
     const qs = force ? "days=30&refresh=1" : "days=30";
-    const res = await apiJson(`/api/analytics/overview?${qs}`);
+    const res = await apiJson(`/api/analytics/overview?${qs}`).catch(() => null);
     adminState.loading = false;
-    if (res.status === 401 || res.status === 403) {
+    if (res?.status === 401 || res?.status === 403) {
       adminState.token = "";
       adminState.config = { ...(adminState.config || {}), authenticated: false, user: null };
       adminState.data = null;
@@ -278,8 +279,8 @@
       repaint();
       return;
     }
-    if (!res.ok) {
-      adminState.error = res.data?.error || "Failed to load analytics.";
+    if (!res?.ok) {
+      adminState.error = res?.data?.error || "Failed to load analytics.";
       repaint();
       return;
     }
@@ -584,10 +585,8 @@
   }
 
   function renderDashboard() {
-    const d = adminState.data;
-    if (!d) {
-      return `<div class="admin-loading">Loading analytics...</div>`;
-    }
+    const hasOverview = Boolean(adminState.data);
+    const d = adminState.data || {};
     const h = d.health || {};
     const s = d.summary || {};
     const lim = d.limits || {};
@@ -1333,7 +1332,7 @@
         <div class="admin-header">
           <div>
             ${
-              !isReleasesTab
+              !isReleasesTab && hasOverview
                 ? `<div class="admin-status-row">
                      <span class="admin-live-pill ${h.draining ? "is-draining" : ""}">
                        <span class="admin-live-dot"></span>
@@ -1363,17 +1362,21 @@
               ${adminState.loading ? "Refreshing..." : "↻ Refresh"}
             </button>
             ${
-              !isReleasesTab
+              !isReleasesTab && hasOverview
                 ? `<button id="btn-admin-recalc" class="btn btn-ghost btn-sm" title="Recompute daily Arcade Hub ranking now">🏆 Recalc Ranks</button>`
                 : ""
             }
-            <button id="btn-admin-logout" class="btn btn-ghost btn-sm">Sign Out</button>
+            <button type="button" id="btn-admin-logout" class="btn btn-ghost btn-sm" ${adminState.signingOut ? "disabled" : ""}>
+              ${adminState.signingOut ? "Signing Out…" : "Sign Out"}
+            </button>
           </div>
         </div>
 
-        ${adminState.error ? `<div class="admin-alert-err">${esc(adminState.error)}</div>` : ""}
+        ${adminState.error ? `<div class="admin-alert-err" role="alert">${esc(adminState.error)}</div>` : ""}
 
-        ${isReleasesTab ? renderReleasesView() : `
+        ${!hasOverview
+          ? (adminState.loading ? `<div class="admin-loading" role="status">Loading analytics...</div>` : "")
+          : isReleasesTab ? renderReleasesView() : `
         ${d.testRoomsExcludedFrom ? `
           <p class="admin-analytics-note">
             Daily activity and growth figures exclude marked test rooms from <strong>${esc(d.testRoomsExcludedFrom)} UTC</strong>.
@@ -1850,16 +1853,24 @@
     );
 
     document.getElementById("btn-admin-logout")?.addEventListener("click", async () => {
+      adminState.signingOut = true;
+      adminState.error = "";
       stopAutoRefresh();
-      await apiJson("/api/analytics/logout", { method: "POST", body: JSON.stringify({}) });
+      repaint();
+      const res = await apiJson("/api/analytics/logout", { method: "POST", body: JSON.stringify({}) }).catch(() => null);
+      if (!res?.ok || res.data?.ok !== true) {
+        adminState.signingOut = false;
+        adminState.error = "Could not sign out. Please try again.";
+        syncAutoRefresh();
+        repaint();
+        document.getElementById("btn-admin-logout")?.focus();
+        return;
+      }
       try {
         window.google?.accounts?.id?.disableAutoSelect();
       } catch {}
-      adminState.token = "";
-      adminState.config = { ...(adminState.config || {}), authenticated: false, user: null };
-      adminState.data = null;
-      window.ChaiAdminOnAuthChange?.(false);
-      repaint();
+      // The server cleared the session cookie. Reload to drop credentials and dashboard data from memory.
+      window.location.reload();
     });
 
     document.querySelectorAll("[data-admin-metric]").forEach((btn) => {

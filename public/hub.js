@@ -29,7 +29,7 @@ function extractRoomCodeFromLocation() {
 
 function buildJoinUrl(code) {
   const base = (state.serverInfo && state.serverInfo.baseUrl) || window.location.origin;
-  return `${base}/?room=${encodeURIComponent(code)}`;
+  return `${base}/?room=${encodeURIComponent(code)}&utm_source=invite`;
 }
 
 function displayJoinUrl(url) {
