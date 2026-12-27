@@ -9,7 +9,8 @@ from tests.frontend import JS, PUBLIC, SCRIPTS
 
 class TestScripts(unittest.TestCase):
     def test_every_script_is_loaded_and_app_js_comes_last(self):
-        self.assertEqual(sorted(SCRIPTS), sorted(p.name for p in PUBLIC.glob("*.js")))
+        on_other_pages = {"daily.js"}
+        self.assertEqual(sorted(SCRIPTS), sorted(p.name for p in PUBLIC.glob("*.js") if p.name not in on_other_pages))
         self.assertEqual(SCRIPTS[-1], "app.js")
 
     def test_no_two_scripts_declare_the_same_name(self):

@@ -199,6 +199,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── flag_bank.py            # 155 world country flags for Flag Quest
 │   ├── melody_bank.py          # 74 verified Hollywood, Bollywood & Telugu movie song clips
 │   ├── starshot_bank*.py       # 225 Shooting Stars prompts across core + packs 1–4
+│   ├── daily.py                # Today's Shooting Stars at /daily: three prompts a day to play alone
 │   ├── english_words.py        # 1,015 English Codenames words & 48 clue themes
 │   ├── telugu_words.py         # 808 Telugu Codenames words (English + Telugu script)
 │   └── telugu_clues.py         # 72 curated Telugu clue themes for Spymaster hints
@@ -210,6 +211,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── admin.js                # Unified Production Admin dashboard (Analytics, Releases & Issue Triage)
 │   ├── styles.css              # Light & dark themes and shared layout; games and features have their own .css
 │   ├── starshot.js             # Shooting Stars space-launch visuals & UI
+│   ├── daily.js, daily.css     # The /daily page (not loaded by index.html)
 │   ├── bubble-hop.js           # 60fps HTML5 Canvas Bubble Hop game
 │   ├── feedback.js             # Non-intrusive Help Me Improve drawer
 │   ├── audio.js                # Web Audio API synthesized sound effects
