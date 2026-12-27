@@ -875,8 +875,24 @@
           .join("")}
       </details>`;
 
+    const releaseLabels = {
+      testing: "Testing on Staging",
+      failed: "Failed on Staging",
+      ready: "Ready to approve",
+      publishing: "Publish is running",
+      "not-released": "Not released",
+    };
+    const renderReleaseState = (pr) => {
+      const { state = "", url = "" } = pr.release || {};
+      const label = releaseLabels[state];
+      if (!label) return `<span class="admin-meta-chip">Merged, not live yet</span>`;
+      return `<a class="admin-meta-chip admin-release-state is-${state}" href="${esc(url)}" target="_blank" rel="noopener">${label} ↗</a>`;
+    };
+
     const renderVersions = () => {
       const upToDate = sameVersion(stagingSha, gitSha);
+      const stagedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && pr.onStaging);
+      const approvalUrl = stagedPrs.find((pr) => pr.release?.state === "ready")?.release.url || dep.approvalUrl;
       return `
         <div class="admin-env-strip">
           <div class="admin-env-card ${stagingSha && !upToDate ? "is-active-stage" : ""}">
@@ -897,11 +913,21 @@
                   : `<strong>This version is not live yet</strong>`
               }
             </div>
+            ${
+              stagedPrs.length > 0
+                ? `<ul class="admin-env-prs" aria-label="PRs in this version">${stagedPrs
+                    .map(
+                      (pr) =>
+                        `<li><a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a> <span>${esc(pr.title)}</span> ${renderReleaseState(pr)}</li>`
+                    )
+                    .join("")}</ul>`
+                : ""
+            }
             <div class="admin-env-sub admin-env-sub-actions">
               ${stagingSha ? renderVersionIds("staging", ["Commit", stagingSha.slice(0, 7)]) : ""}
               ${
                 stagingSha && !upToDate
-                  ? `<a class="btn btn-teal btn-xs" href="${esc(dep.approvalUrl)}" target="_blank" rel="noopener">Approve on GitHub ↗</a>`
+                  ? `<a class="btn btn-teal btn-xs" href="${esc(approvalUrl)}" target="_blank" rel="noopener">Approve on GitHub ↗</a>`
                   : ""
               }
             </div>
@@ -1077,7 +1103,7 @@
                                  pr
                                    ? `<div class="admin-rel-pr-line">
                                         <a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a>
-                                        ${isMerged ? `<span class="admin-meta-chip">Merged, not live yet</span>` : pr.draft ? `<span class="admin-meta-chip">Draft</span>` : `<span class="admin-meta-chip">Ready</span>`}
+                                        ${isMerged ? renderReleaseState(pr) : pr.draft ? `<span class="admin-meta-chip">Draft</span>` : `<span class="admin-meta-chip">Ready</span>`}
                                         ${needsRework && !isMerged ? `<span class="admin-meta-chip">🔁 Rework PR</span>` : ""}
                                         ${pr.branch ? `<code class="admin-branch-code">${esc(pr.branch)}</code>` : ""}
                                       </div>`

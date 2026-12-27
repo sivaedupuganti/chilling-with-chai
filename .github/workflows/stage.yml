@@ -42,7 +42,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write # starts publish.yml, which waits for the owner
+      contents: read
+      issues: read # names the issues in the request's title
+      pull-requests: read
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/dispatches" -f ref=main -f "inputs[version]=$GITHUB_SHA"
+        run: |
+          title="$(python3 scripts/release_changes.py --title "$GITHUB_SHA" || true)"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/dispatches" -f ref=main -f "inputs[version]=$GITHUB_SHA" -f "inputs[title]=$title"
