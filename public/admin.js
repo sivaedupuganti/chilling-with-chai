@@ -126,6 +126,7 @@
         adminState.mounted &&
         adminState.config?.authenticated &&
         !adminState.busyKey &&
+        !document.activeElement?.matches?.("[data-reject-reason]") && // a redraw would interrupt a phone keyboard
         document.visibilityState !== "hidden"
       ) {
         fetchOverview({ silent: true });
@@ -137,8 +138,17 @@
     if (!adminState.mounted) return;
     const container = document.getElementById("admin-analytics-root");
     if (!container) return;
+    // Keep the cursor where Admin is typing a reason: the redraw replaces the text box.
+    const typing = document.activeElement?.matches?.("[data-reject-reason]") ? document.activeElement : null;
+    const cursor = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
     container.innerHTML = renderInner();
     bindInnerEvents();
+    const box = typing && document.getElementById(typing.id);
+    if (box) {
+      box.focus({ preventScroll: true });
+      box.setSelectionRange(...cursor);
+      box.scrollTop = typing.scrollTop;
+    }
     if (!adminState.loading && !adminState.config?.authenticated && adminState.config?.googleEnabled) {
       initGoogleSignInButton();
     }
@@ -1197,7 +1207,7 @@
           }
         </div>
 
-        <!-- Level 4: Done Requests (Bottom of Page, Collapsed by Default) -->
+        <!-- Level 4: Rejected Issues -->
         ${
           rejectedIssues.length
             ? `<div class="admin-panel admin-rejected-panel">
@@ -1228,6 +1238,8 @@
                </div>`
             : ""
         }
+
+        <!-- Level 5: Done Requests (Bottom of Page, Collapsed by Default) -->
         <div class="admin-panel admin-collapsible admin-done-panel ${adminState.doneExpanded ? "is-open" : ""}">
           <button type="button" id="btn-toggle-done" class="admin-collapse-trigger" aria-expanded="${adminState.doneExpanded}">
             <div class="admin-collapse-title-wrap">
@@ -1756,6 +1768,7 @@
         adminState.rejectingNum = Number(el.dataset.openReject);
         adminState.rejectReason = "";
         repaint();
+        document.querySelector("[data-reject-reason]")?.focus();
       })
     );
     document.querySelectorAll("[data-cancel-reject]").forEach((el) =>
@@ -1765,12 +1778,11 @@
         repaint();
       })
     );
-    document.querySelectorAll("[data-reject-reason]").forEach((el) => {
+    document.querySelectorAll("[data-reject-reason]").forEach((el) =>
       el.addEventListener("input", () => {
         adminState.rejectReason = el.value;
-      });
-      el.focus();
-    });
+      })
+    );
     document.querySelectorAll("[data-reject-form]").forEach((form) =>
       form.addEventListener("submit", (ev) => {
         ev.preventDefault();

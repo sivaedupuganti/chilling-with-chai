@@ -3,7 +3,10 @@
 import json
 import os
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
@@ -473,10 +476,6 @@ class TestGitHubFeedback(unittest.TestCase):
             self.assertTrue(pushed["upvotedByMe"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FakeRejectAPI(FakeGitHubAPI):
     """Adds closing/reopening, comments listing and open PRs to the issue mock."""
 
@@ -575,11 +574,46 @@ class TestRejectIssue(unittest.TestCase):
         api = FakeRejectAPI([{"number": 10, "title": "A"}])
         self.assertEqual(self._service(api).reopen_issue(10)[0], 409)
 
+    def test_a_reason_that_github_would_show_as_empty_is_refused(self):
+        api = FakeRejectAPI([{"number": 5, "title": "Idea"}])
+        for reason in ("<!-- cwc:rejected -->", " <!-- a\nb --> ", "<!-- never closed"):
+            self.assertEqual(self._service(api).reject_issue(5, reason)[0], 400, reason)
+        self.assertEqual(api.calls, [])
+        self.assertEqual(self._service(api).reject_issue(5, "Too niche <!-- cwc:rejected -->")[0], 200)
+        self.assertEqual(api.comments[5][0].count("<!--"), 1)
+
+    def test_trying_again_after_a_failed_closing_does_not_repeat_the_reason(self):
+        api = FakeRejectAPI([{"number": 9, "title": "B"}], fail={"close"})
+        svc = self._service(api)
+        self.assertGreaterEqual(svc.reject_issue(9, "Too niche")[0], 400)
+        api.fail = set()
+        self.assertEqual(svc.reject_issue(9, "Too niche")[0], 200)
+        self.assertEqual(len(api.comments[9]), 1)
+        self.assertEqual(api.issues[9]["state"], "closed")
+
     def test_endpoints_require_admin(self):
         import server.app as app_mod
 
-        handler = app_mod.GreatMindsHandler.__new__(app_mod.GreatMindsHandler)
-        self.assertTrue(callable(getattr(handler, "_current_admin")))
-        src = Path(app_mod.__file__).read_text()
-        block = src.split('"/api/analytics/issue-reject"', 1)[1].split("_send_json(200", 1)[0]
-        self.assertLess(block.index("_current_admin()"), block.index("reject_issue"))
+        server = app_mod.ArcadeHTTPServer(("127.0.0.1", 0), app_mod.GreatMindsHandler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with patch.object(app_mod.feedback_service, "reject_issue") as reject, patch.object(
+            app_mod.feedback_service, "reopen_issue"
+        ) as reopen:
+            for path in ("issue-reject", "issue-reopen"):
+                request = urllib.request.Request(
+                    f"http://127.0.0.1:{server.server_address[1]}/api/analytics/{path}",
+                    data=json.dumps({"issueNumber": 5, "reason": "no"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as refused:
+                    urllib.request.urlopen(request, timeout=5)
+                self.assertEqual(refused.exception.code, 401)
+                refused.exception.close()
+        reject.assert_not_called()
+        reopen.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

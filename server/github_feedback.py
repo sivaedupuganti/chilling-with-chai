@@ -1414,12 +1414,13 @@ class GitHubFeedbackService:
             return 400, {"error": "Valid issueNumber is required."}
         if num <= 0:
             return 400, {"error": "Valid issueNumber is required."}
-        clean = re.sub(r"[ \t]+", " ", str(reason or "").replace("\r", "")).strip()
+        # GitHub does not show HTML comments, so a reason made of them would be posted as an empty one.
+        visible = re.sub(r"<!--.*?(?:-->|$)", "", str(reason or "").replace("\r", ""), flags=re.S)
+        clean = re.sub(r"[ \t]+", " ", visible).strip()
         if not clean:
             return 400, {"error": "A reason is required. It will be visible on GitHub."}
         if len(clean) > MAX_REJECT_REASON:
             return 400, {"error": f"Keep the reason under {MAX_REJECT_REASON} characters."}
-        clean = clean.replace(REJECT_MARKER, "")
         if not is_github_write_configured():
             return 400, {"error": "GITHUB_TOKEN is not configured on this server; reject the issue directly on GitHub."}
 
@@ -1442,13 +1443,15 @@ class GitHubFeedbackService:
             if num in (pr.get("linkedIssueNumbers") or []):
                 return 409, {"error": f"Issue #{num} has an open pull request (#{pr.get('number')}). It was not rejected."}
 
-        body = f"{REJECT_INTRO}\n\n{clean}\n\n{REJECT_MARKER}"
-        c_status, c_data = self._github_request(
-            "POST", f"/repos/{repo}/issues/{num}/comments", payload={"body": body}, require_token=True, timeout=6.0
-        )
-        if c_status not in (200, 201):
-            msg = c_data.get("message") if isinstance(c_data, dict) else "Could not post the comment."
-            return (c_status if 400 <= c_status < 600 else 502), {"error": f"GitHub comment failed: {msg}. The issue was not rejected."}
+        # After a failed closing the reason is already there: trying again must not post it twice.
+        if self._find_reject_reason(repo, num) != clean:
+            body = f"{REJECT_INTRO}\n\n{clean}\n\n{REJECT_MARKER}"
+            c_status, c_data = self._github_request(
+                "POST", f"/repos/{repo}/issues/{num}/comments", payload={"body": body}, require_token=True, timeout=6.0
+            )
+            if c_status not in (200, 201):
+                msg = c_data.get("message") if isinstance(c_data, dict) else "Could not post the comment."
+                return (c_status if 400 <= c_status < 600 else 502), {"error": f"GitHub comment failed: {msg}. The issue was not rejected."}
         x_status, x_data = self._github_request(
             "PATCH",
             f"/repos/{repo}/issues/{num}",
