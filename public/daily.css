@@ -1,0 +1,108 @@
+/* Today's Shooting Stars (/daily). Colors come from the page shell in server/seo_pages.py. */
+.daily-step {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.daily-prompt {
+  margin: 0 0 6px;
+  font-size: clamp(1.4rem, 4.5vw, 1.9rem);
+  line-height: 1.25;
+}
+
+.daily-hint {
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+
+.daily-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.daily-input {
+  flex: 1 1 240px;
+  min-width: 0;
+  padding: 13px 16px;
+  border: 1.5px solid var(--muted);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.1rem;
+}
+
+.daily-input:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.daily-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-alt);
+  overflow-wrap: anywhere;
+}
+
+.daily-result strong {
+  font-size: 1.25rem;
+}
+
+.daily-stars {
+  font-size: 1.5rem;
+  letter-spacing: 2px;
+}
+
+.daily-total {
+  margin: 0 0 12px;
+  font-size: 1.15rem;
+}
+
+.daily-total strong {
+  font-size: 2.4rem;
+  line-height: 1;
+}
+
+.daily-share {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-alt);
+  color: var(--text);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.daily-whatsapp {
+  background: #15803d;
+}
+
+.daily-after {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.daily-after h2 {
+  margin: 0 0 6px;
+}
+
+.daily-after p {
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+
+/* The accent is too dark for a link on the dark page. */
+.seo-section p a {
+  color: var(--text);
+}

@@ -320,3 +320,42 @@ html[data-theme="dark"] .host-playing-badge {
   color: rgba(255, 255, 255, 0.78);
   margin-top: 2px;
 }
+
+/* --- Link to Today's Shooting Stars --- */
+.daily-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 18px;
+  padding: 12px 18px;
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-md);
+  background: var(--primary-soft);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.daily-banner > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.daily-banner strong,
+.daily-banner strong + span {
+  display: block;
+}
+
+.daily-banner strong + span {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.daily-banner-icon {
+  font-size: 1.6rem;
+}
+
+.daily-banner-go {
+  font-weight: 800;
+  color: var(--primary);
+  white-space: nowrap;
+}

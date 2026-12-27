@@ -359,6 +359,12 @@ function renderArcadeHub() {
         </form>
       </div>
 
+      <a class="daily-banner" href="/daily">
+        <span class="daily-banner-icon" aria-hidden="true">🚀</span>
+        <span><strong>Today's Shooting Stars</strong><span>On your own? Three quick prompts, new every day.</span></span>
+        <span class="daily-banner-go">Play →</span>
+      </a>
+
       <div class="arcade-ranking-bar">
         <div class="arcade-ranking-title">🔥 Popular Party Games</div>
         <span class="arcade-ranking-meta">Ranked by popularity • Updates daily</span>

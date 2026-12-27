@@ -652,6 +652,7 @@ def list_seo_sitemap_paths() -> List[Tuple[str, str, str]]:
         entries.append((f"/games/{slug}", "weekly", "0.9"))
     for key in OCCASION_PAGES:
         entries.append((f"/{key}", "weekly", "0.85"))
+    entries.append(("/daily", "daily", "0.9"))
     return entries
 
 
@@ -864,6 +865,7 @@ def _render_footer() -> str:
         f"<div><h4>By Occasion</h4><ul>{occasion_links}</ul></div>"
         '<div><h4>Arcade</h4><ul>'
         '<li><a href="/">☕ All Games Arcade Hub</a></li>'
+        '<li><a href="/daily">🚀 Today\'s Shooting Stars</a></li>'
         '<li><a href="/feedback">💬 Send Feedback</a></li>'
         "</ul></div>"
         "</div>"

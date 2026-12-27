@@ -25,7 +25,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from server import mind_dial
+from server import daily, mind_dial
 from server.auth import (
     ADMIN_INVITE_CODE,
     GOOGLE_CLIENT_ID,
@@ -1800,6 +1800,16 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if pathname == "/api/daily":
+            if not self._check_rate_limit("daily", self._client_ip(), 120, 60, strike=False):
+                return
+            day = daily.parse_day(parse_qs(parsed.query).get("date", [""])[0])
+            if not day:
+                self._send_json(400, {"error": "Today's prompts are only there today. Check the date of your device."})
+                return
+            self._send_json(200, {"date": day.isoformat(), "prompts": daily.public_prompts(day)})
+            return
+
         if pathname == "/api/room/preview":
             if not self._check_rate_limit("room_preview", self._client_ip(), 500, 60, strike=False):
                 return
@@ -2036,12 +2046,16 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self.wfile.write(raw)
             return
 
+        is_daily_page = pathname.rstrip("/") == daily.DAILY_PATH
         seo_route = get_seo_landing_route(pathname)
-        if seo_route:
-            if seo_route[0] == "game_not_found":
+        if seo_route or is_daily_page:
+            if seo_route and seo_route[0] == "game_not_found":
                 self.send_error(404, "Not found")
                 return
-            seo_html = render_seo_landing_page(pathname, base_url=PRODUCTION_URL)
+            if is_daily_page:
+                seo_html = stamp_asset_versions(daily.render_daily_page(base_url=PRODUCTION_URL))
+            else:
+                seo_html = render_seo_landing_page(pathname, base_url=PRODUCTION_URL)
             if seo_html is None:
                 self.send_error(404, "Not found")
                 return
@@ -2228,6 +2242,19 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             if ev == "visit":
                 store.record_device(body.get("visitorId"), attribution=attr)
             self._send_json(200, {"ok": True})
+            return
+
+        if pathname == "/api/daily/answer":
+            if not self._check_rate_limit("daily_answer", self._client_ip(), 60, 60, strike=False):
+                return
+            day, index = daily.parse_day(body.get("date")), body.get("index")
+            if not day:
+                self._send_json(400, {"error": "A new day has started. Reload the page for the new prompts."})
+                return
+            if type(index) is not int or not 0 <= index < daily.PROMPTS_PER_DAY or not str(body.get("answer") or "").strip():
+                self._send_json(400, {"error": "Type an answer first."})
+                return
+            self._send_json(200, daily.score_answer(day, index, body["answer"]))
             return
 
         # --- Track solo / standalone game play for daily popularity ranking ---

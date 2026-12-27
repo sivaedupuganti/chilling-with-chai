@@ -11,8 +11,9 @@ class TestStyles(unittest.TestCase):
         self.assertEqual(re.findall(r"\.(?:studio|cs|proposal)-[\w-]+", CSS), [])
 
     def test_every_stylesheet_is_loaded_and_closes_its_braces(self):
-        self.assertEqual(sorted(STYLESHEETS), sorted(p.name for p in PUBLIC.glob("*.css")))
-        for name in STYLESHEETS:
+        on_other_pages = {"daily.css"}
+        self.assertEqual(sorted(STYLESHEETS), sorted(p.name for p in PUBLIC.glob("*.css") if p.name not in on_other_pages))
+        for name in [*STYLESHEETS, *on_other_pages]:
             css = (PUBLIC / name).read_text(encoding="utf-8")
             self.assertEqual(css.count("{"), css.count("}"), name)
 
