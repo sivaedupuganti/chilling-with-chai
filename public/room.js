@@ -751,24 +751,14 @@ function bindRoomEvents(phase) {
   }
   if ((phase === "writing" || phase === "reveal") && state.room?.isHost && state.room?.currentPrompt?.audioUrl) {
     const pr = state.room.currentPrompt;
-    const statusEl = document.getElementById("host-audio-status");
-    const onAudioState = (st) => {
-      if (!statusEl) return;
-      if (st === "playing") statusEl.textContent = "🔊 Playing on Host screen…";
-      else if (st === "ended") statusEl.textContent = "Clip finished — tap Play Tune to replay";
-      else if (st === "blocked") statusEl.textContent = "Tap ▶ Play Tune to start audio on Host screen";
-    };
-    document.getElementById("btn-host-audio-play")?.addEventListener("click", () => {
-      playHostAudio(pr.audioUrl, pr.clipSeconds || 15, onAudioState);
-    });
-    document.getElementById("btn-host-audio-stop")?.addEventListener("click", () => {
-      stopHostAudio();
-      if (statusEl) statusEl.textContent = "Paused — tap ▶ Play Tune to play";
-    });
+    const play = () => playHostAudio(pr.audioUrl, pr.clipSeconds);
+    document.getElementById("btn-host-audio-play")?.addEventListener("click", play);
+    document.getElementById("btn-host-audio-stop")?.addEventListener("click", () => stopHostAudio("stopped"));
+    paintHostAudioCard();
     const promptKey = `${state.room.code}:${state.room.round}:${pr.id || pr.audioUrl}`;
     if (phase === "writing" && hostAudioLastPromptKey !== promptKey) {
       hostAudioLastPromptKey = promptKey;
-      playHostAudio(pr.audioUrl, pr.clipSeconds || 15, onAudioState);
+      play();
     }
   }
   if (phase === "lobby") {
@@ -812,6 +802,7 @@ function bindRoomEvents(phase) {
     });
     document.getElementById("btn-start-game")?.addEventListener("click", () => {
       window.soundFX.init();
+      primeHostAudio(state.room);
       sendAction({ type: "start_game" });
     });
   }
@@ -839,7 +830,10 @@ function bindRoomEvents(phase) {
       btn.addEventListener("click", () => sendAction({ type: "submit_answer", answer: btn.dataset.triviaIdx }));
     });
     document.getElementById("btn-unlock-answer")?.addEventListener("click", () => sendAction({ type: "unlock_answer" }));
-    document.getElementById("btn-skip-prompt")?.addEventListener("click", () => sendAction({ type: "skip_prompt" }));
+    document.getElementById("btn-skip-prompt")?.addEventListener("click", () => {
+      primeHostAudio(state.room);
+      sendAction({ type: "skip_prompt" });
+    });
     document.getElementById("btn-reveal-now")?.addEventListener("click", () => sendAction({ type: "reveal_now" }));
   }
 
@@ -889,7 +883,10 @@ function bindRoomEvents(phase) {
   }
 
   if (phase === "scored") {
-    document.getElementById("btn-next-round")?.addEventListener("click", () => sendAction({ type: "next_round" }));
+    document.getElementById("btn-next-round")?.addEventListener("click", () => {
+      primeHostAudio(state.room);
+      sendAction({ type: "next_round" });
+    });
   }
 
   if (phase === "finished") {

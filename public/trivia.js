@@ -66,47 +66,95 @@ function renderTriviaModifierPills(room) {
 }
 
 // --- Host-screen-only Song Preview Audio Controller ---
+// Every room update redraws the card, so what the clip is doing lives here and paintHostAudioCard() shows it.
 let hostAudioEl = null;
-let hostAudioStopTimer = null;
+let hostAudioUnlocked = false;
 let hostAudioLastPromptKey = "";
+let hostAudioStatus = "idle"; // idle, loading, playing, stopped, ended, blocked or failed
+let hostAudioClipSeconds = 15;
+let hostAudioRun = 0; // Goes up with every play and stop, so a late answer from an older play() is ignored.
 
-function stopHostAudio() {
-  if (hostAudioStopTimer) {
-    clearTimeout(hostAudioStopTimer);
-    hostAudioStopTimer = null;
+// 0.1 seconds of silence (8 kHz, 8 bit, mono).
+const SILENT_CLIP = `data:audio/wav;base64,UklGRkYDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSIDAACA${"gICA".repeat(267)}`;
+
+function getHostAudioEl() {
+  if (!hostAudioEl) {
+    hostAudioEl = new Audio();
+    hostAudioEl.preload = "auto";
+    hostAudioEl.addEventListener("timeupdate", () => {
+      if (hostAudioStatus !== "playing") return;
+      if (hostAudioEl.currentTime >= hostAudioClipSeconds) stopHostAudio("ended");
+      else paintHostAudioCard();
+    });
+    hostAudioEl.addEventListener("ended", () => {
+      if (hostAudioStatus === "playing") stopHostAudio("ended");
+    });
   }
+  return hostAudioEl;
+}
+
+// Browsers only allow sound that follows a tap. The clip arrives a moment after the host taps
+// Start or Next, so play silence during the tap: the same player may then start the clip itself.
+function primeHostAudio(room) {
+  if (hostAudioUnlocked || !room?.isHost || !room.settings?.audioMode) return;
+  const el = getHostAudioEl();
+  el.src = SILENT_CLIP;
+  el.play()?.then(() => { hostAudioUnlocked = true; }).catch(() => {});
+}
+
+function stopHostAudio(status = "idle") {
+  hostAudioRun += 1;
+  hostAudioStatus = status;
   if (hostAudioEl) {
     try {
       hostAudioEl.pause();
       hostAudioEl.currentTime = 0;
     } catch {}
   }
+  paintHostAudioCard();
 }
 
-function playHostAudio(url, clipSeconds = 15, onStateChange = null) {
+function playHostAudio(url, clipSeconds = 15) {
   if (!url) return;
-  stopHostAudio();
-  if (!hostAudioEl) {
-    hostAudioEl = new Audio();
-    hostAudioEl.preload = "auto";
-  }
-  if (hostAudioEl.src !== url) {
-    hostAudioEl.src = url;
-  }
-  hostAudioEl.currentTime = 0;
-  const durMs = Math.max(5, Math.min(30, Number(clipSeconds || 15))) * 1000;
-  const p = hostAudioEl.play();
-  if (p && typeof p.then === "function") {
-    p.then(() => {
-      if (onStateChange) onStateChange("playing");
-      hostAudioStopTimer = setTimeout(() => {
-        stopHostAudio();
-        if (onStateChange) onStateChange("ended");
-      }, durMs);
-    }).catch(() => {
-      if (onStateChange) onStateChange("blocked");
-    });
-  }
+  stopHostAudio("loading");
+  const run = hostAudioRun;
+  const el = getHostAudioEl();
+  if (el.src !== url) el.src = url;
+  hostAudioClipSeconds = Math.max(5, Math.min(30, Number(clipSeconds || 15)));
+  const settle = (status) => {
+    if (run !== hostAudioRun) return;
+    hostAudioStatus = status;
+    paintHostAudioCard();
+  };
+  Promise.resolve(el.play()).then(
+    () => settle("playing"),
+    (err) => settle(err?.name === "NotAllowedError" ? "blocked" : "failed")
+  );
+}
+
+function paintHostAudioCard() {
+  const card = document.getElementById("host-audio-card");
+  if (!card) return;
+  const playing = hostAudioStatus === "playing";
+  const blocked = hostAudioStatus === "blocked";
+  const button = card.dataset.playLabel;
+  const played = playing ? Math.min(hostAudioEl.currentTime, hostAudioClipSeconds) : 0;
+  card.classList.toggle("needs-tap", blocked);
+  card.classList.toggle("tint-amber", blocked);
+  card.classList.toggle("tint-indigo", !blocked);
+  document.getElementById("host-audio-status").textContent = {
+    idle: "Plays on the Host screen only",
+    loading: "Loading the clip…",
+    playing: "🔊 Playing on the Host screen…",
+    stopped: `Stopped. Tap ${button} to hear it again`,
+    ended: `Clip finished. Tap ${button} to hear it again`,
+    blocked: `🔇 Your browser blocked the sound. Tap ${button} so everyone can hear it!`,
+    failed: `The clip did not load. Tap ${button} to try again`,
+  }[hostAudioStatus];
+  document.getElementById("host-audio-fill").style.width = `${(played / hostAudioClipSeconds) * 100}%`;
+  document.getElementById("host-audio-left").textContent = playing
+    ? `${Math.ceil(hostAudioClipSeconds - played)}s left`
+    : `${card.dataset.clipSeconds}s clip`;
 }
 
 function renderHostAudioCard(room, isReveal = false) {
@@ -124,16 +172,21 @@ function renderHostAudioCard(room, isReveal = false) {
       </div>
     `;
   }
-  const secs = Number(pr.clipSeconds || 15);
+  const label = isReveal ? "▶\u00a0Replay\u00a0Song" : "▶\u00a0Play\u00a0Tune";
+  const title = isReveal && pr.songTitle ? `${pr.songTitle}${pr.artistName ? ` — ${pr.artistName}` : ""}` : "Host Screen Audio";
   return `
-    <div class="tint-card tint-indigo" style="margin:0 auto 10px;padding:12px 16px;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;max-width:560px;width:100%;">
-      <div style="display:flex;flex-direction:column;gap:2px;">
-        <strong style="font-size:0.9rem;">🎵 ${isReveal && pr.songTitle ? `${esc(pr.songTitle)}${pr.artistName ? ` — ${esc(pr.artistName)}` : ""}` : "Host Screen Audio"}</strong>
-        <span id="host-audio-status" style="font-size:0.76rem;color:var(--tint-ink);">${secs}s song preview • plays on Host screen only</span>
+    <div id="host-audio-card" class="tint-card tint-indigo host-audio-card" data-play-label="${label}" data-clip-seconds="${Number(pr.clipSeconds || 15)}">
+      <div class="host-audio-text">
+        <strong>🎵 ${esc(title)}</strong>
+        <span id="host-audio-status" role="status"></span>
       </div>
-      <div style="display:flex;gap:6px;">
-        <button type="button" id="btn-host-audio-play" class="btn btn-gold btn-sm">▶ ${isReveal ? "Replay Song" : "Play Tune"}</button>
+      <div class="host-audio-buttons">
+        <button type="button" id="btn-host-audio-play" class="btn btn-gold btn-sm">${label}</button>
         <button type="button" id="btn-host-audio-stop" class="btn btn-ghost btn-sm">⏹ Stop</button>
+      </div>
+      <div class="host-audio-progress" aria-hidden="true">
+        <div class="host-audio-bar"><div id="host-audio-fill" class="host-audio-fill"></div></div>
+        <span id="host-audio-left" class="host-audio-left"></span>
       </div>
     </div>
   `;
