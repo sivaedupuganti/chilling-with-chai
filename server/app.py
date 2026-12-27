@@ -186,7 +186,7 @@ subscribers: Dict[str, List[Tuple[str, "queue.Queue"]]] = {}
 sse_ip_counts: Dict[str, int] = {}
 SERVER_STARTED_AT = time.time()
 RECENT_PLAY_SECONDS = 15 * 60
-# Browsers replace a stream that was silent for STREAM_SILENT_MS (public/app.js), so keep this well below it.
+# Browsers replace a stream that was silent for STREAM_SILENT_MS (public/connection.js), so keep this well below it.
 SSE_PING_SECONDS = 5
 is_draining = False
 

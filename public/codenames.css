@@ -597,7 +597,7 @@
   }
   /* Keep each word on one line: shrink a wide word to its card, then narrow
      the letters of the few that would get too small to read. --cn-ems is the
-     width of the widest word (codenamesWordEms in app.js). */
+     width of the widest word (codenamesWordEms in codenames.js). */
   .cn-word-en,
   .cn-word-te {
     --cn-smallest: 9px;

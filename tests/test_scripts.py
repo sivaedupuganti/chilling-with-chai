@@ -13,7 +13,7 @@ class TestScripts(unittest.TestCase):
         self.assertEqual(SCRIPTS[-1], "app.js")
 
     def test_no_two_scripts_declare_the_same_name(self):
-        names = re.findall(r"^(?:async function|function|const|let|class) (\w+)", JS, re.M)
+        names = re.findall(r"^(?:async function|function|const|let|var|class) (\w+)", JS, re.M)
         self.assertGreater(len(names), 100)
         self.assertEqual([name for name, count in Counter(names).items() if count > 1], [])
 
