@@ -1,5 +1,6 @@
 import os
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from server import app as app_mod
@@ -83,6 +84,19 @@ class TestMinimumPlayers(unittest.TestCase):
                 self.assertNotIn("waitingForPlayers", room)
                 self.assertEqual(room["round"], 1)
                 self.assertEqual(len(room["players"]), players)
+
+    def test_switching_games_leaves_the_pause_behind(self):
+        room = self._room("quick-bluff", 3)
+        self.assertEqual(self._act("start_game")[0], 200)
+        self._act("leave_room", "mp-2")
+        self.assertTrue(room["waitingForPlayers"])
+        self.assertEqual(self._act("switch_game", gameId="great-minds")[0], 200)
+        self.assertNotIn("waitingForPlayers", room)
+        self.assertEqual(self._act("start_game")[0], 200)
+
+    def test_the_rocket_launch_does_not_hide_the_pause(self):
+        app_js = (Path(__file__).resolve().parent.parent / "public" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('phase === "reveal" && !state.room.waitingForPlayers', app_js)
 
 
 if __name__ == "__main__":

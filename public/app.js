@@ -205,7 +205,7 @@ function renderView(root) {
     }
     stopBubbleGame();
     mpBubbleWord = "";
-    if (state.room.template === "starshot" && phase === "reveal") {
+    if (state.room.template === "starshot" && phase === "reveal" && !state.room.waitingForPlayers) {
       const ssKey = `${state.room.code}:${state.room.round}`;
       const existingCanvas = document.getElementById("starshot-canvas");
       if (existingCanvas && activeStarshotLaunch && activeStarshotKey === ssKey && activeStarshotLaunch.canvas === existingCanvas) {

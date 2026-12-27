@@ -1562,6 +1562,7 @@ def switch_room_game(room: Dict, game_config: Dict) -> None:
     )
     for key in game_keys:
         room[key] = fresh[key]
+    room.pop("waitingForPlayers", None)
     if (room.get("seenCards") or {}).get(room["gameId"]):
         room["deck"] = build_room_deck(room)
     room["lastRoundEndsAt"] = None
