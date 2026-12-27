@@ -81,6 +81,8 @@ class TestSeoLandingPages(unittest.TestCase):
 
                 # Dark mode CSS support
                 self.assertIn('html[data-theme="dark"]', text)
+                self.assertIn('<header class="topbar">', text)
+                self.assertNotIn(">Dark Mode<", text)
 
                 # Valid JSON-LD with FAQPage + VideoGame
                 m = re.search(r'<script type="application/ld\+json">(.*?)</script>', text, re.S)
