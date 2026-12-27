@@ -1902,6 +1902,34 @@ html[data-theme="dark"] .btn-sms:hover {
   gap: 12px;
 }
 
+.winner-share-actions .btn-whatsapp {
+  flex: 1 1 100%;
+}
+
+.own-game-card,
+.after-game {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+
+.own-game-card {
+  padding: 16px;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-border);
+  border-radius: var(--radius-xl);
+  color: var(--ink);
+}
+
+.own-game-card span {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
 .winner-card-canvas {
   width: 100%;
   height: auto;

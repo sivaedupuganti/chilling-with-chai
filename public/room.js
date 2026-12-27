@@ -898,6 +898,7 @@ function bindRoomEvents(phase) {
 
   if (phase === "finished") {
     const finishedRoom = state.room;
+    bindAfterGameEvents(finishedRoom);
     const canvas = document.getElementById("winner-card-canvas");
     if (canvas && finishedRoom) {
       drawWinnerCardCanvas(canvas, finishedRoom);

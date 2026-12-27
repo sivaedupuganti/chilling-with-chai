@@ -15,6 +15,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from server import most_likely
 from server.live_validator import verified_cache
 from server.prompts import create_shuffled_deck
+from server.seo_pages import resolve_seo_game_slug
 from server.spell_fix import US_UK_VARIANTS, are_oov_spelling_matches, fix_answer_spelling
 from server.starshot_bank import (
     STARSHOT_QUESTIONS,
@@ -412,6 +413,7 @@ def add_or_reconnect_player(room: Dict, player_id: str, name: str) -> Dict:
         if p["id"] == player_id:
             p["name"] = clean_name
             p["connected"] = True
+            p.pop("left", None)
             room["updatedAt"] = _now_ms()
             return p
 
@@ -484,6 +486,25 @@ def trivia_can_answer(room: Dict, player: Dict) -> bool:
     if s.get("scribeMode") and player.get("teamRole") != "scribe":
         return False
     return True
+
+
+def leave_finished_game(room: Dict, player_id: str) -> bool:
+    """Someone leaves the final screen: keep their result there until the room plays again."""
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if room["phase"] != Phases.FINISHED or not player:
+        return False
+    if all(p["id"] == player_id or p.get("left") for p in room["players"]):
+        _drop_left_players(room)
+        return False
+    player["left"] = True
+    player["connected"] = False
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def _drop_left_players(room: Dict) -> None:
+    for pid in [p["id"] for p in room["players"] if p.get("left")]:
+        remove_player(room, pid)
 
 
 def remove_player(room: Dict, player_id: str) -> None:
@@ -619,6 +640,7 @@ def auto_play_bots_for_phase(room: Dict) -> None:
 
 
 def start_round(room: Dict) -> None:
+    _drop_left_players(room)
     room["round"] += 1
     room["phase"] = Phases.WRITING
     room["groups"] = []
@@ -1384,6 +1406,7 @@ def finalize_round_scores(room: Dict) -> bool:
 
 
 def reset_game(room: Dict) -> None:
+    _drop_left_players(room)
     room["phase"] = Phases.LOBBY
     room["round"] = 0
     room["currentPrompt"] = None
@@ -1423,6 +1446,7 @@ def reset_game(room: Dict) -> None:
 
 def switch_room_game(room: Dict, game_config: Dict) -> None:
     """Switch a room to another game while keeping host and seated players intact."""
+    _drop_left_players(room)
     fresh = create_room(room["code"], room["hostId"], game_config=game_config)
     game_keys = (
         "gameId",
@@ -1666,6 +1690,7 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         "gameTitle": room.get("gameTitle", "Great Minds"),
         "gameIcon": room.get("gameIcon", "🧠"),
         "gameTagline": room.get("gameTagline", ""),
+        "gamePage": f"/games/{slug}" if (slug := resolve_seo_game_slug(room.get("gameId", ""))) else "/",
         "minPlayers": required_players(room),
         "template": template,
         "theme": room.get("theme", "midnight"),
