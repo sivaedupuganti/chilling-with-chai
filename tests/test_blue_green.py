@@ -111,7 +111,7 @@ class TestBlueGreenDeployment(unittest.TestCase):
         ):
             with self.subTest(game_id=game_id):
                 cfg = app_mod.store.get_game(game_id)["live"]
-                cfg["title"] = old_title
+                cfg.update(title=old_title, tagline="Old tagline")
                 room = create_room(code, "host", cfg)
                 player = add_or_reconnect_player(room, "spy", "Spy")
                 start_round(room)
@@ -132,6 +132,7 @@ class TestBlueGreenDeployment(unittest.TestCase):
                 payload = serialize_room_for_client(resumed, "spy")
                 self.assertEqual((payload["gameId"], payload["gameTitle"], payload["gamePage"]),
                                  (game_id, new_title, game_page))
+                self.assertEqual(payload["gameTagline"], "One-word clues. Race to find your team’s words.")
                 self.assertEqual(payload["phase"], Phases.WRITING)
 
     def test_rooms_move_to_the_live_version_and_back_after_a_rollback(self):

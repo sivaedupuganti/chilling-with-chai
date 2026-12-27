@@ -378,7 +378,7 @@ class TestCodeRushCatalogRename(unittest.TestCase):
                 game = next(item for item in saved_data["games"] if item["id"] == game_id)
                 game["slug"] = game_id
                 for cfg in (game["live"], game["draft"]):
-                    cfg.update(slug=game_id, title=old_title)
+                    cfg.update(slug=game_id, title=old_title, tagline="Old tagline")
                     cfg["settings"]["timerSeconds"] = 73
                 game["history"] = [{"version": 1, "config": copy.deepcopy(game["live"])}]
             path.write_text(json.dumps(saved_data), encoding="utf-8")
@@ -393,6 +393,7 @@ class TestCodeRushCatalogRename(unittest.TestCase):
                     after = migrated.get_game(game_id)
                     for cfg in (after["live"], after["draft"], after["history"][0]["config"]):
                         self.assertEqual((cfg["id"], cfg["slug"], cfg["title"]), (game_id, slug, new_title))
+                        self.assertEqual(cfg["tagline"], "One-word clues. Race to find your team’s words.")
                         self.assertEqual(cfg["template"], "codenames")
                         self.assertEqual(cfg["content"], before["live"]["content"])
                         self.assertEqual(cfg["settings"]["timerSeconds"], 73)

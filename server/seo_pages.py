@@ -12,6 +12,8 @@ import html
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
+from server.store import CODE_RUSH_TAGLINE
+
 
 DEFAULT_ORIGIN = "https://chillinwithchai.fun"
 DEFAULT_OG_IMAGE_PATH = "/og-card.png?v=3"
@@ -85,7 +87,7 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
             "Play Code Rush free online with separate Spymaster and Operative views on phones "
             "plus a shared TV board. 1,000+ words, zero downloads, up to 40 players."
         ),
-        "tagline": "Classic two-team word association with private Spymaster keys on your phone and a clean TV board.",
+        "tagline": CODE_RUSH_TAGLINE,
         "players": "4–40 players",
         "duration": "15–25 min",
         "genre": "Team word association game",
@@ -128,7 +130,7 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
             "Play Telugu Code Rush free online with family and friends! Bilingual Telugu script + "
             "transliteration cards, private Spymaster phone views, TV board, and up to 40 players."
         ),
-        "tagline": "Two-team Telugu word association built for multi-generational family game nights.",
+        "tagline": CODE_RUSH_TAGLINE,
         "players": "4–40 players",
         "duration": "15–25 min",
         "genre": "Telugu team word game",

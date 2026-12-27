@@ -124,6 +124,7 @@ class TestSeoLandingPages(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertIn(f'<meta property="og:title" content="Play {title}', raw.decode())
                 self.assertIn(f'data-start-game="{game_id}"', raw.decode())
+                self.assertIn("One-word clues. Race to find your team’s words.", raw.decode())
                 self.assertNotIn("Codenames", raw.decode())
 
                 # The arcade's launch route still uses the original game ID.

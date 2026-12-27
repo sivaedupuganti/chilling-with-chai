@@ -44,6 +44,8 @@ TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", 
 
 CODE_RUSH_TITLES = {"english-codenames": "Code Rush", "telugu-codenames": "తెలుగు Code Rush"}
 
+CODE_RUSH_TAGLINE = "One-word clues. Race to find your team’s words."
+
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
 
 # Curated starting order for daily popularity ranking.
@@ -476,7 +478,7 @@ def _default_games() -> List[Dict]:
         "id": "english-codenames",
         "slug": "code-rush",
         "title": CODE_RUSH_TITLES["english-codenames"],
-        "tagline": "Classic two-team word association! Separate views for Spymaster (full color key) and Operatives with 1,000+ words.",
+        "tagline": CODE_RUSH_TAGLINE,
         "icon": "🕵️",
         "template": "codenames",
         "theme": "ocean",
@@ -495,7 +497,7 @@ def _default_games() -> List[Dict]:
         "id": "telugu-codenames",
         "slug": "telugu-code-rush",
         "title": CODE_RUSH_TITLES["telugu-codenames"],
-        "tagline": "Two teams guess Telugu words written in English! Separate views for Spymaster (full color key) and Team Members.",
+        "tagline": CODE_RUSH_TAGLINE,
         "icon": "🕵️",
         "template": "codenames",
         "theme": "coral",
@@ -677,9 +679,10 @@ class ArcadeStore:
                                 # Keep saved settings and word banks, including versions a host can restore.
                                 configs = [g["live"], g["draft"]]
                                 configs.extend(version["config"] for version in g.get("history", []))
+                                branding = dict(slug=slug, title=CODE_RUSH_TITLES[gid], tagline=CODE_RUSH_TAGLINE)
                                 for cfg in configs:
-                                    if cfg.get("slug") != slug or cfg.get("title") != CODE_RUSH_TITLES[gid]:
-                                        cfg.update(slug=slug, title=CODE_RUSH_TITLES[gid])
+                                    if any(cfg.get(key) != value for key, value in branding.items()):
+                                        cfg.update(branding)
                                         added = True
                                 if g.get("live", {}).get("minPlayers", 0) < 4:
                                     g.setdefault("live", {})["minPlayers"] = 4

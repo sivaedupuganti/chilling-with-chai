@@ -109,7 +109,7 @@ from server.seo_pages import (
     list_seo_sitemap_paths,
     render_seo_landing_page,
 )
-from server.store import ADMIN_EMAIL, CODE_RUSH_TITLES, THEMES, store
+from server.store import ADMIN_EMAIL, CODE_RUSH_TAGLINE, CODE_RUSH_TITLES, THEMES, store
 
 PUBLIC_DIR = ROOT_DIR / "public"
 PORT = int(os.environ.get("PORT", "3000"))
@@ -254,6 +254,7 @@ def get_or_restore_room(code: str) -> Optional[Dict]:
         # A room handed off from the previous release can still carry its old display name.
         if title := CODE_RUSH_TITLES.get(restored.get("gameId")):
             restored["gameTitle"] = title
+            restored["gameTagline"] = CODE_RUSH_TAGLINE
         rooms[clean] = restored
         return restored
     return None
