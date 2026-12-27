@@ -653,16 +653,30 @@
       }
     });
 
+    const closedByNum = new Map();
+    closedIssues.forEach((ci) => {
+      if (Number(ci.number || 0) > 0) closedByNum.set(Number(ci.number), ci);
+    });
+    const closedIssuesForPr = (pr) => issueNumbersForPr(pr).filter((n) => closedByNum.has(n)).map((n) => closedByNum.get(n));
+
+    // Merging closes the issue, but the work is only done once a version that has it is live.
+    const isWaitingForLive = (pr) => pr.live === false;
+    mergedPrs.filter(isWaitingForLive).forEach((pr) => {
+      const [issue, ...otherIssues] = closedIssuesForPr(pr);
+      pipelineRows.push({ issue: issue || { title: pr.title }, pr, otherIssues, stage: "merged" });
+    });
+
     // Work is tracked by issue, so a PR without an open issue is a mistake to fix, not a row.
     const orphanPrs = openPrs.filter((pr) => !rowByPrNum.has(Number(pr.number)));
 
     const stageOf = (row) => {
+      if (row.stage === "merged") return "merged";
       if (row.pr) return "pr";
       if (row.issue?.claim?.owner) return "claimed";
       return "prioritized";
     };
 
-    const stageRank = { pr: 0, claimed: 1, prioritized: 2 };
+    const stageRank = { merged: -1, pr: 0, claimed: 1, prioritized: 2 };
     const priorityRank = (issue) => {
       if (!issue) return 99;
       const p = String(issue.priority || "").toUpperCase();
@@ -714,6 +728,7 @@
 
     const stageCounts = {
       all: pipelineRows.length,
+      merged: pipelineRows.filter((r) => r.stage === "merged").length,
       claimed: pipelineRows.filter((r) => r.stage === "claimed").length,
       pr: pipelineRows.filter((r) => r.stage === "pr").length,
       prioritized: pipelineRows.filter((r) => r.stage === "prioritized").length,
@@ -736,20 +751,16 @@
         : olderIssues.filter((i) => i.kind === adminState.olderKindFilter);
 
     // Build unified Done list (pair merged PRs with closed issues to avoid duplicates)
-    const closedByNum = new Map();
-    closedIssues.forEach((ci) => {
-      if (Number(ci.number || 0) > 0) closedByNum.set(Number(ci.number), ci);
-    });
     const pairedClosedNums = new Set();
     const doneItems = [];
 
     mergedPrs.forEach((pr) => {
-      const linkedNums = issueNumbersForPr(pr).filter((n) => closedByNum.has(n));
-      const linkedIssue = linkedNums.length > 0 ? closedByNum.get(linkedNums[0]) : null;
-      linkedNums.forEach((n) => pairedClosedNums.add(n));
+      const [linkedIssue = null, ...otherIssues] = closedIssuesForPr(pr);
+      issueNumbersForPr(pr).forEach((n) => pairedClosedNums.add(n));
+      if (isWaitingForLive(pr)) return;
       doneItems.push({
         issue: linkedIssue,
-        otherIssues: linkedNums.slice(1).map((n) => closedByNum.get(n)),
+        otherIssues,
         pr,
         title: linkedIssue?.title || pr.title,
         summary: linkedIssue?.summary || pr.summary || "",
@@ -814,6 +825,7 @@
         { idx: 1, key: "prioritized", label: "Prioritized" },
         { idx: 2, key: "claimed", label: "Claimed" },
         { idx: 3, key: "pr", label: "PR" },
+        { idx: 4, key: "merged", label: "Merged" },
       ];
       const stepIdx = steps.find((st) => st.key === stage)?.idx || 1;
       return `
@@ -959,12 +971,13 @@
           <div class="admin-panel-head">
             <div>
               <h2>Work in Progress <span class="admin-count-pill">${pipelineRows.length}</span></h2>
-              <p class="admin-panel-sub">Every issue being worked on: who claimed it, and its PR. Merged work goes to Staging by itself.</p>
+              <p class="admin-panel-sub">Every issue being worked on: who claimed it, and its PR. Merged work goes to Staging by itself and stays here until it is live.</p>
             </div>
             ${
               pipelineRows.length > 0
                 ? `<div class="admin-filter-pills" role="group" aria-label="Filter pipeline by stage">
                      <button type="button" class="admin-filter-pill ${activeFilter === "all" ? "is-active" : ""}" data-pipeline-filter="all">All (${stageCounts.all})</button>
+                     ${stageCounts.merged > 0 ? `<button type="button" class="admin-filter-pill ${activeFilter === "merged" ? "is-active" : ""}" data-pipeline-filter="merged">Not live yet (${stageCounts.merged})</button>` : ""}
                      ${stageCounts.pr > 0 ? `<button type="button" class="admin-filter-pill ${activeFilter === "pr" ? "is-active" : ""}" data-pipeline-filter="pr">PR Open (${stageCounts.pr})</button>` : ""}
                      ${stageCounts.claimed > 0 ? `<button type="button" class="admin-filter-pill ${activeFilter === "claimed" ? "is-active" : ""}" data-pipeline-filter="claimed">Claimed (${stageCounts.claimed})</button>` : ""}
                      ${stageCounts.prioritized > 0 ? `<button type="button" class="admin-filter-pill ${activeFilter === "prioritized" ? "is-active" : ""}" data-pipeline-filter="prioritized">Prioritized (${stageCounts.prioritized})</button>` : ""}
@@ -996,20 +1009,23 @@
                              issue?.needsRework ||
                                (issue?.labels || []).some((l) => String(l).toLowerCase() === "needs-rework")
                            );
-                           const canLabel = Boolean(fb.githubConfigured) && num > 0;
+                           const isMerged = stage === "merged";
+                           const canLabel = Boolean(fb.githubConfigured) && num > 0 && !isMerged;
                            const isIssueBusy = num > 0 && adminState.busyKey === `issue-${num}`;
 
                            const itemCell = `<div class="admin-rel-meta">
                                   ${
                                     num > 0
                                       ? `<a href="${esc(issue.url)}" target="_blank" rel="noopener"><strong>#${esc(num)}</strong> ↗</a>`
+                                      : isMerged
+                                      ? ""
                                       : `<strong>Local</strong>`
                                   }
-                                  <span class="admin-fb-kind ${issue.kind === "bug" ? "is-bug" : "is-feat"}">${issue.kind === "bug" ? "🐞 Bug" : "✨ Idea"}</span>
+                                  ${isMerged && !issue.kind ? "" : `<span class="admin-fb-kind ${issue.kind === "bug" ? "is-bug" : "is-feat"}">${issue.kind === "bug" ? "🐞 Bug" : "✨ Idea"}</span>`}
                                   ${needsRework && !pr ? `<span class="admin-prio-pill is-rework">🔁 Rework requested</span>` : ""}
                                   ${issue.game ? `<span class="admin-meta-chip">${esc(issue.game)}</span>` : ""}
                                   ${renderClaimChip(issue)}
-                                  <span class="admin-muted">👍 ${esc(issue.votes || 1)}</span>
+                                  ${isMerged ? "" : `<span class="admin-muted">👍 ${esc(issue.votes || 1)}</span>`}
                                 </div>
                                 <div class="admin-rel-title">${esc(issue.title)}</div>
                                 ${otherIssues
@@ -1046,9 +1062,11 @@
                                         ? `<span class="admin-prio-pill is-p1">⚡ P1</span>`
                                         : isPrio
                                         ? `<span class="admin-safe-deploy-pill">✓ Prioritized</span>`
+                                        : isMerged
+                                        ? `<span class="admin-muted">—</span>`
                                         : `<span class="admin-meta-chip">Unlabeled</span>`
                                     }
-                                    ${num > 0 ? `<a class="admin-muted-link" href="${esc(issue.url)}" target="_blank" rel="noopener">Edit on GitHub ↗</a>` : ""}
+                                    ${num > 0 && !isMerged ? `<a class="admin-muted-link" href="${esc(issue.url)}" target="_blank" rel="noopener">Edit on GitHub ↗</a>` : ""}
                                   </div>`
                              : `<span class="admin-muted">—</span>`;
 
@@ -1059,8 +1077,8 @@
                                  pr
                                    ? `<div class="admin-rel-pr-line">
                                         <a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a>
-                                        ${pr.draft ? `<span class="admin-meta-chip">Draft</span>` : `<span class="admin-meta-chip">Ready</span>`}
-                                        ${needsRework ? `<span class="admin-meta-chip">🔁 Rework PR</span>` : ""}
+                                        ${isMerged ? `<span class="admin-meta-chip">Merged, not live yet</span>` : pr.draft ? `<span class="admin-meta-chip">Draft</span>` : `<span class="admin-meta-chip">Ready</span>`}
+                                        ${needsRework && !isMerged ? `<span class="admin-meta-chip">🔁 Rework PR</span>` : ""}
                                         ${pr.branch ? `<code class="admin-branch-code">${esc(pr.branch)}</code>` : ""}
                                       </div>`
                                    : `<span class="admin-muted">${
@@ -1144,7 +1162,7 @@
               <span class="admin-collapse-chevron" aria-hidden="true">${adminState.doneExpanded ? "▾" : "▸"}</span>
               <div>
                 <h2>Done Requests <span class="admin-count-pill">${doneItems.length}</span></h2>
-                <p class="admin-panel-sub">Closed issues and merged pull requests. They are live once you approve a version that has them.</p>
+                <p class="admin-panel-sub">Closed issues, and merged pull requests that are live.</p>
               </div>
             </div>
             <span class="admin-collapse-hint">${adminState.doneExpanded ? "Hide" : "Expand"}</span>
@@ -1154,7 +1172,7 @@
               ? `<div class="admin-collapse-body">
                    ${
                      doneItems.length === 0
-                       ? `<div class="admin-empty">No completed issues or merged pull requests yet.</div>`
+                       ? `<div class="admin-empty">Nothing is done yet.</div>`
                        : `<div class="admin-done-list">
                             ${doneItems
                               .map((item) => {

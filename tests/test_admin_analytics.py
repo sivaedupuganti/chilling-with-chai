@@ -243,9 +243,27 @@ class TestAdminAnalytics(unittest.TestCase):
             self.assertEqual(len(ov["deployment"]["mergedPrs"]), 1)
             self.assertEqual(ov["deployment"]["mergedPrs"][0]["number"], 3)
             self.assertEqual(ov["deployment"]["mergedPrs"][0]["mergedAt"], "2026-12-26T03:20:00Z")
+            self.assertTrue(ov["deployment"]["mergedPrs"][0]["live"])
             self.assertEqual(len(ov["feedback"]["closedIssues"]), 1)
             self.assertEqual(ov["feedback"]["closedIssues"][0]["number"], 1)
 
+
+    def test_merged_work_is_done_only_once_it_is_live(self):
+        merged = [
+            {"number": 9, "sha": "c" * 40, "mergedAt": "2026-12-27T07:58:35Z"},
+            {"number": 8, "sha": "b" * 40, "mergedAt": "2026-12-27T07:39:50Z"},
+            {"number": 7, "sha": "a" * 40, "mergedAt": "2026-12-27T06:37:35Z"},
+        ]
+
+        def live(sha):
+            return [pr["number"] for pr in app_mod.with_live_flags(merged, sha) if pr["live"]]
+
+        self.assertEqual(live("c" * 40), [9, 8, 7])
+        self.assertEqual(live("b" * 40), [8, 7])
+        self.assertEqual(live("a" * 7), [7])  # after going back to an older version
+        self.assertEqual(live("d" * 40), [9, 8, 7])
+        self.assertEqual(live(""), [9, 8, 7])
+        self.assertNotIn("live", merged[0])  # the list is shared with the cache
 
     def test_admin_issue_priority_labeling_endpoint(self):
         st_login, login_raw, _ = self._invoke(
