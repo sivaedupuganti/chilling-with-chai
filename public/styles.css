@@ -1800,12 +1800,43 @@ html[data-theme="dark"] .tint-indigo {
 /* =========================================================
    Victory
    ========================================================= */
+/* The same night sky in light and dark mode, like the card that gets shared. */
 .victory-card {
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 18px 28px;
+  border-radius: var(--radius-xl);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background:
+    radial-gradient(circle at 50% 30%, rgba(251, 191, 36, 0.28), transparent 60%),
+    radial-gradient(circle at 0 100%, rgba(236, 72, 153, 0.22), transparent 55%),
+    linear-gradient(180deg, #1b1145, #0b1020);
+  box-shadow: var(--shadow-card);
+  color: #ffffff;
+}
+
+.victory-game {
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #c7d2fe;
+}
+
+.victory-card .winner-title {
+  color: #fcd34d;
+  overflow-wrap: anywhere;
+}
+
+.victory-stat {
+  margin: 0;
+  color: #e2e8f0;
 }
 
 .crown {
@@ -1850,6 +1881,19 @@ html[data-theme="dark"] .tint-indigo {
   background: #166534;
   border-color: #14532d;
   color: #ffffff;
+}
+
+/* The icon takes the color of the button's text. */
+.btn-whatsapp::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: -0.25em;
+  background: currentColor;
+  -webkit-mask: url("/whatsapp.svg") center / contain no-repeat;
+  mask: url("/whatsapp.svg") center / contain no-repeat;
 }
 
 .btn-sms {
@@ -1932,12 +1976,24 @@ html[data-theme="dark"] .btn-sms:hover {
 
 .winner-card-canvas {
   width: 100%;
+  max-width: 380px;
   height: auto;
-  aspect-ratio: 1200 / 630;
+  aspect-ratio: 1080 / 1350;
+  align-self: center;
   display: block;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: #0f172a;
+  border-radius: var(--radius-lg);
+  background: #0b1020;
+}
+
+.winner-recap summary {
+  cursor: pointer;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.winner-recap[open] summary {
+  margin-bottom: 8px;
 }
 
 .winner-recap-preview {

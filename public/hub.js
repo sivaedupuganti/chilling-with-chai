@@ -139,7 +139,7 @@ function renderShareLinkBlock(room) {
       </button>
       <div class="share-link-actions">
         <button id="btn-copy-link" type="button" class="btn btn-teal btn-sm" data-copy-join-link="true">🔗 Copy Join Link</button>
-        <a id="btn-share-whatsapp" class="btn btn-whatsapp btn-sm" href="${esc(whatsappHref)}" target="_blank" rel="noopener noreferrer">💬 WhatsApp</a>
+        <a id="btn-share-whatsapp" class="btn btn-whatsapp btn-sm" href="${esc(whatsappHref)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
         ${canShare ? `<button id="btn-share-link" type="button" class="btn btn-ghost btn-sm">↗ Share</button>` : ""}
       </div>
     </div>

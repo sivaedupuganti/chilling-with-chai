@@ -103,7 +103,7 @@ function codenamesWinnerLine(room) {
 
 function renderSendToFamily(room) {
   const href = `https://wa.me/?text=${encodeURIComponent(buildWinnerRecapText(room))}`;
-  return `<a id="btn-send-family" class="btn btn-whatsapp btn-lg" href="${esc(href)}" target="_blank" rel="noopener noreferrer">💬 Send to family group</a>`;
+  return `<a id="btn-send-family" class="btn btn-whatsapp btn-lg" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Send to family group</a>`;
 }
 
 function renderOwnGameInvite(room) {
@@ -202,131 +202,114 @@ function fitCanvasText(ctx, text, maxWidth) {
   return out + "…";
 }
 
+// A tall card, because it is mostly looked at on phones.
+const WINNER_CARD_W = 1080;
+const WINNER_CARD_H = 1350;
+
 function drawWinnerCardCanvas(canvas, room) {
   if (!canvas || typeof canvas.getContext !== "function") return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  const W = 1200;
-  const H = 630;
+  const W = WINNER_CARD_W;
+  const H = WINNER_CARD_H;
   canvas.width = W;
   canvas.height = H;
 
   const info = getWinnerCardSummary(room);
+  const display = '"Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+  const emoji = '"Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+  const text = (value, x, y, font, color, maxWidth = W - 160) => {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.fillText(fitCanvasText(ctx, value, maxWidth), x, y);
+  };
+  const glow = (x, y, radius, color) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    g.addColorStop(0, color);
+    g.addColorStop(1, "rgba(15, 10, 40, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  };
 
-  // Rich dark celebration gradient background
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#0f172a");
-  bg.addColorStop(0.55, "#1e1b4b");
-  bg.addColorStop(1, "#312e81");
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#1b1145");
+  bg.addColorStop(1, "#0b1020");
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
+  glow(W / 2, 330, 620, "rgba(251, 191, 36, 0.30)");
+  glow(0, H, 700, "rgba(236, 72, 153, 0.20)");
+  glow(W, H * 0.6, 600, "rgba(56, 189, 248, 0.18)");
 
-  // Warm golden ambient glow behind crown/podium
-  const glow = ctx.createRadialGradient(W / 2, 165, 20, W / 2, 165, 420);
-  glow.addColorStop(0, "rgba(245, 158, 11, 0.28)");
-  glow.addColorStop(1, "rgba(245, 158, 11, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
-
-  // Subtle deterministic confetti accents
-  const confettiColors = ["#fbbf24", "#34d399", "#818cf8", "#fb7185", "#38bdf8"];
-  const dots = [
-    [96, 115, 7], [175, 78, 5], [260, 148, 6], [1040, 108, 7], [1110, 175, 5],
-    [955, 84, 6], [128, 495, 6], [1072, 480, 7], [84, 310, 5], [1124, 330, 6],
-  ];
-  dots.forEach(([x, y, r], i) => {
-    ctx.fillStyle = confettiColors[i % confettiColors.length];
-    ctx.globalAlpha = 0.55;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  });
+  // Confetti around the edges, the same on every drawing.
+  const colors = ["#fbbf24", "#34d399", "#818cf8", "#fb7185", "#38bdf8"];
+  for (let i = 0; i < 70; i += 1) {
+    const x = (i % 2 ? 40 : W - 220) + ((i * 97) % 180);
+    const y = 140 + ((i * 263) % 720);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((i * 41 * Math.PI) / 180);
+    ctx.globalAlpha = 0.35 + (i % 4) * 0.12;
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.fillRect(-9, -4, 18, 8);
+    ctx.restore();
+  }
   ctx.globalAlpha = 1;
 
-  // Outer frame border
-  drawRoundedRectPath(ctx, 24, 24, W - 48, H - 48, 28);
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Top bar: brand pill + game badge
   ctx.textBaseline = "middle";
-  ctx.font = '700 22px "Inter", system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = "#fde68a";
-  ctx.textAlign = "left";
-  ctx.fillText("☕ CHILLING WITH CHAI", 64, 72);
-
-  ctx.font = '700 20px "Inter", system-ui, -apple-system, sans-serif';
-  const gameLabel = fitCanvasText(ctx, info.gameTitle.toUpperCase(), 420);
-  const pillW = Math.min(460, ctx.measureText(gameLabel).width + 44);
-  drawRoundedRectPath(ctx, W - 64 - pillW, 50, pillW, 44, 22);
-  ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.fillStyle = "#f8fafc";
   ctx.textAlign = "center";
-  ctx.fillText(gameLabel, W - 64 - pillW / 2, 72);
+  text("☕  CHILLING WITH CHAI", W / 2, 86, `800 30px ${display}`, "#fde68a");
+  text(info.gameTitle.toUpperCase(), W / 2, 136, `700 26px ${display}`, "#c7d2fe");
 
-  // Crown & Winner Title
-  ctx.font = '48px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-  ctx.textAlign = "center";
-  ctx.fillText("👑", W / 2, 138);
+  text("👑", W / 2, 300, `190px ${emoji}`, "#ffffff");
 
-  ctx.font = '800 50px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText(fitCanvasText(ctx, info.winnerHeading, W - 160), W / 2, 202);
+  // The winner's name, as large as it fits.
+  const heading = info.winnerHeading;
+  let size = 108;
+  ctx.font = `800 ${size}px ${display}`;
+  while (size > 60 && ctx.measureText(heading).width > W - 120) {
+    size -= 4;
+    ctx.font = `800 ${size}px ${display}`;
+  }
+  const gold = ctx.createLinearGradient(0, 430, 0, 540);
+  gold.addColorStop(0, "#fef3c7");
+  gold.addColorStop(1, "#fbbf24");
+  text(heading, W / 2, 490, `800 ${size}px ${display}`, gold, W - 120);
+  text(info.roundStatLine, W / 2, 590, `600 32px ${display}`, "#e2e8f0");
 
-  ctx.font = '600 23px "Inter", system-ui, sans-serif';
-  ctx.fillStyle = "#cbd5e1";
-  ctx.fillText(fitCanvasText(ctx, info.roundStatLine, W - 160), W / 2, 248);
-
-  // Top-3 Podium Columns (2nd | 1st | 3rd)
-  const podiumSlots = [
-    { rankIdx: 1, medal: "🥈", x: 140, w: 280, h: 185, accent: "#cbd5e1", bg: "rgba(255, 255, 255, 0.08)" },
-    { rankIdx: 0, medal: "🥇", x: 445, w: 310, h: 225, accent: "#fbbf24", bg: "rgba(245, 158, 11, 0.18)" },
-    { rankIdx: 2, medal: "🥉", x: 780, w: 280, h: 165, accent: "#f59e0b", bg: "rgba(255, 255, 255, 0.06)" },
-  ];
-  const baseY = 534;
-
-  podiumSlots.forEach((slot) => {
-    const entry = info.podium[slot.rankIdx];
-    if (!entry) return;
-    const topY = baseY - slot.h;
-    drawRoundedRectPath(ctx, slot.x, topY, slot.w, slot.h, 20);
-    ctx.fillStyle = slot.bg;
+  const medals = ["🥇", "🥈", "🥉"];
+  info.podium.slice(0, 3).forEach((entry, idx) => {
+    const y = 670 + idx * 158;
+    drawRoundedRectPath(ctx, 80, y, W - 160, 134, 34);
+    ctx.fillStyle = idx === 0 ? "rgba(251, 191, 36, 0.20)" : "rgba(255, 255, 255, 0.08)";
     ctx.fill();
-    ctx.strokeStyle = slot.rankIdx === 0 ? "rgba(251, 191, 36, 0.65)" : "rgba(255, 255, 255, 0.16)";
-    ctx.lineWidth = slot.rankIdx === 0 ? 3 : 1.5;
+    ctx.strokeStyle = idx === 0 ? "rgba(251, 191, 36, 0.80)" : "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = idx === 0 ? 3 : 2;
     ctx.stroke();
 
-    const cx = slot.x + slot.w / 2;
-    ctx.textAlign = "center";
-    ctx.font = '38px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-    ctx.fillText(slot.medal, cx, topY + 42);
-
-    ctx.font = '700 28px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(fitCanvasText(ctx, entry.name, slot.w - 32), cx, topY + 96);
-
-    ctx.font = '800 32px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
-    ctx.fillStyle = slot.accent;
-    ctx.fillText(`${entry.score} pts`, cx, topY + 142);
-
-    if (info.isStarshot && slot.h >= 180) {
-      ctx.font = '600 17px "Inter", system-ui, sans-serif';
-      ctx.fillStyle = "#e2e8f0";
-      ctx.fillText(`${(entry.score * 10).toLocaleString()} km`, cx, topY + 174);
+    ctx.textAlign = "left";
+    text(medals[idx], 116, y + 70, `64px ${emoji}`, "#ffffff");
+    text(entry.name, 224, y + 69, `700 46px ${display}`, "#ffffff", 500);
+    ctx.textAlign = "right";
+    const score = `${entry.score} pts`;
+    const color = idx === 0 ? "#fbbf24" : "#e2e8f0";
+    if (info.isStarshot) {
+      text(score, W - 120, y + 50, `800 42px ${display}`, color, 240);
+      text(`${(entry.score * 10).toLocaleString()} km`, W - 120, y + 96, `600 26px ${display}`, "#cbd5e1", 240);
+    } else {
+      text(score, W - 120, y + 69, `800 46px ${display}`, color, 240);
     }
   });
 
-  // Subtle footer badge
-  ctx.font = '600 20px "Inter", system-ui, sans-serif';
-  ctx.fillStyle = "rgba(226, 232, 240, 0.82)";
   ctx.textAlign = "center";
-  ctx.fillText(fitCanvasText(ctx, `Can your family beat us? Play free • chillinwithchai.fun${room.gamePage || ""}`, W - 160), W / 2, 574);
+  drawRoundedRectPath(ctx, 80, 1170, W - 160, 112, 56);
+  const pill = ctx.createLinearGradient(80, 0, W - 80, 0);
+  pill.addColorStop(0, "#f59e0b");
+  pill.addColorStop(1, "#fbbf24");
+  ctx.fillStyle = pill;
+  ctx.fill();
+  text("Can your family beat us?", W / 2, 1210, `800 36px ${display}`, "#1c1204", W - 240);
+  text(`Play free • chillinwithchai.fun${room.gamePage || ""}`, W / 2, 1254, `600 26px ${display}`, "#3b2503", W - 220);
 }
 
 function exportWinnerCardBlob(canvas) {
@@ -348,20 +331,24 @@ function renderFinished(room) {
   return `
     <section class="stage-stack">
       <div class="victory-card">
+        <span class="victory-game">${esc(info.gameTitle)}</span>
         <div class="crown">👑</div>
         <h1 class="winner-title">${esc(info.winnerHeading)}</h1>
-        <p style="color:var(--text-muted); margin:0;">${esc(info.funStat)}</p>
+        <p class="victory-stat">${esc(info.funStat)}</p>
       </div>
       ${renderOwnGameInvite(room)}
       <div class="winner-share-card">
-        <canvas id="winner-card-canvas" class="winner-card-canvas" width="1200" height="630" aria-label="Shareable winner card for ${esc(info.gameTitle)}"></canvas>
-        <pre id="winner-recap-preview" class="winner-recap-preview">${esc(recapText)}</pre>
+        <canvas id="winner-card-canvas" class="winner-card-canvas" width="1080" height="1350" aria-label="Shareable winner card for ${esc(info.gameTitle)}"></canvas>
         <div class="winner-share-actions">
           ${renderSendToFamily(room)}
           <button id="btn-share-result" type="button" class="btn btn-gold">📤 Share Result</button>
           <button id="btn-copy-recap" type="button" class="btn btn-teal btn-sm">📋 Copy Recap</button>
           <button id="btn-download-card" type="button" class="btn btn-ghost btn-sm">⬇️ Save Card</button>
         </div>
+        <details class="winner-recap">
+          <summary>See the message</summary>
+          <pre id="winner-recap-preview" class="winner-recap-preview">${esc(recapText)}</pre>
+        </details>
       </div>
       ${room.template === "most-likely" ? renderMostLikelyTitles(room) : ""}
       ${renderLeaderboard(room)}
