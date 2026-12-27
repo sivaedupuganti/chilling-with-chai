@@ -7,7 +7,7 @@ description: >-
 
 # Product Vision
 
-When families and friends meet, Chilling with Chai is the simplest way to start having fun together. One person opens a game on a shared screen, everyone joins from their own phone, and the group keeps playing for as long as it is together.
+When a group gets together, Chilling with Chai is the simplest way to start having fun together. One person opens a game on a shared screen, everyone joins from their own phone, and the group keeps playing for as long as it is together.
 
 ## Four promises
 1. **Simple.** A first-time host needs no explanation. Every screen has one obvious next step and no clutter.
@@ -16,7 +16,7 @@ When families and friends meet, Chilling with Chai is the simplest way to start 
 4. **Free, for fun.** There is no revenue goal and no player account. Success is a group having a good time.
 
 ## Who it is for
-Any group of families or friends in the same place, ages 6 to 80, starting with Indian families. Words in the app say "friends" and don't assume a family. New names are general ones: they don't use "chai".
+Any group of people in the same place, ages 6 to 80. The games, words and screens are for everyone: they don't assume a family, a culture or a language. Whom we tell first is a promotion choice, and it doesn't change the product. Cards for one culture or festival go in a theme pack that a host picks. New names are general ones: they don't use "chai".
 
 ## What success looks like
 A room that plays three or more games in one gathering. A visit shows that somebody was curious. A third game shows that the group is having fun.
