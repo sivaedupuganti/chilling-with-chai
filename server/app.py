@@ -68,6 +68,7 @@ from server.game_logic import (
     imposter_update_settings,
     imposter_validate_start,
     merge_groups,
+    leave_finished_game,
     remove_player,
     rename_player,
     required_players,
@@ -838,12 +839,14 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             player = next((p for p in room["players"] if p["id"] == client_id), None)
             if player:
                 player["connected"] = True
+                player.pop("left", None)
                 broadcast_room(room)
             return 200, {"type": "state", "room": serialize_room_for_client(room, client_id)}
 
         if action_type == "leave_room":
             was_host = client_id == room["hostId"]
-            remove_player(room, client_id)
+            if not leave_finished_game(room, client_id):
+                remove_player(room, client_id)
             if was_host:
                 ensure_room_host(room, leaving=client_id)
             room_code = room.get("code") or code

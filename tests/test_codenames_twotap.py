@@ -122,6 +122,8 @@ const esc = (s) => String(s ?? "");
 const getMe = () => ({ id: "p1", team: "red" });
 const bindShareLinkEvents = () => {};
 const bindHostJoinForm = () => {};
+const renderAfterGame = () => "";
+const bindAfterGameEvents = () => {};
 const showToast = () => {};
 async function sendAction(payload) {
   sentActions.push(payload);
