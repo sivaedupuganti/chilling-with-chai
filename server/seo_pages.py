@@ -739,20 +739,38 @@ html, body {
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 .seo-wrap { max-width: 960px; margin: 0 auto; padding: 0 20px 56px; }
-.seo-nav {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 16px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+/* Same top bar as the app (.topbar in public/styles.css). */
+.topbar {
+  position: sticky; top: 0; z-index: 30; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; line-height: normal;
+  padding: max(10px, env(safe-area-inset-top)) clamp(16px, 3vw, 32px) 10px;
+  border-bottom: 1px solid var(--border); background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
 }
-.seo-brand {
-  display: inline-flex; align-items: center; gap: 8px;
-  font-weight: 800; font-size: 1.05rem; color: var(--text); text-decoration: none;
+html[data-theme="dark"] .topbar { background: rgba(15, 23, 42, 0.84); }
+.brand-btn { display: inline-flex; align-items: center; gap: 8px; padding: 4px 2px; color: var(--text); }
+.brand-btn:hover { text-decoration: none; opacity: 0.78; }
+.brand-mark {
+  width: 30px; height: 30px; border-radius: 9px; background: #111827; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 0.95rem;
 }
-.seo-nav-links { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 0.92rem; }
-.seo-nav-links a { color: var(--muted); font-weight: 600; }
-.seo-nav-links a:hover { color: var(--text); }
-.seo-theme-btn {
-  background: var(--surface); color: var(--text); border: 1px solid var(--border);
-  border-radius: 999px; padding: 6px 12px; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+html[data-theme="dark"] .brand-mark { background: #1e293b; border: 1px solid #3b4c68; }
+.brand-mini {
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  font-weight: 800; letter-spacing: -0.02em; font-size: clamp(0.98rem, 1.8vw, 1.12rem);
+}
+.topbar-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.nav-pill {
+  display: inline-flex; align-items: center; min-height: 38px; padding: 6px 12px;
+  border-radius: 999px; font-size: 0.82rem; font-weight: 700; border: 1px solid #c7d2fe;
+  background: #eef2ff; color: #4338ca;
+}
+.nav-pill:hover { text-decoration: none; }
+html[data-theme="dark"] .nav-pill { background: #1e2250; border-color: #4a50a0; color: #c7d2fe; }
+.icon-btn {
+  width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-size: 0.95rem; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
 }
 .seo-hero {
   background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
@@ -838,7 +856,11 @@ _INTERACTION_JS = """(function(){
   if(btn){
     function sync(){
       var dark=document.documentElement.dataset.theme==="dark";
-      btn.textContent=dark?"Light Mode":"Dark Mode";
+      var label=dark?"Switch to light mode":"Switch to dark mode";
+      btn.textContent=dark?"☀️":"🌙";
+      btn.title=label;
+      btn.setAttribute("aria-label",label);
+      btn.setAttribute("aria-pressed",dark?"true":"false");
     }
     sync();
     btn.addEventListener("click",function(){
@@ -965,17 +987,14 @@ def _render_shell(
         f"    <style>{_BASE_CSS}\n:root {{ --accent: {_esc(accent)}; }}</style>\n"
         "  </head>\n"
         f'  <body data-landing-game-id="{_esc(game_id)}">\n'
+        '    <header class="topbar">\n'
+        '      <a class="brand-btn" href="/" title="Back to Chilling with Chai"><span class="brand-mark" aria-hidden="true">☕</span><span class="brand-mini">Chilling with Chai</span></a>\n'
+        '      <div class="topbar-right">\n'
+        '        <a class="nav-pill" href="/feedback">💬 Help Me Improve</a>\n'
+        '        <button type="button" id="seo-theme-toggle" class="icon-btn" title="Switch to dark mode" aria-label="Switch to dark mode" aria-pressed="false">🌙</button>\n'
+        '      </div>\n'
+        '    </header>\n'
         '    <div class="seo-wrap">\n'
-        '      <header class="seo-nav">\n'
-        '        <a class="seo-brand" href="/"><span aria-hidden="true">☕</span><span>Chilling with Chai</span></a>\n'
-        '        <nav class="seo-nav-links" aria-label="Primary">\n'
-        '          <a href="/">Arcade Hub</a>\n'
-        '          <a href="/holiday-party-games">Holiday Games</a>\n'
-        '          <a href="/family-game-night">Family Night</a>\n'
-        '          <a href="/indian-family-party-games">Indian Family</a>\n'
-        '          <button type="button" id="seo-theme-toggle" class="seo-theme-btn">Dark Mode</button>\n'
-        "        </nav>\n"
-        "      </header>\n"
         f"      <main>{body_html}</main>\n"
         f"      {_render_footer()}\n"
         "    </div>\n"
