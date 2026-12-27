@@ -78,6 +78,68 @@ function getWinnerCardSummary(room) {
   };
 }
 
+// Opens the page of the game that was just played.
+function buildRecapUrl(room) {
+  const baseUrl = (state.serverInfo && state.serverInfo.baseUrl) || "https://chillinwithchai.fun";
+  return `${baseUrl}${room.gamePage || "/"}?utm_source=recap`;
+}
+
+function codenamesWinnerLine(room) {
+  const team = room.codenames?.winner === "blue" ? "blue" : "red";
+  const names = room.players.filter((p) => p.team === team).map((p) => p.name);
+  return `${team === "blue" ? "🔵 Blue" : "🔴 Red"} Team wins${names.length ? `: ${names.join(", ")}` : "!"}`;
+}
+
+function renderSendToFamily(room) {
+  const href = `https://wa.me/?text=${encodeURIComponent(buildWinnerRecapText(room))}`;
+  return `<a id="btn-send-family" class="btn btn-whatsapp btn-lg" href="${esc(href)}" target="_blank" rel="noopener noreferrer">💬 Send to family group</a>`;
+}
+
+function renderOwnGameInvite(room) {
+  // The host has Play Again, and a shared TV screen is nobody's phone.
+  if (room.isHost || room.isPreview || !getMe()) return "";
+  return `
+    <div class="own-game-card">
+      <strong>Had fun? Now it's your turn to host.</strong>
+      <button id="btn-own-game" type="button" class="btn btn-gold btn-lg">Start a game with your own group</button>
+      <span>Opens a new ${esc(room.gameTitle)} room and leaves this one.</span>
+    </div>`;
+}
+
+// For the games that have their own final screen.
+function renderAfterGame(room) {
+  return `<div class="after-game">${renderOwnGameInvite(room)}${renderSendToFamily(room)}</div>`;
+}
+
+async function startOwnGame(room) {
+  // Not through sendAction: it would show the new room first, and then leave that one.
+  const { ok, data: created } = await apiFetch("/api/action", {
+    method: "POST",
+    body: JSON.stringify({ type: "create_room", gameId: room.gameId, clientId: state.clientId, attribution: getAttribution() }),
+  }).catch(() => ({ ok: false }));
+  if (!ok || !created?.code) {
+    showToast(created?.message || "Could not start a new room. Please try again.", true);
+    return false;
+  }
+  await sendAction({ type: "leave_room" });
+  disconnectRoom();
+  state.roomCode = created.code;
+  state.role = "host";
+  saveSession({ roomCode: created.code, role: "host", clientId: state.clientId });
+  connectSSE();
+  return true;
+}
+
+function bindAfterGameEvents(room) {
+  document.getElementById("btn-send-family")?.addEventListener("click", () => trackShareEvent("whatsapp", "post_game", room));
+  document.getElementById("btn-own-game")?.addEventListener("click", async (event) => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    window.soundFX.init();
+    if (!(await startOwnGame(room))) btn.disabled = false;
+  });
+}
+
 function buildWinnerRecapText(room) {
   const info = getWinnerCardSummary(room);
   const medals = ["🥇", "🥈", "🥉"];
@@ -91,13 +153,16 @@ function buildWinnerRecapText(room) {
       : `${entry.score} pts`;
     return `${medals[idx]} ${entry.name} ${bar} ${scoreText}`;
   });
-  const baseUrl = (state.serverInfo && state.serverInfo.baseUrl) || "https://chillinwithchai.fun";
+  const challenge = `Can your family beat us? Play free, no app needed: ${buildRecapUrl(room)}`;
+  if (room.template === "codenames") {
+    return [`☕ Chilling with Chai — ${info.gameTitle}`, `👑 ${codenamesWinnerLine(room)}`, challenge].join("\n");
+  }
   return [
     `☕ Chilling with Chai — ${info.gameTitle}`,
     `👑 ${info.winnerHeading}`,
     info.roundStatLine,
     ...podiumLines,
-    `Play free (no app): ${baseUrl}/?utm_source=recap`,
+    challenge,
   ].join("\n");
 }
 
@@ -250,7 +315,7 @@ function drawWinnerCardCanvas(canvas, room) {
   ctx.font = '600 20px "Inter", system-ui, sans-serif';
   ctx.fillStyle = "rgba(226, 232, 240, 0.82)";
   ctx.textAlign = "center";
-  ctx.fillText("Play free with friends • chillinwithchai.fun", W / 2, 574);
+  ctx.fillText(fitCanvasText(ctx, `Can your family beat us? Play free • chillinwithchai.fun${room.gamePage || ""}`, W - 160), W / 2, 574);
 }
 
 function exportWinnerCardBlob(canvas) {
@@ -276,10 +341,12 @@ function renderFinished(room) {
         <h1 class="winner-title">${esc(info.winnerHeading)}</h1>
         <p style="color:var(--text-muted); margin:0;">${esc(info.funStat)}</p>
       </div>
+      ${renderOwnGameInvite(room)}
       <div class="winner-share-card">
         <canvas id="winner-card-canvas" class="winner-card-canvas" width="1200" height="630" aria-label="Shareable winner card for ${esc(info.gameTitle)}"></canvas>
         <pre id="winner-recap-preview" class="winner-recap-preview">${esc(recapText)}</pre>
         <div class="winner-share-actions">
+          ${renderSendToFamily(room)}
           <button id="btn-share-result" type="button" class="btn btn-gold">📤 Share Result</button>
           <button id="btn-copy-recap" type="button" class="btn btn-teal btn-sm">📋 Copy Recap</button>
           <button id="btn-download-card" type="button" class="btn btn-ghost btn-sm">⬇️ Save Card</button>
