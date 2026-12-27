@@ -453,6 +453,7 @@ function renderImposterPlay(room) {
           }
         </div>
       </div>
+      ${isFinished ? renderAfterGame(room) : ""}
 
       <div class="panel-card">
         <h3>Scoreboard</h3>
@@ -463,6 +464,7 @@ function renderImposterPlay(room) {
 }
 
 function bindImposterEvents(room) {
+  if (room.phase === "finished") bindAfterGameEvents(room);
   bindShareLinkEvents(room);
   bindHostJoinForm();
 

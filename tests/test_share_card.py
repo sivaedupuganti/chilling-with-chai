@@ -79,12 +79,13 @@ class TestShareCardAndInvites(unittest.TestCase):
               await handlers["btn-share-link:click"]();
               const whatsapp = context.renderShareLinkBlock(room).match(/href="([^"]+)"/)[1];
               const inviteUrl = context.buildJoinUrl(room.code);
+              room.gamePage = "/games/great-minds";
               const recapUrl = context.buildWinnerRecapText(room).split("\n").at(-1).split(" ").at(-1);
               const invite = new URL(inviteUrl);
               const recap = new URL(recapUrl);
               assert.deepEqual([...invite.searchParams], [["room", "JOIN"], ["utm_source", "invite"]]);
               assert.deepEqual([...recap.searchParams], [["utm_source", "recap"]]);
-              assert.equal(recap.pathname, "/");
+              assert.equal(recap.pathname, "/games/great-minds");
               assert.equal(copied, inviteUrl);
               assert.equal(shared.url, inviteUrl);
               assert(new URL(whatsapp).searchParams.get("text").endsWith(inviteUrl));

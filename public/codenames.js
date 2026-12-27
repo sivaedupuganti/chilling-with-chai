@@ -253,7 +253,8 @@ function renderCodenamesPlay(room) {
                : `<span class="pill pill-round">Waiting for host...</span>`
            }
          </div>
-       </div>`
+       </div>
+       ${renderAfterGame(room)}`
     : canSeeKey
     ? `<div class="cn-role-banner cn-banner-spymaster">
          <strong>🔑 SPYMASTER KEY VIEW</strong>
@@ -425,6 +426,7 @@ function renderCodenamesPlay(room) {
 }
 
 function bindCodenamesEvents(room) {
+  if (room.phase === "finished") bindAfterGameEvents(room);
   ensureCnDismissListeners();
   if (room && room.phase === "lobby") {
     cnPendingGuess.index = null;
