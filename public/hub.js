@@ -331,13 +331,9 @@ function renderArcadeHub() {
     <section class="arcade-hub">
       <div class="arcade-hero">
         <div>
-          <span class="hero-badge">TV • iPad • Phone Party Arcade</span>
           <h1>CHILLING WITH <span>CHAI</span></h1>
-          <p>Host a party game on the TV, join a friend's room with a code or link, or help me improve with your ideas and bug reports.</p>
-          <div class="hero-cta-row">
-            <button id="btn-hero-host" type="button" class="btn btn-gold btn-sm">🎮 Host a Game</button>
-            <button id="btn-hero-feedback" type="button" class="btn btn-teal btn-sm">💬 Help Me Improve</button>
-          </div>
+          <p>Free party games on one shared screen. Everyone plays on their phone, with no app or sign-up.</p>
+          <button id="btn-hero-host" type="button" class="btn btn-gold btn-lg hero-host-button">🎮 Host a Game</button>
         </div>
 
         <form id="join-form" class="quick-join-card">
@@ -428,7 +424,6 @@ function bindArcadeEvents() {
     state.view = "feedback";
     render();
   };
-  document.getElementById("btn-hero-feedback")?.addEventListener("click", openFeedbackHub);
   document.getElementById("card-feedback-hub")?.addEventListener("click", openFeedbackHub);
   document.getElementById("card-feedback-hub")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
