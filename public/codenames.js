@@ -1,4 +1,4 @@
-// Codenames (English and Telugu).
+// Code Rush (English and Telugu).
 
 function renderCodenamesLobby(room) {
   const me = getMe();
@@ -54,7 +54,7 @@ function renderCodenamesLobby(room) {
           <div class="cn-brand-row">
             <span class="cn-emoji">${esc(room.gameIcon || "🕵️")}</span>
             <div>
-              <h2>${esc(room.gameTitle || "Codenames")}</h2>
+              <h2>${esc(room.gameTitle || (isTelugu ? "తెలుగు Code Rush" : "Code Rush"))}</h2>
               <p>${esc(room.gameTagline || "Two teams, separate Spymaster & Team views!")}</p>
             </div>
           </div>
@@ -72,7 +72,7 @@ function renderCodenamesLobby(room) {
               room.isHost
                 ? `<button id="cn-shuffle-btn" class="btn btn-ghost btn-sm">🔀 Shuffle Teams</button>
                    <button type="button" class="btn btn-switch-game-pill" data-open-switch-game="true">⇄ Try Another Game</button>
-                   <button id="cn-start-btn" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"} title="${esc(startBlockReason || "Start Codenames")}">
+                   <button id="cn-start-btn" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"} title="${esc(startBlockReason || "Start game")}">
                      ${canStart ? "Start Game →" : esc(startBlockReason)}
                    </button>`
                 : `<div class="lobby-waiting-status">

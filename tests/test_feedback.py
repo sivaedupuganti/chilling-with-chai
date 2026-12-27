@@ -224,7 +224,7 @@ class TestGitHubFeedback(unittest.TestCase):
             # 4. Brand-new bug report creates a new GitHub issue with bug label and selected context only
             status4, resp4 = svc.submit_feedback(
                 kind="bug",
-                title="Codenames grid overflows on narrow phone",
+                title="Code Rush grid overflows on narrow phone",
                 details="Bottom row gets clipped on iPhone SE.",
                 context={"gameTitle": "Codenames", "screen": "Player screen", "phase": "writing"},
                 client_id="player-C",
@@ -232,7 +232,8 @@ class TestGitHubFeedback(unittest.TestCase):
             self.assertEqual(status4, 201)
             self.assertEqual(resp4["issue"]["kind"], "bug")
             created_body = fake_gh.issues[resp4["issue"]["number"]]["body"]
-            self.assertIn("Codenames", created_body)
+            self.assertIn("Code Rush", created_body)
+            self.assertNotIn("Codenames", created_body)
             self.assertNotIn("Player Name", created_body)
 
     def test_local_fallback_when_no_github_token_and_kids_safety(self):
@@ -274,9 +275,9 @@ class TestGitHubFeedback(unittest.TestCase):
             # Second player submitting similar ask auto-upvotes the local item
             st_dup, resp_dup = svc.submit_feedback(
                 kind="feature",
-                title="Custom timer presets in Telugu Codenames",
+                title="Custom timer presets in Telugu Code Rush",
                 details="Need longer turn clock options",
-                context={"gameTitle": "Telugu Codenames"},
+                context={"gameTitle": "తెలుగు Code Rush"},
                 client_id="p2",
             )
             self.assertEqual(st_dup, 200)

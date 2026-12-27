@@ -17,6 +17,14 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertNotIn(": write", text)
         self.assertNotIn("${{ secrets", text)
 
+    def test_a_ready_pr_starts_the_check_without_any_access(self):
+        text = read("check.yml")
+        self.assertIn("types: [opened, reopened, ready_for_review, unlabeled]\n", text)
+        self.assertIn("\npermissions: {}\n", text)
+        self.assertIn("!github.event.pull_request.draft &&", text)
+        self.assertIn("head.repo.full_name == github.repository &&", text)
+        self.assertNotIn("actions/checkout", text)  # never runs the PR's code next to the token
+
     def test_every_change_to_main_goes_to_staging_and_then_asks_for_approval(self):
         text = read("stage.yml")
         self.assertIn("\non:\n  push:\n    branches: [main]\n", text)
