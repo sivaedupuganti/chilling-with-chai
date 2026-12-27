@@ -3,6 +3,8 @@
 import io
 import json
 import re
+import shutil
+import subprocess
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -122,6 +124,108 @@ class TestSeoLandingPages(unittest.TestCase):
                 types = {node.get("@type") for node in ld.get("@graph", [])}
                 self.assertIn("FAQPage", types)
                 self.assertIn("CollectionPage", types)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_landing_and_arcade_share_first_touch_and_visit_count(self):
+        _, _, growth = self._get("/growth.js")
+        _, _, app = self._get("/app.js")
+        harness = r"""
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const vm = require("node:vm");
+            const { landing, growth, app, path, gameId, startsRoom } = JSON.parse(fs.readFileSync(0));
+            const requests = [];
+            const storage = () => {
+              const items = new Map();
+              return { getItem: key => items.get(key), setItem: (key, value) => items.set(key, value) };
+            };
+            const sessionStorage = storage();
+            const localStorage = storage();
+            const noop = () => {};
+            let click;
+
+            function loadPage(url, referrer, html) {
+              const { pathname, search, hostname } = new URL("https://chillinwithchai.fun" + url);
+              const location = { pathname, search, hostname };
+              const cta = {
+                addEventListener: (_, listener) => { click = listener; },
+                getAttribute: () => html.match(/data-start-game="([^"]+)"/)[1],
+                setAttribute: noop,
+              };
+              const document = {
+                body: { dataset: { landingGameId: html.match(/data-landing-game-id="([^"]*)"/)?.[1] } },
+                referrer,
+                getElementById: () => null,
+                querySelectorAll: selector => selector === "[data-start-game]" ? [cta] : [],
+                addEventListener: noop,
+              };
+              const context = vm.createContext({
+                document, location, sessionStorage, localStorage, URL, URLSearchParams,
+                fetch: async (endpoint, options) => {
+                  requests.push([location.pathname, endpoint, JSON.parse(options.body)]);
+                  return { ok: true, json: async () => ({ code: "ROOM" }) };
+                },
+                crypto: { randomUUID: () => "host" },
+                addEventListener: noop, setInterval: noop, applyTheme: noop,
+                getPreferredTheme: noop, state: {}, loadSession: () => ({ clientId: "host" }),
+                saveSession: noop, soundFX: { setMuted: noop }, onVisibilityChange: noop,
+                checkStream: noop, connectionLost: noop, startTimerLoop: noop,
+                // Arcade analytics runs before its first API read, so pause the rest of init.
+                apiFetch: () => new Promise(() => {}),
+              });
+              vm.runInContext("window = globalThis", context);
+              return context;
+            }
+
+            const tags = "?utm_source=t&utm_medium=cpc&utm_campaign=x";
+            const attribution = { utmSource: "t", utmMedium: "cpc", utmCampaign: "x", referrerHost: "example.org" };
+            const page = loadPage(path + tags, "https://www.example.org/private/path", landing);
+            for (const [, src, code] of landing.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
+              vm.runInContext(src === "/growth.js" ? growth : code, page);
+            }
+            const expected = [[path, "/api/track", { event: "visit", gameId, attribution }]];
+            assert.deepEqual(requests, expected);
+            if (startsRoom) {
+              click({ preventDefault: noop });
+              expected.push([path, "/api/action", {
+                type: "create_room",
+                gameId: landing.match(/data-start-game="([^"]+)"/)[1],
+                clientId: "host",
+                attribution,
+              }]);
+              assert.deepEqual(requests, expected);
+            }
+
+            const arcade = loadPage((startsRoom ? "/room/ROOM" : "/") + "?utm_source=second",
+                                    "https://chillinwithchai.fun" + path, "");
+            vm.runInContext(growth + "\n" + app, arcade);
+            assert.deepEqual(requests, expected);
+            assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(getAttribution())", arcade)), attribution);
+        """
+        for path, game_id, starts_room in (
+            ("/holiday-party-games", "", True),
+            ("/games/shooting-stars", "starshot", True),
+            ("/family-game-night", "", False),
+        ):
+            with self.subTest(path=path):
+                status, _, landing = self._get(path + "?utm_source=t&utm_medium=cpc&utm_campaign=x")
+                self.assertEqual(status, 200)
+                inputs = {
+                    "landing": landing.decode(),
+                    "growth": growth.decode(),
+                    "app": app.decode(),
+                    "path": path,
+                    "gameId": game_id,
+                    "startsRoom": starts_room,
+                }
+                result = subprocess.run(
+                    ["node", "-e", harness],
+                    input=json.dumps(inputs),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_unknown_game_slug_returns_404(self):
         status, _headers, _raw = self._get("/games/does-not-exist")
