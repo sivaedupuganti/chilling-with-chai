@@ -100,6 +100,24 @@ function bindHostJoinForm() {
   });
 }
 
+// A game that lost too many players stops here until others join.
+function renderWaitingForPlayers(room) {
+  const missing = Math.max(1, room.minPlayers - room.players.length);
+  return `
+    <section class="stage-stack">
+      <div class="victory-card" role="status">
+        <div class="crown" aria-hidden="true">⏸️</div>
+        <h1 class="winner-title">Game paused</h1>
+        <p class="victory-stat">Waiting for ${missing} more ${missing === 1 ? "player" : "players"}. It goes on by itself when they join.</p>
+        <p class="victory-stat">Room code <strong>${esc(room.code)}</strong></p>
+      </div>
+      ${renderShareLinkBlock(room)}
+      <p class="waiting-names">In the room: ${room.players.map((p) => esc(p.name)).join(", ") || "nobody yet"}</p>
+      ${room.isHost ? `<div class="host-controls"><button type="button" class="btn btn-teal" data-open-switch-game="true">🔄 Try Another Game</button></div>` : ""}
+    </section>
+  `;
+}
+
 function renderLobby(room) {
   const me = getMe();
   const joinUrl = buildJoinUrl(room.code);

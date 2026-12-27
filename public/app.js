@@ -232,6 +232,11 @@ function renderView(root) {
       return;
     }
     stopStarshotLaunch();
+    if (state.room.waitingForPlayers) {
+      root.innerHTML = renderWaitingForPlayers(state.room);
+      bindShareLinkEvents(state.room);
+      return;
+    }
     if (state.room.template === "codenames") {
       if (phase === "lobby") root.innerHTML = renderCodenamesLobby(state.room);
       else root.innerHTML = renderCodenamesPlay(state.room);

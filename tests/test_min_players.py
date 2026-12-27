@@ -54,14 +54,35 @@ class TestMinimumPlayers(unittest.TestCase):
         self._act("update_settings", playMode="team")
         self.assertEqual(self._act("rejoin")[1]["room"]["minPlayers"], 2)
 
-    def test_a_running_game_goes_on_when_a_player_leaves(self):
+    def test_a_game_waits_when_too_few_are_left_and_goes_on_when_one_joins(self):
         room = self._room("great-minds", 2)
         self.assertEqual(self._act("start_game")[0], 200)
+        room["players"][0]["score"] = 3
         self._act("leave_room", "mp-1")
-        self._act("submit_answer", answer="PIE")
-        self.assertEqual(room["phase"], "writing")
-        self.assertEqual(self._act("next_round")[0], 200)
-        self.assertEqual(len(room["players"]), 1)
+        self.assertTrue(self._act("rejoin")[1]["room"]["waitingForPlayers"])
+        self.assertIsNone(room["roundEndsAt"])
+        for action in ("submit_answer", "reveal_now", "next_round"):
+            self.assertEqual(self._act(action, answer="PIE")[0], 400, action)
+        self._act("join_room", "mp-2", name="New")
+        self.assertNotIn("waitingForPlayers", room)
+        self.assertEqual((room["phase"], room["round"], room["players"][0]["score"]), ("writing", 1, 3))
+        self.assertEqual(self._act("submit_answer", "mp-2", answer="PIE")[0], 200)
+
+    def test_every_game_takes_a_newcomer_after_waiting(self):
+        for game_id, players in (("imposter-word", 3), ("english-codenames", 4), ("mind-dial", 2), ("most-likely-to", 3)):
+            with self.subTest(game_id):
+                room = self._room(game_id, players)
+                if game_id == "english-codenames":
+                    for i, p in enumerate(room["players"]):
+                        p["team"], p["cnRole"] = ("red", "blue")[i % 2], "spymaster" if i < 2 else "operative"
+                self.assertEqual(self._act("start_game")[0], 200)
+                while not room.get("waitingForPlayers"):
+                    self._act("kick_player", playerId=room["players"][0]["id"])
+                for i in range(players - len(room["players"])):
+                    self._act("join_room", f"late-{i}", name=f"Late{i}")
+                self.assertNotIn("waitingForPlayers", room)
+                self.assertEqual(room["round"], 1)
+                self.assertEqual(len(room["players"]), players)
 
 
 if __name__ == "__main__":

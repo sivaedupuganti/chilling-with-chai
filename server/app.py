@@ -83,6 +83,7 @@ from server.game_logic import (
     start_round,
     submit_answer,
     submit_vote,
+    update_waiting,
     set_theme_pack,
     switch_room_game,
     trivia_randomize_teams,
@@ -619,6 +620,13 @@ def room_view(room: Dict, viewer_id: str) -> Dict:
     return hide_keys(room, serialize_room_for_client(room, viewer_id), viewer_id)
 
 
+# What still works while a game waits for more players.
+ALLOWED_WHILE_WAITING = {
+    "rejoin", "leave_room", "join_as_player", "rename_player", "kick_player", "add_bots",
+    "update_settings", "start_game", "switch_game", "trivia_set_team", "cn_set_role",
+}
+
+
 def broadcast_room(room: Dict, event: Optional[str] = None, payload: Optional[Dict] = None) -> None:
     code = room["code"]
     if not room.get("isPreview"):
@@ -836,6 +844,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 store.record_game_activity(room["gameId"], players=1)
             if not already_in:
                 _record_player_device(room, client_id, data)
+            update_waiting(room)
             _maybe_record_room_activated(room)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {
@@ -854,6 +863,10 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
 
         data = keys_from_ids(room, data)
 
+        if room.get("waitingForPlayers") and action_type not in ALLOWED_WHILE_WAITING:
+            message = f"Waiting for more players to join. This game needs at least {required_players(room)} players."
+            return 400, {"type": "error", "message": message}
+
         if action_type == "rejoin":
             player = next((p for p in room["players"] if p["id"] == client_id), None)
             if player:
@@ -866,6 +879,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             was_host = client_id == room["hostId"]
             if not leave_finished_game(room, client_id):
                 remove_player(room, client_id)
+            update_waiting(room)
             if was_host:
                 ensure_room_host(room, leaving=client_id)
             room_code = room.get("code") or code
@@ -940,6 +954,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 store.record_game_activity(room["gameId"], players=1)
             if not already_in:
                 _record_player_device(room, client_id, data)
+            update_waiting(room)
             _maybe_record_room_activated(room)
             broadcast_room(room, event="player_joined", payload={"name": player["name"]})
             return 200, {"ok": True, "room": room_view(room, client_id)}
@@ -955,6 +970,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if client_id != room["hostId"]:
                 return 403, {"type": "error", "message": "Only the host can remove players."}
             remove_player(room, str(data.get("playerId") or ""))
+            update_waiting(room)
             broadcast_room(room)
             return 200, {"ok": True}
 

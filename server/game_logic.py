@@ -559,6 +559,36 @@ def required_players(room: Dict) -> int:
     return needed
 
 
+def _short_of_players(room: Dict) -> bool:
+    if room["phase"] in (Phases.LOBBY, Phases.FINISHED) or room.get("isPreview") or room.get("template") == "bubble-pop":
+        return False
+    return len(room["players"]) < required_players(room)
+
+
+def _fill_spymasters(room: Dict) -> None:
+    """A newcomer is an operative, so a team whose spymaster left needs one of its own again."""
+    for team in ("red", "blue"):
+        members = [p for p in room["players"] if p.get("team") == team]
+        if members and not any(p.get("cnRole") == "spymaster" for p in members):
+            members[0]["cnRole"] = "spymaster"
+
+
+def update_waiting(room: Dict) -> None:
+    """Call after players come or go. A game with too few stops, and goes on when enough are back.
+
+    It goes on with the round it stopped in, dealt again, so that nobody is left with a role or a
+    card that belonged to somebody who is gone.
+    """
+    if _short_of_players(room):
+        room["waitingForPlayers"] = True
+        room["roundEndsAt"] = None
+    elif room.pop("waitingForPlayers", False) and room["phase"] not in (Phases.LOBBY, Phases.FINISHED):
+        room["round"] -= 1
+        if room.get("template") == "codenames":
+            _fill_spymasters(room)
+        start_round(room)
+
+
 def draw_next_prompt(room: Dict) -> Dict:
     if not room["deck"] or room["deckIndex"] >= len(room["deck"]):
         room["deck"] = build_room_deck(room)
@@ -1454,6 +1484,7 @@ def finalize_round_scores(room: Dict) -> bool:
 
 def reset_game(room: Dict) -> None:
     _drop_left_players(room)
+    room.pop("waitingForPlayers", None)
     room["phase"] = Phases.LOBBY
     room["round"] = 0
     room["currentPrompt"] = None
@@ -1753,6 +1784,7 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         ),
         "currentPrompt": prompt_out,
         "roundEndsAt": room["roundEndsAt"],
+        "waitingForPlayers": bool(room.get("waitingForPlayers")),
         "winners": room["winners"],
         "history": room["history"],
         "isHost": viewer_id == room["hostId"],

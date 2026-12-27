@@ -2421,3 +2421,9 @@ code {
   border-radius: 6px;
   font-size: 0.88em;
 }
+
+.waiting-names {
+  margin: 0;
+  text-align: center;
+  color: var(--ink-soft);
+}
