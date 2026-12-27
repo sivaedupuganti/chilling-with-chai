@@ -791,6 +791,8 @@ class GitHubFeedbackService:
         self._merged_pr_cache_at: float = 0.0
         self._merged_pr_cache_valid: bool = False
         self._merged_pr_cache_repo: str = ""
+        self._release_runs_cache: List[Dict[str, str]] = []
+        self._release_runs_cache_at: float = 0.0
         self._closed_issues_cache: List[Dict] = []
         self._closed_issues_cache_at: float = 0.0
         self._closed_issues_cache_valid: bool = False
@@ -857,6 +859,7 @@ class GitHubFeedbackService:
             self._pr_cache_at = 0.0
             self._merged_pr_cache_valid = False
             self._merged_pr_cache_at = 0.0
+            self._release_runs_cache_at = 0.0
             self._closed_issues_cache_valid = False
             self._closed_issues_cache_at = 0.0
 
@@ -1054,6 +1057,37 @@ class GitHubFeedbackService:
         with self._lock:
             cached = list(self._merged_pr_cache[:limit]) if self._merged_pr_cache_repo == repo else []
         return {"pullRequests": cached, "githubOk": False, "repo": repo}
+
+    def list_release_runs(self, force_refresh: bool = False) -> List[Dict[str, str]]:
+        """List the newest runs of stage.yml and publish.yml, which test and release versions of main."""
+        with self._lock:
+            if not force_refresh and time.time() - self._release_runs_cache_at < 60.0:
+                return list(self._release_runs_cache)
+        repo = get_github_repo()
+        runs: List[Dict[str, str]] = []
+        for workflow in ("stage", "publish"):
+            status, data = self._github_request(
+                "GET", f"/repos/{repo}/actions/workflows/{workflow}.yml/runs?per_page=20", timeout=6.0
+            )
+            if status != 200 or not isinstance(data, dict):
+                with self._lock:
+                    return list(self._release_runs_cache)
+            for raw in data.get("workflow_runs") or []:
+                sha = str(raw.get("head_sha") or "")
+                if workflow == "publish":  # started on main, for the version named in "Publish <commit id>"
+                    sha = str(raw.get("display_title") or "").split(" ")[-1]
+                runs.append({
+                    "workflow": workflow,
+                    "sha": sha,
+                    "status": str(raw.get("status") or ""),
+                    "conclusion": str(raw.get("conclusion") or ""),
+                    "url": str(raw.get("html_url") or ""),
+                    "createdAt": str(raw.get("created_at") or ""),
+                })
+        with self._lock:
+            self._release_runs_cache = runs
+            self._release_runs_cache_at = time.time()
+        return list(runs)
 
     def list_closed_issues(self, limit: int = 20, force_refresh: bool = False) -> Dict[str, Any]:
         """List recently closed GitHub issues (excluding PRs) for the /admin Done section."""

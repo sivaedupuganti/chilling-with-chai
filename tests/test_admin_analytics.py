@@ -230,6 +230,8 @@ class TestAdminAnalytics(unittest.TestCase):
         ), mock.patch.object(
             app_mod.feedback_service, "list_merged_pull_requests", return_value=merged_stub
         ), mock.patch.object(
+            app_mod.feedback_service, "list_release_runs", return_value=[]
+        ), mock.patch.object(
             app_mod.feedback_service, "list_closed_issues", return_value=closed_issues_stub
         ):
             st_ov, ov_raw, _ = self._invoke(
@@ -248,22 +250,62 @@ class TestAdminAnalytics(unittest.TestCase):
             self.assertEqual(ov["feedback"]["closedIssues"][0]["number"], 1)
 
 
-    def test_merged_work_is_done_only_once_it_is_live(self):
-        merged = [
-            {"number": 9, "sha": "c" * 40, "mergedAt": "2026-12-27T07:58:35Z"},
-            {"number": 8, "sha": "b" * 40, "mergedAt": "2026-12-27T07:39:50Z"},
-            {"number": 7, "sha": "a" * 40, "mergedAt": "2026-12-27T06:37:35Z"},
-        ]
+    MERGED = [
+        {"number": 9, "sha": "c" * 40, "mergedAt": "2026-12-27T07:58:35Z"},
+        {"number": 8, "sha": "b" * 40, "mergedAt": "2026-12-27T07:39:50Z"},
+        {"number": 7, "sha": "a" * 40, "mergedAt": "2026-12-27T06:37:35Z"},
+    ]
 
+    def test_merged_work_is_done_only_once_it_is_live(self):
         def live(sha):
-            return [pr["number"] for pr in app_mod.with_live_flags(merged, sha) if pr["live"]]
+            return [pr["number"] for pr in app_mod.with_release_state(self.MERGED, sha, "", []) if pr["live"]]
 
         self.assertEqual(live("c" * 40), [9, 8, 7])
         self.assertEqual(live("b" * 40), [8, 7])
         self.assertEqual(live("a" * 7), [7])  # after going back to an older version
         self.assertEqual(live("d" * 40), [9, 8, 7])
         self.assertEqual(live(""), [9, 8, 7])
-        self.assertNotIn("live", merged[0])  # the list is shared with the cache
+        self.assertNotIn("live", self.MERGED[0])  # the list is shared with the cache
+
+    def test_merged_work_says_what_its_release_is_waiting_for(self):
+        def run(workflow, letter, status, conclusion="", minute=0):
+            return {
+                "workflow": workflow, "sha": letter * 40, "status": status, "conclusion": conclusion,
+                "url": f"{workflow}-{letter}", "createdAt": f"2026-12-27T09:{minute:02}:00Z",
+            }
+
+        def states(*runs, staging="b"):
+            prs = app_mod.with_release_state(self.MERGED, "a" * 40, staging * 40, list(runs))
+            self.assertEqual([pr["onStaging"] for pr in prs[:2]], [staging == "c", True])
+            self.assertNotIn("release", prs[2])  # it is live
+            return [pr["release"]["state"] for pr in prs[:2]]
+
+        staged_b, waiting_b = run("stage", "b", "completed", "success", 1), run("publish", "b", "waiting", minute=2)
+        self.assertEqual(states(), ["", ""])
+        self.assertEqual(states(run("stage", "b", "in_progress")), ["", "testing"])
+        self.assertEqual(states(staged_b, waiting_b), ["", "ready"])
+        testing_c = run("stage", "c", "in_progress", minute=3)
+        self.assertEqual(states(staged_b, waiting_b, testing_c), ["testing", "ready"])
+        self.assertEqual(states(waiting_b, run("stage", "c", "completed", "failure", 3)), ["failed", "ready"])
+        replaced_b, waiting_c = run("publish", "b", "completed", "cancelled", 2), run("publish", "c", "waiting", minute=4)
+        self.assertEqual(states(staged_b, replaced_b, waiting_c, staging="c"), ["ready", "ready"])
+        self.assertEqual(states(staged_b, run("publish", "b", "in_progress", minute=2)), ["", "publishing"])
+        rejected_b = run("publish", "b", "completed", "failure", 2)
+        self.assertEqual(states(staged_b, rejected_b), ["", "not-released"])
+        self.assertEqual(states(staged_b, rejected_b, testing_c), ["testing", "testing"])
+        # Live before, then taken back. A request for an even older version changes nothing.
+        self.assertEqual(states(run("publish", "b", "completed", "success"), run("publish", "a", "waiting", minute=5)), ["", ""])
+
+    def test_release_runs_name_the_version_they_release(self):
+        def github(method, url, headers, payload):
+            raw = {"head_sha": "c" * 40, "display_title": "Publish " + "b" * 40, "status": "waiting", "conclusion": None}
+            return 200, {"workflow_runs": [raw]}
+
+        service = app_mod.feedback_service.__class__(http_fn=github)
+        self.assertEqual(
+            [(r["workflow"], r["sha"][0], r["status"], r["conclusion"]) for r in service.list_release_runs()],
+            [("stage", "c", "waiting", ""), ("publish", "b", "waiting", "")],
+        )
 
     def test_admin_issue_priority_labeling_endpoint(self):
         st_login, login_raw, _ = self._invoke(

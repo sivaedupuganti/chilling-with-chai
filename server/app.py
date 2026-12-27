@@ -137,15 +137,44 @@ def get_deploy_git_info() -> Dict:
     }
 
 
-def with_live_flags(merged_prs: List[Dict], live_sha: str) -> List[Dict]:
-    """Mark each merged PR as live or not. What was merged after the live version is not live yet.
+def with_release_state(merged_prs: List[Dict], live_sha: str, staging_sha: str, runs: List[Dict]) -> List[Dict]:
+    """Say for each merged PR if it is live, if Staging has it, and what its release is waiting for.
 
-    A live version that is not in the list is older than it or unknown, so nothing is held back.
+    A version has every PR that was merged up to its own commit. A live version that is not in the list
+    is older than it or unknown, so nothing is held back.
     """
-    live_at = next(
-        (pr["mergedAt"] for pr in merged_prs if pr.get("sha") and live_sha and pr["sha"].startswith(live_sha)), ""
-    )
-    return [{**pr, "live": not live_at or pr["mergedAt"] <= live_at} for pr in merged_prs]
+    def merged_at(sha: str) -> str:
+        return next((pr["mergedAt"] for pr in merged_prs if sha and str(pr.get("sha") or "").startswith(sha)), "")
+
+    live_at, staging_at = merged_at(live_sha), merged_at(staging_sha)
+    dated_runs = [(merged_at(run["sha"]), run) for run in runs]
+
+    def release(pr: Dict) -> Dict:
+        having = [run for at, run in dated_runs if at >= pr["mergedAt"] and run["conclusion"] != "cancelled"]
+        having.sort(key=lambda run: run["createdAt"], reverse=True)
+        publishes = [run for run in having if run["workflow"] == "publish"]
+        for run in publishes:
+            if run["status"] == "waiting":
+                return {"state": "ready", "url": run["url"]}
+        for run in publishes:
+            if run["status"] != "completed":
+                return {"state": "publishing", "url": run["url"]}
+        for run in having[:1]:
+            if run["workflow"] == "publish":
+                state = "" if run["conclusion"] == "success" else "not-released"
+            elif run["status"] == "completed" and run["conclusion"] != "success":
+                state = "failed"
+            else:
+                state = "testing"
+            return {"state": state, "url": run["url"]}
+        return {"state": "", "url": ""}
+
+    out = []
+    for pr in merged_prs:
+        live = not live_at or pr["mergedAt"] <= live_at
+        state = {} if live else {"onStaging": bool(staging_at) and pr["mergedAt"] <= staging_at, "release": release(pr)}
+        out.append({**pr, "live": live, **state})
+    return out
 
 
 _staging_health_lock = threading.Lock()
@@ -349,6 +378,10 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
         merged_prs = feedback_service.list_merged_pull_requests(limit=20, force_refresh=force_refresh).get("pullRequests") or []
     except Exception:
         merged_prs = []
+    try:
+        release_runs = feedback_service.list_release_runs(force_refresh=force_refresh)
+    except Exception:
+        release_runs = []
 
     return {
         "generatedAt": now_ms,
@@ -374,7 +407,9 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "stagingReachable": staging["reachable"],
             "approvalUrl": f"https://github.com/{get_github_repo()}/actions/workflows/publish.yml",
             "openPrs": open_prs,
-            "mergedPrs": with_live_flags(merged_prs, get_deploy_git_info()["gitSha"]),
+            "mergedPrs": with_release_state(
+                merged_prs, get_deploy_git_info()["gitSha"], staging["gitSha"], release_runs
+            ),
         },
     }
 
