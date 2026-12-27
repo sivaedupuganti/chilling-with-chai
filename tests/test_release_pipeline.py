@@ -55,7 +55,8 @@ class TestReleasePipelineAndGameplayValidation(unittest.TestCase):
     def test_checked_in_agentic_workflow_assets_are_complete(self):
         repo = Path(__file__).resolve().parent.parent
         self.assertTrue((repo / "AGENTS.md").is_file())
-        for skill in ("arcade-game-architecture", "multiplayer-qa", "release-pipeline", "github-pr-hygiene"):
+        for skill in ("arcade-game-architecture", "multiplayer-qa", "release-pipeline", "github-pr-hygiene",
+                      "product-vision", "simple-design", "question-banks"):
             p = repo / ".agents" / "skills" / skill / "SKILL.md"
             self.assertTrue(p.is_file(), f"Missing skill: {p}")
             text = p.read_text(encoding="utf-8")
@@ -66,12 +67,18 @@ class TestReleasePipelineAndGameplayValidation(unittest.TestCase):
             "issue-fixer",
             "pr-reviewer",
             "goal-validator",
+            "product-manager",
+            "product-designer",
+            "content-curator",
         ):
             p = repo / ".agents" / "agents" / f"{agent_name}.md"
             self.assertTrue(p.is_file(), f"Missing agent: {p}")
             text = p.read_text(encoding="utf-8")
             self.assertTrue(text.startswith("---"), f"Agent missing frontmatter: {p}")
             self.assertIn(f"name: {agent_name}", text)
+            skills = text.split("---", 2)[1].split("skills:")[1].split()
+            for skill in (s for s in skills if s != "-"):
+                self.assertTrue((repo / ".agents" / "skills" / skill / "SKILL.md").is_file(), f"{agent_name} needs {skill}")
         self.assertTrue((repo / "scripts" / "workflows" / "fix_and_stage_workflow.py").is_file())
 
     def test_all_builtin_games_have_a_multiplayer_validator(self):

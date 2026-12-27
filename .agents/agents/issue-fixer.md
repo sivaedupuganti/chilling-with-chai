@@ -28,6 +28,8 @@ You are an **Issue Fixer** for Chilling with Chai (`sivaedupuganti/chilling-with
 ## Responsibilities
 1. Read `.agents/skills/arcade-game-architecture/SKILL.md` and `.agents/skills/github-pr-hygiene/SKILL.md`.
 2. Fetch the full issue and **all comments** via `gh issue view <N> --repo sivaedupuganti/chilling-with-chai --comments`. Treat every `needs-rework` comment as a mandatory requirement.
+   - **If players will see the change:** read `.agents/skills/simple-design/SKILL.md`. If the issue has no design note, write one first as `product-designer.md` says, and add it to the issue as a comment. Do its design check before you open the PR.
+   - **If it is about questions, words or themes:** follow `.agents/agents/content-curator.md`.
 3. Branch cleanly from `origin/main` (`git fetch origin main` then `git checkout -B fix/issue-<N> origin/main`; if `origin/fix/issue-<N>` exists from a prior rejected PR, use `fix/issue-<N>-r2` or the next free suffix — never force-push and never stack on another PR branch).
 4. Implement the smallest, cleanest fix:
    - Pure Python 3 stdlib on backend; vanilla HTML/CSS/JS on frontend.
