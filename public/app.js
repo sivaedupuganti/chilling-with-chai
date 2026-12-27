@@ -248,7 +248,8 @@ function renderView(root) {
       mountMindDial(root, state.room);
       return;
     }
-    if (phase === "lobby") root.innerHTML = renderLobby(state.room);
+    if (state.room.template === "most-likely" && phase !== "lobby") root.innerHTML = renderMostLikelyPlay(state.room);
+    else if (phase === "lobby") root.innerHTML = renderLobby(state.room);
     else if (phase === "writing") root.innerHTML = renderWriting(state.room);
     else if (phase === "voting") root.innerHTML = renderVoting(state.room);
     else if (phase === "reveal") root.innerHTML = renderReveal(state.room);

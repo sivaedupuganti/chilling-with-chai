@@ -5,6 +5,7 @@ Supports three real-time party-game templates on one shared room/QR/SSE engine:
   - 'prompt-vote': Write a funny answer, then vote anonymously (+2 per vote)
   - 'mind-dial':   Turn a dial to a secret spot from one clue (rules in server/mind_dial.py)
   - 'trivia':      4-choice quick-fire trivia (+2 per correct answer)
+  - 'most-likely': Secretly pick a player for a prompt (rules in server/most_likely.py)
 """
 
 import random
@@ -13,6 +14,7 @@ import time
 from typing import Dict, List, Optional, Set, Tuple
 
 from server import mind_dial
+from server import most_likely
 from server.live_validator import verified_cache
 from server.prompts import create_shuffled_deck
 from server.seo_pages import resolve_seo_game_slug
@@ -245,7 +247,7 @@ def _build_deck_for_game(game_config: Optional[Dict], custom_prompts: Optional[L
         items = list(content.get("questions") or [])
         random.shuffle(items)
         return items
-    if template in ("prompt-vote", mind_dial.TEMPLATE):
+    if template in ("prompt-vote", most_likely.TEMPLATE, mind_dial.TEMPLATE):
         items = list(content.get("prompts") or [])
         random.shuffle(items)
         return items
@@ -365,7 +367,7 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
             or bool(cfg_settings.get("lightningMode", False)),
             "teamCount": max(2, min(4, int(cfg_settings.get("teamCount", 2) or 2))),
             "roundsPerTeam": max(1, min(5, int(cfg_settings.get("roundsPerTeam", 2) or 2))),
-            "roundCount": int(cfg_settings.get("roundCount") or mind_dial.DEFAULT_ROUNDS),
+            "roundCount": int(cfg_settings.get("roundCount") or 0),
             "allowModeSwitch": bool(cfg_settings.get("allowModeSwitch", False)),
             "lightningMode": bool(cfg_settings.get("lightningMode", False)),
             "scribeMode": bool(cfg_settings.get("scribeMode", False)),
@@ -402,6 +404,7 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
         "imposterUsedWords": [],
         "mindDial": None,  # For mind-dial: { step, target, clue, clueGiverId, teamScores, result, ... }
         "imposterLastIds": [],
+        "mostLikely": None,  # For most-likely: { result, titles }, never who voted for whom
         "history": [],
         "winners": [],
         "createdAt": now,
@@ -518,6 +521,8 @@ def remove_player(room: Dict, player_id: str) -> None:
     room["groups"] = [g for g in room["groups"] if g["playerIds"]]
     room["starshotResults"] = [r for r in room.get("starshotResults", []) if r["playerId"] != player_id]
     room["voteEntries"] = [e for e in room.get("voteEntries", []) if e["playerId"] != player_id]
+    if most_likely.is_most_likely(room):
+        most_likely.forget_player(room, player_id)
     if room.get("template") == "trivia" and room.get("settings", {}).get("scribeMode"):
         _ensure_trivia_scribes(room)
     if mind_dial.is_mind_dial(room):
@@ -539,6 +544,7 @@ def rename_player(room: Dict, player_id: str, raw_name: str) -> Optional[Dict]:
     for r in room.get("starshotResults", []):
         if r["playerId"] == player_id:
             r["playerName"] = clean_name
+    most_likely.rename_in_result(room, player)
     room["updatedAt"] = _now_ms()
     return player
 
@@ -607,6 +613,10 @@ def auto_play_bots_for_phase(room: Dict) -> None:
             for i, bot in enumerate(bots):
                 if not bot.get("locked"):
                     submit_answer(room, bot["id"], BOT_BLUFF_LINES[i % len(BOT_BLUFF_LINES)])
+        elif template == most_likely.TEMPLATE:
+            for bot in bots:
+                if not bot.get("locked"):
+                    submit_answer(room, bot["id"], random.choice(room["players"])["id"])
         elif template == "blank-slate":
             for i, bot in enumerate(bots):
                 if not bot.get("locked"):
@@ -693,6 +703,8 @@ def start_round(room: Dict) -> None:
         init_imposter_round(room)
         return
 
+    if template == most_likely.TEMPLATE:
+        room["mostLikely"] = {**(room.get("mostLikely") or most_likely.new_state()), "result": None}
     for p in room["players"]:
         p["answer"] = ""
         p["vote"] = ""
@@ -841,6 +853,11 @@ def submit_answer(room: Dict, player_id: str, raw_answer: str) -> bool:
         return False
     if not trivia_can_answer(room, player):
         return False
+    if most_likely.is_most_likely(room):
+        if not most_likely.cast_vote(room, player, raw_answer):
+            return False
+        room["updatedAt"] = _now_ms()
+        return True
     if mind_dial.is_mind_dial(room):
         if not mind_dial.set_dial(room, player, raw_answer, lock=True):
             return False
@@ -1032,6 +1049,13 @@ def enter_reveal(room: Dict) -> None:
         return
     if template == "prompt-vote" and room["phase"] == Phases.WRITING:
         enter_voting(room)
+        return
+    if template == most_likely.TEMPLATE:
+        # The points are private, so there is no scoreboard to show between rounds. Only the last
+        # round waits in REVEAL, so that everybody sees its votes before the titles.
+        most_likely.count_votes(room)
+        room["phase"] = Phases.REVEAL if most_likely.is_last_round(room) else Phases.SCORED
+        room["updatedAt"] = _now_ms()
         return
 
     room["phase"] = Phases.REVEAL
@@ -1334,6 +1358,11 @@ def finalize_round_scores(room: Dict) -> bool:
             _imposter_tally_votes(room)
             return True
         return False
+    if template == most_likely.TEMPLATE:
+        room["winners"] = most_likely.pick_winners(room)
+        room["phase"] = Phases.FINISHED
+        room["updatedAt"] = _now_ms()
+        return True
     if template == mind_dial.TEMPLATE:
         room["winners"] = mind_dial.pick_winners(room)
         room["winningTeams"] = mind_dial.winning_teams(room)
@@ -1442,6 +1471,7 @@ def reset_game(room: Dict) -> None:
     room["voteEntries"] = []
     room["codenames"] = None
     room["imposter"] = None
+    room["mostLikely"] = None
     room["mindDial"] = None
     room["winners"] = []
     room["history"] = []
@@ -1493,6 +1523,7 @@ def switch_room_game(room: Dict, game_config: Dict) -> None:
         "starshotInFlight",
         "voteEntries",
         "codenames",
+        "mostLikely",
         "mindDial",
         "history",
         "winners",
@@ -1612,6 +1643,8 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         players_out.sort(key=lambda p: (bool(p["eliminated"]), -p["lives"], -p["score"], p["name"].lower()))
     else:
         players_out.sort(key=lambda p: (-p["score"], p["name"].lower()))
+    if template == most_likely.TEMPLATE:
+        most_likely.hide_scores(players_out, viewer_id, finished=room["phase"] == Phases.FINISHED)
 
     vote_entries_out = []
     if template == "prompt-vote" and not is_writing:
@@ -1747,6 +1780,13 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         "voteEntries": vote_entries_out,
         "codenames": codenames_out,
         "imposter": _serialize_imposter_for_client(room, viewer_id) if template == "imposter" else None,
+        "mostLikely": (
+            most_likely.serialize_for_client(
+                room, viewer_id, phase_is_voting=is_writing, finished=room["phase"] == Phases.FINISHED
+            )
+            if template == most_likely.TEMPLATE
+            else None
+        ),
         "mindDial": (
             mind_dial.serialize_for_client(room, viewer_id, writing=is_writing)
             if template == mind_dial.TEMPLATE

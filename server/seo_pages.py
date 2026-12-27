@@ -471,6 +471,53 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
         ],
         "occasions": ["holiday-party-games", "family-game-night", "indian-family-party-games"],
     },
+    "most-likely-to": {
+        "slug": "most-likely-to",
+        "gameId": "most-likely-to",
+        "icon": "🏆",
+        "title": "Most Likely To",
+        "seoTitle": "Play Most Likely To Online Free — Kind Family Voting Game | Chilling with Chai",
+        "description": (
+            "Play Most Likely To free online! Everyone secretly picks a friend for kind, kid-safe "
+            "questions, the TV shows who the room chose, and players go home with funny titles."
+        ),
+        "tagline": "Kind questions about the people in the room, secret votes, and a funny title to take home.",
+        "players": "3–40 players",
+        "duration": "10–15 min",
+        "genre": "Family voting party game",
+        "badge": "Kind & Kid-Safe",
+        "accent": "#e11d48",
+        "highlights": [
+            "Votes stay secret for good: the screens show totals, never who voted for whom.",
+            "More than 170 original questions, with Holiday, Kids 6–12 and Desi Family themes.",
+            "Everyone the room picks earns a friendly title, such as Snack Hero or Fort Architect.",
+        ],
+        "rules": [
+            "Launch a free room on the TV and have at least 3 players join on their own phones.",
+            "Read the question on the TV, then secretly pick the player it fits best.",
+            "The TV shows the votes. Everyone who picked the most-voted player earns +1.",
+            "After the last round, see the final scores and the titles each player won.",
+        ],
+        "faqs": [
+            {
+                "q": "Can anyone see who I voted for in Most Likely To?",
+                "a": "No. The screens only show how many votes each player got. Your points stay on your own phone until the end, because they could give your vote away.",
+            },
+            {
+                "q": "What happens when two players tie?",
+                "a": "They share the title, and everyone who picked any of the tied players earns the point.",
+            },
+            {
+                "q": "Is Most Likely To safe for kids?",
+                "a": "Yes. The questions are about fun habits and talents, never about looks, money or relationships. The host can skip any question.",
+            },
+            {
+                "q": "How many players do you need for Most Likely To?",
+                "a": "Most Likely To works with 3 to 40 players, each on their own phone.",
+            },
+        ],
+        "occasions": ["holiday-party-games", "family-game-night", "indian-family-party-games"],
+    },
 }
 
 GAME_SLUG_ALIASES: Dict[str, str] = {
@@ -502,6 +549,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             "trivia-showdown",
             "mind-dial",
             "quick-bluff",
+            "most-likely-to",
             "imposter-word",
             "flag-quest",
         ],
@@ -550,6 +598,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             "melody-maestro",
             "mind-dial",
             "quick-bluff",
+            "most-likely-to",
         ],
         "tips": [
             "Start with Great Minds or Flag Quest as an easy 5-minute warm-up everyone grasps immediately.",
@@ -592,6 +641,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             "great-minds",
             "shooting-stars",
             "quick-bluff",
+            "most-likely-to",
             "imposter-word",
         ],
         "tips": [

@@ -150,6 +150,7 @@ function initials(name) {
 function templateLabel(t) {
   if (t === "trivia") return "Trivia";
   if (t === "prompt-vote") return "Prompt & Vote";
+  if (t === "most-likely") return "Secret Vote";
   if (t === "bubble-pop") return "Typing Arcade";
   if (t === "codenames") return "Team Word Grid";
   if (t === "starshot") return "Space Launch";
@@ -379,6 +380,8 @@ function updateTopbar() {
         const totalTurns = Math.max(1, activeTeams.length * rpt);
         const cycleRound = Math.min(rpt, Math.ceil(state.room.round / Math.max(1, activeTeams.length)));
         roundPill.textContent = `Round ${cycleRound}/${rpt} • Turn ${state.room.round}/${totalTurns}`;
+      } else if (state.room.template === "most-likely") {
+        roundPill.textContent = `Round ${state.room.round} of ${Math.max(state.room.round, state.room.settings.roundCount || 10)}`;
       } else if (state.room.template === "mind-dial") {
         roundPill.textContent = `Round ${state.room.round} of ${Math.max(state.room.round, state.room.settings.roundCount || 8)}`;
       } else {

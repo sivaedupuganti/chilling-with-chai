@@ -56,6 +56,15 @@ function getWinnerCardSummary(room) {
     } in ${rounds} ${rounds === 1 ? "round" : "rounds"}!`;
   }
 
+  if (room.template === "most-likely") {
+    const rounds = Number(room.round || 1);
+    const topScore = room.winners?.[0]?.score || 0;
+    if (!topScore) winnerHeading = "Everyone's a Winner!";
+    funStat = topScore
+      ? `Picked the room's favorite in ${topScore} of ${rounds} ${rounds === 1 ? "round" : "rounds"}`
+      : "Nobody scored this time, but there are titles for all";
+  }
+
   if (!podium.length) {
     podium = players.slice(0, 3).map((p) => ({
       name: p.name || "Player",
@@ -354,6 +363,7 @@ function renderFinished(room) {
           <button id="btn-download-card" type="button" class="btn btn-ghost btn-sm">⬇️ Save Card</button>
         </div>
       </div>
+      ${room.template === "most-likely" ? renderMostLikelyTitles(room) : ""}
       ${renderLeaderboard(room)}
       <div class="host-controls">
         <button id="btn-replay-confetti" class="btn btn-ghost">🎉 Celebrate</button>

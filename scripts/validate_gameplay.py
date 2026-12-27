@@ -65,6 +65,7 @@ PUBLISHED_EXPECTED_GAMES = [
     "english-codenames",
     "telugu-codenames",
     "imposter-word",
+    "most-likely-to",
     "mind-dial",
 ]
 
@@ -1800,6 +1801,127 @@ def validate_mind_dial(client: ArcadeClient, report: ValidationReport, timeout: 
 # ---------------------------------------------------------------------------
 
 
+def validate_most_likely(client: ArcadeClient, report: ValidationReport, timeout: float, verbose: bool) -> None:
+    gid = "most-likely-to"
+    sess = RoomSession(client, report, gid, timeout)
+    ids: List[str] = []
+    tv = ""
+
+    def assert_votes_secret(room: Dict[str, Any], viewer: str, label: str) -> None:
+        finished = room["phase"] == "finished"
+        for p in room["players"]:
+            require(not p.get("answer") and "vote" not in p, f"LEAKED a vote to {viewer} ({label}): {p}")
+            if p["id"] != viewer:
+                require(p["lastDelta"] == 0, f"LEAKED a round point to {viewer} ({label}): {p}")
+                require(finished or p["score"] == 0, f"LEAKED a score to {viewer} ({label}): {p}")
+        ml = room["mostLikely"]
+        if room["phase"] == "writing":
+            require(ml["result"] is None, f"LEAKED totals to {viewer} while voting ({label})")
+            others_voted = [p["id"] for p in room["players"] if p["locked"] and p["id"] != viewer]
+            me = next((p for p in room["players"] if p["id"] == viewer), None)
+            require(not ml["myVote"] or bool(me and me["locked"]), f"Vote shown to {viewer} without voting: {others_voted}")
+        else:
+            require(ml["myVote"] == "", f"Vote still stored for {viewer} ({label})")
+
+    def play_round(votes: Dict[str, str], round_no: int, phase: str) -> Dict[str, Any]:
+        sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "writing" and rm["round"] == round_no, desc=f"round {round_no}")
+        voters = list(votes)
+        for cid in voters[:-1]:
+            st, _ = sess.act(cid, "submit_answer", answer=votes[cid])
+            require(st == 200, f"vote failed: {st}")
+        sess.sse[tv].wait_for(
+            lambda rm, _e: sum(p["locked"] for p in rm["players"]) == len(voters) - 1, desc="everyone but one voted"
+        )
+        for viewer in ids + [tv]:
+            state = sess.state(viewer)
+            assert_votes_secret(state, viewer, "voting")
+            mine = votes[viewer] if viewer in voters[:-1] else ""
+            require(state["mostLikely"]["myVote"] == mine, f"myVote mismatch for {viewer}")
+        sess.act(voters[-1], "submit_answer", answer=votes[voters[-1]])
+        out = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == phase and rm["round"] == round_no, desc=f"{phase} {round_no}")
+        for viewer in ids + [tv]:
+            assert_votes_secret(sess.state(viewer), viewer, "result")
+        return out
+
+    try:
+        def step_setup_and_guards() -> str:
+            nonlocal tv
+            h, code = sess.create("h1", "QA-Likely1")
+            ids.append(h)
+            ids.append(sess.join("p2", "QA-Likely2"))
+            st, _ = sess.act(h, "start_game")
+            if st == 200:  # Staging fills up with simulated players
+                sess.act(h, "reset_game")
+                for p in sess.state(h)["players"]:
+                    if p["id"] not in ids:
+                        sess.act(h, "kick_player", playerId=p["id"])
+            else:
+                require(st == 400, f"start with 2 players returned {st}")
+            ids.append(sess.join("p3", "QA-Likely3"))
+            ids.append(sess.join("p4", "QA-Likely4"))
+            tv = sess.join_display()
+            sess.connect_sse(ids + [tv])
+            for action in ("start_game", "update_settings", "reset_game"):
+                st, _ = sess.act(ids[1], action, roundCount=5)
+                require(st == 403, f"non-host {action} should return 403, got {st}")
+            st, _ = sess.act(h, "update_settings", roundCount=5, timerSeconds=0)
+            require(st == 200 and sess.state(h)["settings"]["roundCount"] == 5, "roundCount was not saved")
+            return f"room={code}, 4 players + TV, 3-player minimum & host guards OK"
+
+        def step_full_game() -> str:
+            h, p2, p3, p4 = ids
+            sess.act(h, "start_game")
+            first = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "writing", desc="first card")["currentPrompt"]["id"]
+            for action in ("skip_prompt", "reveal_now"):
+                for cid in (p2, tv):
+                    st, _ = sess.act(cid, action)
+                    require(st == 403, f"non-host {action} should return 403, got {st}")
+            sess.act(p2, "submit_answer", answer=p3)
+            st, _ = sess.act(h, "skip_prompt")
+            require(st == 200, f"host skip failed: {st}")
+            skipped = sess.sse[tv].wait_for(lambda rm, _e: rm["currentPrompt"]["id"] != first, desc="skipped card")
+            require(skipped["round"] == 1 and not any(p["locked"] for p in skipped["players"]), "skip kept votes or the round")
+
+            sess.act(p2, "submit_answer", answer="not-a-player")
+            require(not any(p["locked"] for p in sess.state(h)["players"]), "A vote for nobody was accepted")
+
+            one = play_round({h: p2, p2: p2, p3: p2, p4: p3}, 1, "scored")["mostLikely"]["result"]
+            require(one["topIds"] == [p2] and [t["votes"] for t in one["totals"]] == [3, 1], f"Totals mismatch: {one}")
+            require(set(one["totals"][0]) == {"playerId", "name", "color", "votes"}, f"Unexpected totals fields: {one}")
+            mine = {cid: next(p for p in sess.state(cid)["players"] if p["id"] == cid) for cid in ids}
+            require([mine[c]["score"] for c in ids] == [1, 1, 1, 0], f"Scores mismatch: {mine}")
+
+            st, _ = sess.act(p2, "next_round")
+            require(st == 403, f"non-host next_round should return 403, got {st}")
+            sess.act(h, "next_round")
+            two = play_round({h: p2, p2: p2, p3: p3, p4: p3}, 2, "scored")["mostLikely"]["result"]
+            require(set(two["topIds"]) == {p2, p3}, f"Tie mismatch: {two}")
+            for number in (3, 4, 5):
+                sess.act(h, "next_round")
+                last = play_round({h: p4, p2: p4, p3: p4, p4: h}, number, "reveal" if number == 5 else "scored")
+            require(last["mostLikely"]["titles"] == [], "Titles were sent before the end")
+            st, _ = sess.act(p2, "lock_scores")
+            require(st == 403, f"non-host lock_scores should return 403, got {st}")
+            sess.act(h, "lock_scores")
+            fin = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "finished", desc="finish")
+            assert_votes_secret(fin, tv, "finished")
+            scores = {p["id"]: p["score"] for p in fin["players"]}
+            require(scores == {h: 5, p2: 5, p3: 5, p4: 1}, f"Final scores mismatch: {scores}")
+            require({w["id"] for w in fin["winners"]} == {h, p2, p3}, f"Winners mismatch: {fin['winners']}")
+            titles = {t["playerId"]: len(t["titles"]) for t in fin["mostLikely"]["titles"]}
+            require(titles == {h: 0, p2: 2, p3: 1, p4: 3}, f"Titles mismatch: {titles}")
+
+            sess.act(h, "reset_game")
+            again = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "lobby", desc="reset")
+            require(again["round"] == 0 and again["mostLikely"]["result"] is None, "reset kept the last game")
+            return "skip, secret votes for 4 players + TV, +1, tie, titles, co-winners & reset OK"
+
+        run_check(report, gid, "room setup, minimum players & host guards", step_setup_and_guards, verbose)
+        run_check(report, gid, "secret votes, totals, ties, titles & finish", step_full_game, verbose)
+    finally:
+        sess.cleanup()
+
+
 class InProcessSSEListener:
     """In-process equivalent of SSEListener subscribed directly to server.app.subscribers."""
 
@@ -2060,6 +2182,7 @@ GAME_VALIDATORS: Dict[str, Tuple[str, Callable[[ArcadeClient, ValidationReport, 
     "english-codenames": ("codenames", lambda c, r, t, v: validate_codenames(c, r, "english-codenames", t, v)),
     "telugu-codenames": ("codenames", lambda c, r, t, v: validate_codenames(c, r, "telugu-codenames", t, v)),
     "imposter-word": ("imposter", validate_imposter_word),
+    "most-likely-to": ("most-likely", validate_most_likely),
     "mind-dial": ("mind-dial", validate_mind_dial),
     "bubble-hop": ("bubble-pop", validate_bubble_hop),
 }
