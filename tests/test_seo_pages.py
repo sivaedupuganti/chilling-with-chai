@@ -34,6 +34,7 @@ REQUIRED_OCCASION_PATHS = [
     "/holiday-party-games",
     "/family-game-night",
     "/indian-family-party-games",
+    "/sankranti-games",
 ]
 
 
@@ -125,6 +126,17 @@ class TestSeoLandingPages(unittest.TestCase):
                 self.assertIn("FAQPage", types)
                 self.assertIn("CollectionPage", types)
 
+    def test_sankranti_page_lists_supported_games_and_hosting_guide(self):
+        landing = render_occasion_landing_page("sankranti-games")
+        self.assertEqual(set(re.findall(r'data-start-game="([^"]+)"', landing)), {
+            "great-minds", "quick-bluff", "trivia-showdown",
+        })
+        self.assertIn('data-theme-pack="sankranti"', landing)
+        self.assertIn("How to Host for 10 to 40 People", landing)
+        self.assertIn("QR code", landing)
+        indian_family = render_occasion_landing_page("indian-family-party-games")
+        self.assertIn('<a href="/sankranti-games">Sankranti Games for Families</a>', indian_family.split("</main>")[0])
+
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_landing_and_arcade_share_first_touch_and_visit_count(self):
         _, _, growth = self._get("/growth.js")
@@ -153,7 +165,10 @@ class TestSeoLandingPages(unittest.TestCase):
                 setAttribute: noop,
               };
               const document = {
-                body: { dataset: { landingGameId: html.match(/data-landing-game-id="([^"]*)"/)?.[1] } },
+                body: { dataset: {
+                  landingGameId: html.match(/data-landing-game-id="([^"]*)"/)?.[1],
+                  themePack: html.match(/data-theme-pack="([^"]*)"/)?.[1],
+                } },
                 referrer,
                 getElementById: () => null,
                 querySelectorAll: selector => selector === "[data-start-game]" ? [cta] : [],
@@ -191,6 +206,7 @@ class TestSeoLandingPages(unittest.TestCase):
                 type: "create_room",
                 gameId: landing.match(/data-start-game="([^"]+)"/)[1],
                 clientId: "host",
+                ...(path === "/sankranti-games" ? { themePack: "sankranti" } : {}),
                 attribution,
               }]);
               assert.deepEqual(requests, expected);
@@ -206,6 +222,7 @@ class TestSeoLandingPages(unittest.TestCase):
             ("/holiday-party-games", "", True),
             ("/games/shooting-stars", "starshot", True),
             ("/family-game-night", "", False),
+            ("/sankranti-games", "", True),
         ):
             with self.subTest(path=path):
                 status, _, landing = self._get(path + "?utm_source=t&utm_medium=cpc&utm_campaign=x")

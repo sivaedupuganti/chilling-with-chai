@@ -15,9 +15,32 @@ THEME_PACKS: List[Dict] = [
     {"id": "holiday", "label": "🎉 Holiday"},
     {"id": "kids", "label": "🧒 Kids 6–12"},
     {"id": "desi", "label": "🪔 Desi Family"},
+    {"id": "sankranti", "label": "🪁 Sankranti"},
 ]
 
 _GREAT_MINDS_WORDS = {
+    "sankranti": [
+        ("after", "KITE"),
+        ("before", "STRING"),
+        ("before", "WIND"),
+        ("after", "HARVEST"),
+        ("before", "FIELD"),
+        ("after", "SUGARCANE"),
+        ("before", "RICE"),
+        ("before", "PONGALI"),
+        ("after", "JAGGERY"),
+        ("after", "SESAME"),
+        ("after", "FESTIVAL"),
+        ("after", "FAMILY"),
+        ("before", "COUSIN"),
+        ("before", "BONFIRE"),
+        ("after", "BREEZE"),
+        ("before", "RANGOLI"),
+        ("before", "PATTERN"),
+        ("after", "FLOWER"),
+        ("before", "TRAILER"),
+        ("after", "MOVIE"),
+    ],
     "holiday": [
         ("before", "GIFT"),
         ("before", "LIGHTS"),
@@ -114,6 +137,28 @@ GREAT_MINDS_PACKS: Dict[str, List[Dict]] = {
 }
 
 TRIVIA_PACKS: Dict[str, List[Dict]] = {
+    "sankranti": [
+        {"id": "tr-sankranti-1", "text": "In which month do Telugu families usually celebrate Sankranti?", "options": ["March", "January", "July", "October"], "answerIndex": 1},
+        {"id": "tr-sankranti-2", "text": "Sankranti is a harvest festival. What does a farmer gather at harvest time?", "options": ["Seeds to sow", "Clouds", "Ripe crops", "Empty flowerpots"], "answerIndex": 2},
+        {"id": "tr-sankranti-3", "text": "What is the first day of the Telugu Sankranti celebrations called?", "options": ["Bhogi", "Kanuma", "Ugadi", "Holi"], "answerIndex": 0},
+        {"id": "tr-sankranti-4", "text": "Which outdoor tradition lights up Bhogi morning?", "options": ["A paper lantern parade", "Glow sticks", "A laser show", "A bonfire"], "answerIndex": 3},
+        {"id": "tr-sankranti-5", "text": "Where are the colorful patterns called muggulu traditionally drawn?", "options": ["On a roof", "On the floor near an entrance", "On a bicycle", "On a cooking pot"], "answerIndex": 1},
+        {"id": "tr-sankranti-6", "text": "What is another name for the kind of floor art called muggu in Telugu?", "options": ["Mehndi", "Origami", "Rangoli", "Embroidery"], "answerIndex": 2},
+        {"id": "tr-sankranti-7", "text": "What helps a kite lift into the sky?", "options": ["Wind", "Rain", "Snow", "Fog"], "answerIndex": 0},
+        {"id": "tr-sankranti-8", "text": "Which part of a kite does the person flying it hold?", "options": ["The tail", "The paper", "The frame", "The string"], "answerIndex": 3},
+        {"id": "tr-sankranti-9", "text": "Which grain is the main ingredient of pongali?", "options": ["Wheat", "Barley", "Rice", "Oats"], "answerIndex": 2},
+        {"id": "tr-sankranti-10", "text": "What sweetener gives traditional sweet pongali its caramel-like flavor?", "options": ["Salt", "Jaggery", "Lime juice", "Pepper"], "answerIndex": 1},
+        {"id": "tr-sankranti-11", "text": "Which crop can be pressed for juice and boiled down to make cane jaggery?", "options": ["Sugarcane", "Carrots", "Spinach", "Cotton"], "answerIndex": 0},
+        {"id": "tr-sankranti-12", "text": "Which flour is used to make the Sankranti sweet ariselu?", "options": ["Wheat flour", "Chickpea flour", "Corn flour", "Rice flour"], "answerIndex": 3},
+        {"id": "tr-sankranti-13", "text": "Which festival follows the main Sankranti day in the Telugu celebration?", "options": ["Dasara", "Kanuma", "Diwali", "Ugadi"], "answerIndex": 1},
+        {"id": "tr-sankranti-14", "text": "Which farm animals are traditionally honored on Kanuma?", "options": ["Chickens", "Ducks", "Cattle", "Rabbits"], "answerIndex": 2},
+        {"id": "tr-sankranti-15", "text": "In Tamil Nadu, which festival shares its name with a rice dish?", "options": ["Pongal", "Onam", "Diwali", "Navaratri"], "answerIndex": 0},
+        {"id": "tr-sankranti-16", "text": "If you spend Sankranti with your aunt or uncle’s children, who are you visiting?", "options": ["Your grandparents", "Your nephews", "Your classmates", "Your cousins"], "answerIndex": 3},
+        {"id": "tr-sankranti-17", "text": "Which word completes the Telugu movie title ‘___ Vasthunam’?", "options": ["Bhogiki", "Sankranthiki", "Ugadiki", "Deepavaliki"], "answerIndex": 1},
+        {"id": "tr-sankranti-18", "text": "In which language was the film Sankranthiki Vasthunam originally made?", "options": ["French", "Hindi", "Telugu", "Spanish"], "answerIndex": 2},
+        {"id": "tr-sankranti-19", "text": "What do you call a short video that gives you a preview of a new festival movie?", "options": ["A trailer", "A ticket stub", "An intermission", "An end credit"], "answerIndex": 0},
+        {"id": "tr-sankranti-20", "text": "What do you call a field where rice is grown, often with shallow water?", "options": ["An orchard", "A vineyard", "A meadow", "A paddy"], "answerIndex": 3},
+    ],
     "holiday": [
         {"id": "tr-holiday-1", "text": "What do many people sing at midnight on New Year's Eve?", "options": ["Happy Birthday", "Jingle Bells", "Twinkle Twinkle Little Star", "Auld Lang Syne"], "answerIndex": 3},
         {"id": "tr-holiday-2", "text": "What is January 1 called?", "options": ["Boxing Day", "Leap Day", "New Year's Day", "Labor Day"], "answerIndex": 2},
