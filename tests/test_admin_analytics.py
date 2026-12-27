@@ -492,6 +492,13 @@ class TestAdminAnalytics(unittest.TestCase):
             dep = json.loads(ov_raw)["deployment"]
             self.assertEqual((dep["stagingGitSha"], dep["stagingReachable"]), expected)
 
+    def test_older_rejected_and_done_lists_open_and_close_the_same_way(self):
+        js = (Path(app_mod.__file__).parent.parent / "public" / "admin.js").read_text(encoding="utf-8")
+        for name in ("older", "rejected", "done"):
+            self.assertIn(f"    {name}Expanded: false,", js)
+            self.assertIn(f'id="btn-toggle-{name}" class="admin-collapse-trigger" aria-expanded="${{adminState.{name}Expanded}}"', js)
+            self.assertIn(f"adminState.{name}Expanded = !adminState.{name}Expanded;", js)
+
 
 if __name__ == "__main__":
     unittest.main()
