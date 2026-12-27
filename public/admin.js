@@ -4,6 +4,8 @@
   const adminState = {
     loading: false,
     busyKey: "",
+    rejectingNum: 0, // issue whose reject form is open
+    rejectReason: "",
     token: "",
     config: null,
     data: null,
@@ -592,6 +594,7 @@
     const mergedPrs = Array.isArray(dep.mergedPrs) ? dep.mergedPrs : [];
     const openIssues = Array.isArray(fb.issues) ? fb.issues : Array.isArray(fb.recent) ? fb.recent : [];
     const closedIssues = Array.isArray(fb.closedIssues) ? fb.closedIssues : [];
+    const rejectedIssues = Array.isArray(fb.rejectedIssues) ? fb.rejectedIssues : [];
     // "1a2b3c4" on one side can be the full commit id on the other.
     const sameVersion = (a, b) => Boolean(a && b) && (a.startsWith(b) || b.startsWith(a));
     const stagingSha = dep.stagingGitSha || "";
@@ -810,12 +813,25 @@
                   ? `<span class="admin-muted">Saving…</span>`
                   : `<button type="button" class="btn btn-ghost btn-xs" data-set-issue-priority="${esc(num)}" data-priority-val="P0">🔥 P0</button>
                      <button type="button" class="btn btn-ghost btn-xs" data-set-issue-priority="${esc(num)}" data-priority-val="P1">⚡ P1</button>
-                     <button type="button" class="btn btn-teal btn-xs" data-set-issue-priority="${esc(num)}" data-priority-val="prioritized">Prioritize</button>`
+                     <button type="button" class="btn btn-teal btn-xs" data-set-issue-priority="${esc(num)}" data-priority-val="prioritized">Prioritize</button>
+                     <button type="button" class="btn btn-ghost btn-xs admin-reject-btn" data-open-reject="${esc(num)}">Reject</button>`
                 : num > 0
                 ? `<a class="btn btn-ghost btn-xs" href="${esc(issue.url)}" target="_blank" rel="noopener">Prioritize on GitHub ↗</a>`
                 : `<span class="admin-muted">Local only</span>`
             }
           </div>
+          ${
+            canLabel && adminState.rejectingNum === num && !isRowBusy
+              ? `<form class="admin-reject-form" data-reject-form="${esc(num)}">
+                   <label for="reject-reason-${esc(num)}">Why is #${esc(num)} rejected? <strong>This reason will be visible on GitHub.</strong></label>
+                   <textarea id="reject-reason-${esc(num)}" class="admin-reject-reason" rows="3" maxlength="1000" required data-reject-reason>${esc(adminState.rejectReason)}</textarea>
+                   <div class="admin-reject-actions">
+                     <button type="submit" class="btn btn-xs admin-reject-confirm">Reject and close</button>
+                     <button type="button" class="btn btn-ghost btn-xs" data-cancel-reject>Cancel</button>
+                   </div>
+                 </form>`
+              : ""
+          }
         </div>
       `;
     };
@@ -1182,6 +1198,36 @@
         </div>
 
         <!-- Level 4: Done Requests (Bottom of Page, Collapsed by Default) -->
+        ${
+          rejectedIssues.length
+            ? `<div class="admin-panel admin-rejected-panel">
+                 <h2>Rejected <span class="admin-count-pill">${rejectedIssues.length}</span></h2>
+                 <p class="admin-panel-sub">Closed as not planned. The reason is on GitHub.</p>
+                 <div class="admin-triage-list">
+                   ${rejectedIssues
+                     .map((ri) => {
+                       const rn = Number(ri.number || 0);
+                       const busy = adminState.busyKey === `issue-${rn}`;
+                       return `<div class="admin-triage-row ${busy ? "is-busy" : ""}">
+                         <div class="admin-triage-main">
+                           <div class="admin-rel-meta">
+                             <span class="admin-rejected-pill">Rejected</span>
+                             <a href="${esc(ri.url)}" target="_blank" rel="noopener"><strong>#${esc(rn)}</strong> ↗</a>
+                             <span class="admin-muted">${esc(fmtDoneDate(ri.closedAt || ri.updatedAt))}</span>
+                           </div>
+                           <div class="admin-rel-title">${esc(ri.title)}</div>
+                           <div class="admin-rel-summary">Reason: ${esc(ri.rejectReason || "see the comment on GitHub")}</div>
+                         </div>
+                         <div class="admin-triage-actions">
+                           ${busy ? `<span class="admin-muted">Saving…</span>` : `<button type="button" class="btn btn-ghost btn-xs" data-reopen-issue="${esc(rn)}">Reopen</button>`}
+                         </div>
+                       </div>`;
+                     })
+                     .join("")}
+                 </div>
+               </div>`
+            : ""
+        }
         <div class="admin-panel admin-collapsible admin-done-panel ${adminState.doneExpanded ? "is-open" : ""}">
           <button type="button" id="btn-toggle-done" class="admin-collapse-trigger" aria-expanded="${adminState.doneExpanded}">
             <div class="admin-collapse-title-wrap">
@@ -1686,6 +1732,75 @@
       adminState.doneExpanded = !adminState.doneExpanded;
       repaint();
     });
+
+    const handleIssueAction = async (issueNum, url, payload, okMsg, failMsg) => {
+      adminState.busyKey = `issue-${issueNum}`;
+      adminState.error = "";
+      repaint();
+      const res = await apiJson(url, { method: "POST", body: JSON.stringify(payload) });
+      adminState.busyKey = "";
+      if (res.ok) {
+        adminState.data = res.data;
+        adminState.rejectingNum = 0;
+        adminState.rejectReason = "";
+        showAdminToast(okMsg);
+      } else {
+        adminState.error = res.data?.error || failMsg;
+        showAdminToast(adminState.error, true);
+      }
+      repaint();
+    };
+
+    document.querySelectorAll("[data-open-reject]").forEach((el) =>
+      el.addEventListener("click", () => {
+        adminState.rejectingNum = Number(el.dataset.openReject);
+        adminState.rejectReason = "";
+        repaint();
+      })
+    );
+    document.querySelectorAll("[data-cancel-reject]").forEach((el) =>
+      el.addEventListener("click", () => {
+        adminState.rejectingNum = 0;
+        adminState.rejectReason = "";
+        repaint();
+      })
+    );
+    document.querySelectorAll("[data-reject-reason]").forEach((el) => {
+      el.addEventListener("input", () => {
+        adminState.rejectReason = el.value;
+      });
+      el.focus();
+    });
+    document.querySelectorAll("[data-reject-form]").forEach((form) =>
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const num = Number(form.dataset.rejectForm);
+        const reason = String(adminState.rejectReason || "").trim();
+        if (!reason) {
+          showAdminToast("Please give a reason. It will be visible on GitHub.", true);
+          return;
+        }
+        handleIssueAction(
+          num,
+          "/api/analytics/issue-reject",
+          { issueNumber: num, reason },
+          `Issue #${num} rejected and closed as not planned.`,
+          `Could not reject issue #${num}.`
+        );
+      })
+    );
+    document.querySelectorAll("[data-reopen-issue]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const num = Number(el.dataset.reopenIssue);
+        handleIssueAction(
+          num,
+          "/api/analytics/issue-reopen",
+          { issueNumber: num },
+          `Issue #${num} reopened. It is back in New Issues.`,
+          `Could not reopen issue #${num}.`
+        );
+      })
+    );
 
     document.querySelectorAll("[data-set-issue-priority]").forEach((el) =>
       el.addEventListener("click", () =>

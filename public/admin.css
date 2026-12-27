@@ -1541,3 +1541,92 @@ html[data-theme="dark"] .admin-health-pill.is-pending {
     display: none;
   }
 }
+
+/* Rejecting an issue (reason is posted on GitHub) */
+.admin-reject-form {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.admin-reject-form label {
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.admin-reject-reason {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 72px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: #111827;
+  font: inherit;
+  font-size: 16px; /* no zoom on phones */
+  resize: vertical;
+}
+
+.admin-reject-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-reject-confirm {
+  background: #be123c;
+  border: 1px solid #9f1239;
+  color: #ffffff;
+}
+
+.admin-reject-btn {
+  color: #be123c;
+}
+
+.admin-rejected-pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: #fff1f2;
+  color: #9f1239;
+  border: 1px solid #fecdd3;
+}
+
+.admin-rejected-panel {
+  margin-bottom: 14px;
+}
+
+html[data-theme="dark"] .admin-reject-reason {
+  background: #0f172a;
+  color: #f1f5f9;
+  border-color: #64748b;
+}
+
+html[data-theme="dark"] .admin-reject-confirm {
+  background: #fb7185;
+  border-color: #fda4af;
+  color: #111827;
+}
+
+html[data-theme="dark"] .admin-reject-btn {
+  color: #fda4af;
+}
+
+html[data-theme="dark"] .admin-rejected-pill {
+  background: #4c0519;
+  color: #fecdd3;
+  border-color: #be123c;
+}
+
+@media (max-width: 640px) {
+  .admin-reject-actions .btn {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+}

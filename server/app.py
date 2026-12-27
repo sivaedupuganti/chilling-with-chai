@@ -333,11 +333,14 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
 
     # Feedback snapshot (non-blocking, uses cached list unless force_refresh=True)
     closed_issues_list: List[Dict] = []
+    rejected_issues_list: List[Dict] = []
     try:
         closed_res = feedback_service.list_closed_issues(limit=20, force_refresh=force_refresh)
         closed_issues_list = list(closed_res.get("issues") or [])
+        rejected_issues_list = list(closed_res.get("rejectedIssues") or [])
     except Exception:
         closed_issues_list = []
+        rejected_issues_list = []
 
     try:
         fb = feedback_service.list_open_issues(limit=100, force_refresh=force_refresh)
@@ -355,6 +358,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "recent": fb_issues[:10],
             "issues": fb_issues,
             "closedIssues": closed_issues_list,
+            "rejectedIssues": rejected_issues_list,
         }
     except Exception:
         feedback_summary = {
@@ -367,6 +371,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "recent": [],
             "issues": [],
             "closedIssues": closed_issues_list,
+            "rejectedIssues": rejected_issues_list,
         }
 
     staging = get_staging_version(force_refresh=force_refresh)
@@ -2067,6 +2072,22 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             issue_num = body.get("issueNumber")
             priority = str(body.get("priority") or "").strip()
             st_code, res = feedback_service.set_issue_priority(issue_num, priority)
+            if st_code != 200:
+                self._send_json(st_code, res)
+                return
+            self._send_json(200, build_admin_analytics_payload(days=30))
+            return
+
+        if pathname in ("/api/analytics/issue-reject", "/api/analytics/issue-reopen"):
+            if not self._check_rate_limit("analytics_write", self._client_ip(), 30, 60, strike=False):
+                return
+            if not self._current_admin():
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            if pathname.endswith("-reject"):
+                st_code, res = feedback_service.reject_issue(body.get("issueNumber"), body.get("reason"))
+            else:
+                st_code, res = feedback_service.reopen_issue(body.get("issueNumber"))
             if st_code != 200:
                 self._send_json(st_code, res)
                 return

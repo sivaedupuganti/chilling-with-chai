@@ -22,7 +22,19 @@ Admin does two things: prioritize issues and approve versions. Only Admin can ap
 | **New Issues** | Issues from the last 7 days without a priority. **P0**, **P1** or **Prioritize** lets a team start |
 | **Work in Progress** | Prioritized and claimed issues and open PRs, who has them, and merged work that is not live yet |
 | **Older Unprioritized Issues** | The same as New Issues, for older ones |
+| **Rejected** | Issues Admin rejected, each with its reason and a **Reopen** button |
 | **Done Requests** | Closed issues, and merged PRs that are live |
+
+### Rejecting an issue
+
+Every issue under **New Issues** and **Older Unprioritized Issues** has a **Reject** button next to the priority buttons. Only Admin can use it.
+
+1. Click **Reject** and write the reason. It is required, and the form says it will be visible on GitHub.
+2. Confirm. The reason is posted as a comment on the issue, and the issue is closed as "not planned".
+3. The issue leaves the triage list and appears under **Rejected** with its reason. It is not listed under **Done Requests**.
+4. **Reopen** puts a rejected issue back in triage.
+
+An issue that a team has claimed, or that has an open PR, cannot be rejected: the server refuses it, so release the claim or close the PR first. If GitHub refuses a step, Admin sees an error and the issue is not shown as rejected.
 
 GitHub closes an issue when its PR is merged, but here the work stays in **Work in Progress** until it is live, and returns there after going back to an older version. A merged PR says what it waits for, with a link to the run:
 

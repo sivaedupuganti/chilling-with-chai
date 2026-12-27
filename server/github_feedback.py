@@ -26,6 +26,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from server.claims import (
+    WRITE_ASSOCIATIONS,
     issue_claim,
     linked_issue_numbers,
 )
@@ -514,6 +515,10 @@ def extract_clean_summary(body: str) -> str:
     return snippet[:260]
 
 
+REJECT_INTRO = "Not planned. Reason from the repository owner:"
+REJECT_MARKER = "<!-- cwc:rejected -->"
+MAX_REJECT_REASON = 1000
+MAX_REJECTED_SHOWN = 10
 PRIORITY_LABELS = ("P0", "P1", "prioritized")
 ACCEPTED_PRIORITY_LABELS = ("p0", "p1", "urgent", "priority:high", "prioritized")
 PRIORITY_LABEL_META = {
@@ -593,6 +598,7 @@ def normalize_github_issue(raw: Dict, repo: str) -> Dict:
         "createdAt": str(raw.get("created_at") or ""),
         "updatedAt": str(raw.get("updated_at") or ""),
         "closedAt": str(raw.get("closed_at") or ""),
+        "stateReason": str(raw.get("state_reason") or ""),
         "source": "github",
     }
 
@@ -1100,11 +1106,7 @@ class GitHubFeedbackService:
                 and self._closed_issues_cache_repo == repo
                 and (now - self._closed_issues_cache_at) < 60.0
             ):
-                return {
-                    "issues": [dict(i) for i in self._closed_issues_cache[:limit]],
-                    "githubOk": True,
-                    "repo": repo,
-                }
+                return self._closed_payload(self._closed_issues_cache, limit, True, repo)
 
         per_page = max(1, min(60, int(limit or 20) * 2))
         status, data = self._github_request(
@@ -1121,6 +1123,8 @@ class GitHubFeedbackService:
                 norm = normalize_github_issue(raw, repo)
                 norm.pop("body", None)
                 closed_list.append(norm)
+            for item in [i for i in closed_list if i.get("stateReason") == "not_planned"][:MAX_REJECTED_SHOWN]:
+                item["rejectReason"] = self._find_reject_reason(repo, int(item["number"]))
             closed_list.sort(
                 key=lambda x: str(x.get("closedAt") or x.get("updatedAt") or ""),
                 reverse=True,
@@ -1130,11 +1134,35 @@ class GitHubFeedbackService:
                 self._closed_issues_cache_at = time.time()
                 self._closed_issues_cache_valid = True
                 self._closed_issues_cache_repo = repo
-            return {"issues": [dict(i) for i in closed_list[:limit]], "githubOk": True, "repo": repo}
+            return self._closed_payload(closed_list, limit, True, repo)
 
         with self._lock:
-            cached = [dict(i) for i in self._closed_issues_cache[:limit]] if self._closed_issues_cache_repo == repo else []
-        return {"issues": cached, "githubOk": False, "repo": repo}
+            cached = list(self._closed_issues_cache) if self._closed_issues_cache_repo == repo else []
+        return self._closed_payload(cached, limit, False, repo)
+
+    @staticmethod
+    def _closed_payload(items: List[Dict[str, Any]], limit: int, ok: bool, repo: str) -> Dict[str, Any]:
+        """Closed issues for Done, with the ones Admin rejected (closed as not planned) kept apart."""
+        done = [dict(i) for i in items if i.get("stateReason") != "not_planned"]
+        rejected = [dict(i) for i in items if i.get("stateReason") == "not_planned"]
+        return {"issues": done[:limit], "rejectedIssues": rejected[:MAX_REJECTED_SHOWN], "githubOk": ok, "repo": repo}
+
+    def _find_reject_reason(self, repo: str, num: int) -> str:
+        """Read the reason from the newest rejection comment written by someone with write access."""
+        status, data = self._github_request(
+            "GET", f"/repos/{repo}/issues/{num}/comments?per_page=100", require_token=False, timeout=5.0
+        )
+        if status != 200 or not isinstance(data, list):
+            return ""
+        for raw in reversed(data):
+            if not isinstance(raw, dict):
+                continue
+            body = str(raw.get("body") or "")
+            if REJECT_MARKER not in body or str(raw.get("author_association") or "").upper() not in WRITE_ASSOCIATIONS:
+                continue
+            reason = body.split(REJECT_MARKER, 1)[0]
+            return reason.split(REJECT_INTRO, 1)[-1].strip()[:MAX_REJECT_REASON]
+        return ""
 
     def _check_create_quota(self, actor_key: str) -> Tuple[bool, str]:
         """Prevent GitHub issue spam by enforcing a per-actor cooldown and hourly cap on NEW issues."""
@@ -1377,6 +1405,96 @@ class GitHubFeedbackService:
             "isPrioritized": bool(target_label),
             "labels": next_labels,
         }
+
+    def reject_issue(self, issue_number: Any, reason: Any) -> Tuple[int, Dict[str, Any]]:
+        """Comment the reason on a GitHub issue and close it as "not planned" (Admin only, checked by the caller)."""
+        try:
+            num = int(issue_number)
+        except (TypeError, ValueError):
+            return 400, {"error": "Valid issueNumber is required."}
+        if num <= 0:
+            return 400, {"error": "Valid issueNumber is required."}
+        clean = re.sub(r"[ \t]+", " ", str(reason or "").replace("\r", "")).strip()
+        if not clean:
+            return 400, {"error": "A reason is required. It will be visible on GitHub."}
+        if len(clean) > MAX_REJECT_REASON:
+            return 400, {"error": f"Keep the reason under {MAX_REJECT_REASON} characters."}
+        clean = clean.replace(REJECT_MARKER, "")
+        if not is_github_write_configured():
+            return 400, {"error": "GITHUB_TOKEN is not configured on this server; reject the issue directly on GitHub."}
+
+        repo = get_github_repo()
+        status, issue_data = self._github_request("GET", f"/repos/{repo}/issues/{num}", require_token=True, timeout=6.0)
+        if status != 200 or not isinstance(issue_data, dict):
+            msg = issue_data.get("message") if isinstance(issue_data, dict) else "Could not fetch issue from GitHub."
+            return (status if 400 <= status < 600 else 502), {"error": f"GitHub issue lookup failed: {msg}"}
+        if "pull_request" in issue_data:
+            return 400, {"error": f"#{num} is a pull request, not an issue."}
+        if str(issue_data.get("state") or "") != "open":
+            return 409, {"error": f"Issue #{num} is already closed."}
+        claim = issue_claim(issue_data.get("labels") or [], issue_data.get("assignees") or [])
+        if claim["owner"]:
+            return 409, {"error": f"Issue #{num} is claimed by {claim['label']}. Ask them to release it first."}
+        prs = self.list_open_pull_requests(limit=100, force_refresh=True)
+        if not prs.get("githubOk"):
+            return 502, {"error": "Could not check open pull requests on GitHub, so the issue was not rejected."}
+        for pr in prs.get("pullRequests") or []:
+            if num in (pr.get("linkedIssueNumbers") or []):
+                return 409, {"error": f"Issue #{num} has an open pull request (#{pr.get('number')}). It was not rejected."}
+
+        body = f"{REJECT_INTRO}\n\n{clean}\n\n{REJECT_MARKER}"
+        c_status, c_data = self._github_request(
+            "POST", f"/repos/{repo}/issues/{num}/comments", payload={"body": body}, require_token=True, timeout=6.0
+        )
+        if c_status not in (200, 201):
+            msg = c_data.get("message") if isinstance(c_data, dict) else "Could not post the comment."
+            return (c_status if 400 <= c_status < 600 else 502), {"error": f"GitHub comment failed: {msg}. The issue was not rejected."}
+        x_status, x_data = self._github_request(
+            "PATCH",
+            f"/repos/{repo}/issues/{num}",
+            payload={"state": "closed", "state_reason": "not_planned"},
+            require_token=True,
+            timeout=6.0,
+        )
+        if x_status not in (200, 201):
+            msg = x_data.get("message") if isinstance(x_data, dict) else "Could not close the issue."
+            return (x_status if 400 <= x_status < 600 else 502), {
+                "error": f"GitHub could not close issue #{num}: {msg}. It is not rejected (the reason comment was already posted)."
+            }
+        self.invalidate_cache()
+        return 200, {"ok": True, "issueNumber": num, "rejected": True}
+
+    def reopen_issue(self, issue_number: Any) -> Tuple[int, Dict[str, Any]]:
+        """Reopen an issue that was rejected, which puts it back in triage (Admin only, checked by the caller)."""
+        try:
+            num = int(issue_number)
+        except (TypeError, ValueError):
+            return 400, {"error": "Valid issueNumber is required."}
+        if num <= 0:
+            return 400, {"error": "Valid issueNumber is required."}
+        if not is_github_write_configured():
+            return 400, {"error": "GITHUB_TOKEN is not configured on this server; reopen the issue directly on GitHub."}
+        repo = get_github_repo()
+        status, issue_data = self._github_request("GET", f"/repos/{repo}/issues/{num}", require_token=True, timeout=6.0)
+        if status != 200 or not isinstance(issue_data, dict):
+            msg = issue_data.get("message") if isinstance(issue_data, dict) else "Could not fetch issue from GitHub."
+            return (status if 400 <= status < 600 else 502), {"error": f"GitHub issue lookup failed: {msg}"}
+        if "pull_request" in issue_data:
+            return 400, {"error": f"#{num} is a pull request, not an issue."}
+        if str(issue_data.get("state") or "") != "closed" or str(issue_data.get("state_reason") or "") != "not_planned":
+            return 409, {"error": f"Issue #{num} is not a rejected issue."}
+        p_status, p_data = self._github_request(
+            "PATCH",
+            f"/repos/{repo}/issues/{num}",
+            payload={"state": "open", "state_reason": "reopened"},
+            require_token=True,
+            timeout=6.0,
+        )
+        if p_status not in (200, 201):
+            msg = p_data.get("message") if isinstance(p_data, dict) else "Could not reopen the issue."
+            return (p_status if 400 <= p_status < 600 else 502), {"error": f"GitHub could not reopen issue #{num}: {msg}"}
+        self.invalidate_cache()
+        return 200, {"ok": True, "issueNumber": num, "reopened": True}
 
     def _ensure_repo_label(self, repo: str, name: str, meta: Optional[Dict[str, str]]) -> None:
         if not name or not meta:
