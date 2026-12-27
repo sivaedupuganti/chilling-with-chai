@@ -1,20 +1,16 @@
-import pathlib
 import re
 import shutil
 import subprocess
 import unittest
 
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-APP_JS = ROOT / "public" / "app.js"
-STYLES_CSS = ROOT / "public" / "styles.css"
+from tests.frontend import CSS, PUBLIC, SCRIPTS
 
 
 class CodenamesTwoTapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app_js = APP_JS.read_text(encoding="utf-8")
-        cls.styles_css = STYLES_CSS.read_text(encoding="utf-8")
+        cls.app_js = (PUBLIC / "codenames.js").read_text(encoding="utf-8")
+        cls.styles_css = CSS
 
     def test_app_js_has_twotap_confirmation_contract(self):
         self.assertIn("cnPendingGuess", self.app_js)
@@ -38,16 +34,15 @@ class CodenamesTwoTapTests(unittest.TestCase):
         if not node:
             self.skipTest("node not available for JS execution check")
 
-        # 1. Full file syntax check
-        chk = subprocess.run([node, "--check", str(APP_JS)], capture_output=True, text=True)
-        self.assertEqual(chk.returncode, 0, f"public/app.js syntax error: {chk.stderr}")
+        # 1. Every script parses
+        for name in SCRIPTS:
+            chk = subprocess.run([node, "--check", str(PUBLIC / name)], capture_output=True, text=True)
+            self.assertEqual(chk.returncode, 0, f"public/{name} syntax error: {chk.stderr}")
 
         # 2. Extract the Codenames pending-guess helpers + renderCodenamesPlay + bindCodenamesEvents
         start_match = re.search(r"^\s*const cnPendingGuess = \{", self.app_js, re.MULTILINE)
-        end_match = re.search(r"^\s*// --- Clean URL Router", self.app_js, re.MULTILINE)
-        self.assertIsNotNone(start_match, "Could not locate cnPendingGuess in public/app.js")
-        self.assertIsNotNone(end_match, "Could not locate end of Codenames section in public/app.js")
-        cn_slice = self.app_js[start_match.start() : end_match.start()]
+        self.assertIsNotNone(start_match, "Could not locate cnPendingGuess in public/codenames.js")
+        cn_slice = self.app_js[start_match.start() :]
 
         harness = r"""
 const assert = require("assert");

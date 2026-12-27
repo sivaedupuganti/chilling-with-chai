@@ -35,7 +35,7 @@ python3 scripts/validate_gameplay.py --base-url https://great-minds-staging-4tmq
 > **Production/Staging safety:** Uses `QA-` prefixed players in isolated temporary rooms and
 > cleans up every player (`leave_room`) and SSE stream in `finally`.
 
-## 2. Optional Browser Visual Check (When `public/*.js` or `public/styles.css` Changed)
+## 2. Optional Browser Visual Check (When `public/*.js` or `public/*.css` Changed)
 
 When a PR modifies frontend UI/CSS, delegate a quick check to the `browser` subagent against
 Staging (`https://great-minds-staging-4tmq3f3fcq-uc.a.run.app`):

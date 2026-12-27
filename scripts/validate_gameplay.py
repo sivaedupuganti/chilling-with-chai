@@ -31,6 +31,7 @@ import argparse
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -67,16 +68,6 @@ PUBLISHED_EXPECTED_GAMES = [
 ]
 
 DEFAULT_GAME_RETRIES = 2
-
-CORE_STATIC_ASSETS = [
-    "/app.js",
-    "/styles.css",
-    "/starshot.js",
-    "/feedback.js",
-    "/audio.js",
-    "/qr.js",
-    "/admin.js",
-]
 
 # Optional local bank lookups for 100% deterministic answer selection
 _STARSHOT_BY_ID: Dict[str, Dict[str, Any]] = {}
@@ -625,12 +616,11 @@ def verify_preflight(
         st, html = client.get_text("/")
         require(st == 200, f"Expected 200 from GET /, got {st}")
         require("app.js" in html and "styles.css" in html, "SPA index.html missing app.js or styles.css")
-        checked = 1
-        for asset in CORE_STATIC_ASSETS:
+        assets = re.findall(r'(?:src|href)="(/[\w.-]+\.(?:js|css))[?"]', html)
+        for asset in assets:
             ast, text = client.get_text(asset)
             require(ast == 200 and len(text) > 100, f"Static asset {asset} failed: HTTP {ast} ({len(text)} bytes)")
-            checked += 1
-        return f"SPA shell + {checked - 1} core JS/CSS assets returned HTTP 200"
+        return f"SPA shell + all {len(assets)} of its scripts and stylesheets returned HTTP 200"
 
     run_check(report, "preflight", "/api/health", check_health, verbose)
     run_check(report, "preflight", "/api/arcade/games catalog", check_catalog, verbose)

@@ -7,7 +7,7 @@ This document is the up-to-date architecture reference for **Chilling with Chai*
 ## Core Design Principles (Non-Negotiable)
 
 1. **Zero backend dependencies:** Pure Python 3 standard library only (`ThreadingHTTPServer` + Server-Sent Events + atomic JSON persistence). Never add `pip` packages.
-2. **Zero frontend build step:** Vanilla HTML (`public/index.html`), CSS (`public/styles.css`), and JavaScript (`public/*.js`). Never add npm, webpack, or bundlers.
+2. **Zero frontend build step:** Vanilla HTML (`public/index.html`), CSS (`public/*.css`), and JavaScript (`public/*.js`). Never add npm, webpack, or bundlers.
 3. **Separate devices per player (no 1-phone Pass-and-Play):** Every game is built for each player to use their own phone/device, plus an optional shared TV/Host screen.
 4. **Big living-room party scale:** Every published game supports **up to 40 players/room** (hard cap **50**) on a shared Wi-Fi NAT IP without throttling players out.
 5. **High-contrast light & dark themes:** All UI and CSS changes must remain readable in both light mode and dark mode (`html[data-theme="dark"]`).
@@ -19,7 +19,7 @@ This document is the up-to-date architecture reference for **Chilling with Chai*
 ```mermaid
 flowchart LR
     TV["TV / Host Browser<br/>public/index.html + app.js"]
-    Phone["Player Phones (up to 40/room)<br/>public/app.js + game modules"]
+    Phone["Player Phones (up to 40/room)<br/>public/*.js"]
     Admin["Owner Admin<br/>/admin (Prod only)"]
 
     subgraph Server["Pure Python 3 Server (Cloud Run, max_instances=1)"]
@@ -73,9 +73,12 @@ flowchart LR
 
 ## Frontend Architecture (`public/`)
 
-- **`public/index.html` & `public/app.js`**: Single-page Arcade Hub, room lobby, TV/Host & Phone views, client-side router, and silent SSE auto-reconnect.
-- **`public/styles.css`**: Responsive TV/mobile layout with light and dark theme tokens (`html[data-theme="dark"]`).
-- **Game & feature modules:** `public/starshot.js`, `public/bubble-hop.js` (unpublished on Staging), `public/audio.js` (Web Audio SFX), `public/qr.js` (offline QR generator), `public/feedback.js` (Help Me Improve drawer), `public/admin.js` (Production owner dashboard).
+`public/index.html` loads one script and one stylesheet per game or feature, so that unrelated changes rarely touch the same file. The scripts share one global scope: a function or variable name can be used only once, and `app.js` comes last because it starts the page. Rules in a later stylesheet win over earlier ones.
+
+- **Shared:** `core.js` (state, session, API calls, topbar), `connection.js` (SSE and reconnecting), `growth.js`, `dialogs.js` (rules, leave, switch game), `app.js` (URLs, which screen to show, page-wide events), `styles.css` (light and dark theme tokens with `html[data-theme="dark"]`, layout, shared screens) and `phone.css` (loaded last).
+- **Hub and rooms:** `hub.js`, `hub.css` and `join.css` (Arcade Hub, join links, invites), `room.js` (screens most games share), `winner.js`.
+- **Games:** `codenames.*`, `imposter.*`, `trivia.*` (also Flag Quest and Melody Maestro), `starshot-view.js` with `starshot.css`, and `bubble-view.js` with `bubble-hop.css`.
+- **Other modules:** `public/starshot.js` (launch animation), `public/bubble-hop.js` (unpublished on Staging), `public/audio.js` (Web Audio SFX), `public/qr.js` (offline QR generator), `public/feedback.js` (Help Me Improve drawer), `public/admin.js` (Production owner dashboard).
 
 ---
 
@@ -95,7 +98,7 @@ All multiplayer state updates pass through `serialize_room_for_client(room, view
 
 - On **last player `leave_room`** with no remaining SSE subscribers, the room is immediately removed from memory and its snapshot is marked deleted.
 - `GET /api/health` counts `activeRooms` strictly as non-preview rooms with at least 1 player or 1 active SSE connection (empty ghost rooms are excluded).
-- An open stream sends a `ping` message after 5 seconds of silence (`SSE_PING_SECONDS`). When a phone hears nothing for 15 seconds (`STREAM_SILENT_MS` in `public/app.js`), its connection has died without an error, so it fetches the room again and opens a new stream.
+- An open stream sends a `ping` message after 5 seconds of silence (`SSE_PING_SECONDS`). When a phone hears nothing for 15 seconds (`STREAM_SILENT_MS` in `public/connection.js`), its connection has died without an error, so it fetches the room again and opens a new stream.
 - On **`SIGTERM`**, the server flushes active room snapshots to `/data/rooms/<CODE>.json` and sends a `reconnect` SSE event so clients seamlessly hydrate on the new Green revision.
 - While it has rooms, each revision asks the site's own address every 2 seconds which revision is live. When traffic has moved to another one (a release or a rollback), it saves unsaved changes, drops the rooms from memory and sends the same `reconnect` event, so open games move within seconds instead of staying on the old revision.
 
@@ -112,5 +115,5 @@ Every new game must follow the exact same patterns and ship with automated multi
 5. **UI (`public/`):** Pure vanilla HTML/CSS/JS with TV/Host + Phone views and light + dark contrast (`html[data-theme="dark"]`). **No 1-phone Pass-and-Play mode.**
 6. **Mandatory Validation & Release Wiring** (enforced by the tests on every PR and on Staging):
    - Add an end-to-end `RoomSession` validator to `GAME_VALIDATORS` in `scripts/validate_gameplay.py` covering setup, SSE sync, `403` host guards, viewer-scoped privacy, scoring, win condition, `reset_game`, and clean `leave_room` teardown.
-   - If published, add its ID to `PUBLISHED_EXPECTED_GAMES` (and any new `public/<game>.js` to `CORE_STATIC_ASSETS`) in `scripts/validate_gameplay.py`.
+   - If published, add its ID to `PUBLISHED_EXPECTED_GAMES` in `scripts/validate_gameplay.py`.
    - Add focused unit tests in `tests/` and confirm `tests/test_release_pipeline.py` passes (`test_all_builtin_games_have_a_multiplayer_validator`).

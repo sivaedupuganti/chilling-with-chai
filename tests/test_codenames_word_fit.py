@@ -1,19 +1,15 @@
 import re
-import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+from tests.frontend import CSS, JS
 
 
 class TestCodenamesWordsStayOnOneLine(unittest.TestCase):
     """Issue #83: long words were cut in the middle on phones."""
 
     def setUp(self):
-        self.app_js = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
-        styles = (ROOT / "public" / "styles.css").read_text(encoding="utf-8")
-        self.phone_rule = re.search(r"\n  \.cn-word-en,\n  \.cn-word-te \{(.*?)\}", styles, re.S).group(1)
+        self.app_js = JS
+        self.phone_rule = re.search(r"\n  \.cn-word-en,\n  \.cn-word-te \{(.*?)\}", CSS, re.S).group(1)
 
     def test_both_lines_of_a_card_say_how_wide_they_are(self):
         self.assertIn('class="cn-word-en" style="--cn-ems:${codenamesWordEms(card.word)}"', self.app_js)

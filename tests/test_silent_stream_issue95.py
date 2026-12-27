@@ -8,12 +8,10 @@ import shutil
 import subprocess
 import threading
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 import server.app as app_mod
-
-APP_JS = (Path(__file__).resolve().parent.parent / "public" / "app.js").read_text(encoding="utf-8")
+from tests.frontend import JS as APP_JS
 
 
 def js_ms(name: str) -> int:
@@ -73,8 +71,8 @@ class TestServerStream(unittest.TestCase):
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class TestBrowserWatchdog(unittest.TestCase):
     def test_only_a_silent_stream_on_a_visible_page_is_replaced(self):
-        start = APP_JS.index("  function checkStream() {")
-        check = APP_JS[start : APP_JS.index("  function onVisibilityChange() {", start)]
+        start = APP_JS.index("function checkStream() {")
+        check = APP_JS[start : APP_JS.index("function onVisibilityChange() {", start)]
         script = f"""
           const STREAM_SILENT_MS = {js_ms("STREAM_SILENT_MS")};
           let now = 1000000, resyncs = 0, streamHeardAt = now;

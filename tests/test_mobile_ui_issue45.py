@@ -1,14 +1,13 @@
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from tests.frontend import CSS, INDEX_HTML, JS, PUBLIC
 
 
 class TestMobileUiIssue45(unittest.TestCase):
     def setUp(self):
-        self.app_js = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
-        self.feedback_js = (ROOT / "public" / "feedback.js").read_text(encoding="utf-8")
-        self.styles_css = (ROOT / "public" / "styles.css").read_text(encoding="utf-8")
+        self.app_js = JS
+        self.feedback_js = (PUBLIC / "feedback.js").read_text(encoding="utf-8")
+        self.styles_css = CSS
 
     def test_lobby_grid_distinguishes_host_and_player(self):
         self.assertIn(
@@ -48,8 +47,7 @@ class TestMobileUiIssue45(unittest.TestCase):
 
     def test_styles_cache_buster_bumped(self):
         import re
-        index_html = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
-        m = re.search(r"/styles\.css\?v=(\d+)", index_html)
+        m = re.search(r"/styles\.css\?v=(\d+)", INDEX_HTML)
         self.assertIsNotNone(m)
         self.assertGreaterEqual(int(m.group(1)), 24)
 

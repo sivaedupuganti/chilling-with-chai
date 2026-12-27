@@ -1,0 +1,239 @@
+// Live room updates: the event stream, reconnecting and leaving.
+
+// --- SSE ---
+function connectSSE() {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+  if (!state.roomCode || !state.clientId) return;
+
+  const url = `/api/events?room=${encodeURIComponent(state.roomCode)}&clientId=${encodeURIComponent(
+    state.clientId
+  )}`;
+  const es = new EventSource(url);
+  state.eventSource = es;
+  streamHeardAt = Date.now();
+
+  es.onopen = () => {
+    if (state.eventSource === es) connectionBack();
+  };
+  es.onerror = () => {
+    if (state.eventSource !== es) return;
+    connectionLost();
+    // The browser retries a dropped stream by itself, but not one the server refused.
+    if (es.readyState === EventSource.CLOSED) retryResyncLater();
+  };
+  es.onmessage = (evt) => {
+    if (state.eventSource === es) {
+      streamHeardAt = Date.now();
+      if (connectionLostAt) connectionBack();
+    }
+    try {
+      const msg = JSON.parse(evt.data);
+      if (msg.type === "reconnect") {
+        // Graceful Blue/Green handoff: silently reconnect SSE with tiny jitter
+        if (state.eventSource === es) {
+          es.close();
+          state.eventSource = null;
+          setTimeout(() => {
+            if (state.roomCode && state.clientId && !state.eventSource) {
+              connectSSE();
+            }
+          }, 250 + Math.floor(Math.random() * 500));
+        }
+        return;
+      }
+      if (msg.type === "session_expired") {
+        disconnectRoom();
+        showToast("That room ended. Pick a game to start a new one!");
+        return;
+      }
+      if (msg.type === "state" && msg.room) {
+        applyRoomState(msg.room, msg.event);
+      }
+    } catch (err) {
+      // Goes into the player's bug report. Without it, a screen that failed to draw just looks stuck.
+      recordClientError(`Room update failed: ${err?.message || err}`);
+    }
+  };
+}
+
+// --- Connection status ---
+const SHOW_LOST_AFTER_MS = 700;
+const SHOW_RECONNECT_AFTER_MS = 4000;
+
+// A stream can look open after the phone slept, so replace it after this long in the background.
+const STALE_AFTER_HIDDEN_MS = 5000;
+
+// The first request can go out on a dead connection too, so give up on it sooner than on later ones.
+const FIRST_RESYNC_TIMEOUT_MS = 4000;
+const RESYNC_TIMEOUT_MS = 8000;
+
+// The server sends something at least every 5 seconds (SSE_PING_SECONDS). When a phone changes network,
+// its stream can go silent without an error, so replace a stream that was silent for this long.
+const STREAM_SILENT_MS = 15000;
+let streamHeardAt = 0;
+let connectionLostAt = 0;
+let resyncAttempt = 0;
+let resyncFailures = 0;
+let resyncTimer = null;
+let hiddenAt = 0;
+
+function connectionLost() {
+  if (connectionLostAt || !state.roomCode) return;
+  connectionLostAt = Date.now();
+  setTimeout(updateConnectionStatus, SHOW_LOST_AFTER_MS + 20);
+  setTimeout(updateConnectionStatus, SHOW_RECONNECT_AFTER_MS + 20);
+}
+
+function connectionBack() {
+  connectionLostAt = 0;
+  resyncFailures = 0;
+  resyncAttempt += 1;
+  clearTimeout(resyncTimer);
+  updateConnectionStatus();
+}
+
+function updateConnectionStatus() {
+  const lostFor = connectionLostAt ? Date.now() - connectionLostAt : 0;
+  document.getElementById("connection-status")?.classList.toggle("hidden", lostFor < SHOW_LOST_AFTER_MS);
+  document.getElementById("btn-reconnect")?.classList.toggle("hidden", lostFor < SHOW_RECONNECT_AFTER_MS);
+}
+
+function retryResyncLater() {
+  clearTimeout(resyncTimer);
+  resyncTimer = setTimeout(resyncRoom, Math.min(10000, 1000 * 2 ** resyncFailures));
+  resyncFailures += 1;
+}
+
+// Fetch the room again and open a new stream. Quiet on failure: the status already shows it.
+async function resyncRoom() {
+  const code = state.roomCode;
+  if (!code || !state.clientId) return;
+  clearTimeout(resyncTimer);
+  const attempt = ++resyncAttempt;
+  const abort = new AbortController();
+  const timeout = setTimeout(() => abort.abort(), resyncFailures ? RESYNC_TIMEOUT_MS : FIRST_RESYNC_TIMEOUT_MS);
+  let data = null;
+  try {
+    const res = await apiFetch("/api/action", {
+      method: "POST",
+      body: JSON.stringify({ type: "rejoin", clientId: state.clientId, code }),
+      signal: abort.signal,
+    });
+    if (res.ok) data = res.data;
+  } catch {}
+  clearTimeout(timeout);
+  // A newer attempt took over, the stream came back, or the player left.
+  if (attempt !== resyncAttempt || state.roomCode !== code) return;
+  if (data?.type === "session_expired") {
+    disconnectRoom();
+    showToast("That room ended. Pick a game to start a new one!");
+    return;
+  }
+  if (!data?.room) {
+    connectionLost();
+    retryResyncLater();
+    return;
+  }
+  applyRoomState(data.room, null);
+  connectSSE();
+}
+
+function checkStream() {
+  if (!state.room || !state.eventSource || document.visibilityState !== "visible") return;
+  if (Date.now() - streamHeardAt < STREAM_SILENT_MS) return;
+  streamHeardAt = Date.now(); // give this attempt time before the next one
+  resyncRoom();
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState !== "visible") {
+    hiddenAt = Date.now();
+    return;
+  }
+  const hiddenFor = hiddenAt ? Date.now() - hiddenAt : 0;
+  hiddenAt = 0;
+  if (!state.room) return;
+  if (hiddenFor >= STALE_AFTER_HIDDEN_MS || state.eventSource?.readyState !== EventSource.OPEN) resyncRoom();
+}
+
+function disconnectRoom() {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+  connectionBack();
+  state.room = null;
+  state.roomCode = null;
+  state.role = null;
+  state.selectedGroupId = null;
+  state.draftAnswer = "";
+  state.pendingJoinCode = "";
+  state.pendingJoinPreview = null;
+  state.pendingJoinEditCode = false;
+  state.pendingJoinLoading = false;
+  closeLeaveModal();
+  clearRoomSession();
+  render();
+}
+
+function applyRoomState(room, eventName) {
+  if (room.serverTime) {
+    state.clockOffsetMs = room.serverTime - Date.now();
+  }
+  const prevPhase = state.lastPhase;
+  const prevRound = state.lastRound;
+
+  state.room = room;
+  state.roomCode = room.code;
+  state.lastPhase = room.phase;
+  state.lastRound = room.round;
+
+  if (window.ChaiFeedback?.isDrawerOpen() && (prevPhase !== room.phase || prevRound !== room.round)) {
+    const phaseLabels = {
+      lobby: "Back in Lobby",
+      writing: `Round ${room.round} started`,
+      voting: "Voting started",
+      reveal: "Reveal started",
+      scored: "Scores updated",
+      finished: "Game finished",
+    };
+    window.ChaiFeedback.notifyGameUpdate(phaseLabels[room.phase] || "Game updated");
+  }
+
+  if (room.phase === "writing" && (prevPhase !== "writing" || prevRound !== room.round)) {
+    const me = getMe();
+    state.draftAnswer = me ? me.answer || "" : "";
+    state.selectedGroupId = null;
+    state.lastTickSec = null;
+  }
+  if (room.phase !== "reveal") {
+    state.selectedGroupId = null;
+  }
+
+  if (eventName === "player_joined") window.soundFX.join();
+  if (eventName === "answer_locked") window.soundFX.lock();
+  if (eventName === "round_started" || eventName === "prompt_skipped") window.soundFX.roundStart();
+  if (eventName === "reveal" || eventName === "voting_started") window.soundFX.reveal();
+  if (eventName === "pair_match") {
+    window.soundFX.pairMatch();
+    launchConfetti(90);
+  }
+  if (eventName === "scored") window.soundFX.scored();
+  if (eventName === "game_switched") {
+    state.draftAnswer = "";
+    state.selectedGroupId = null;
+    state.lastTickSec = null;
+    closeSwitchGameModal();
+    window.soundFX.join();
+    showToast(`Switched to ${room.gameTitle || "new game"}! Everyone is still in.`);
+  }
+  if (eventName === "game_finished") {
+    window.soundFX.win();
+    launchConfetti(180);
+  }
+
+  render();
+}

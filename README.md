@@ -199,9 +199,11 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   └── telugu_clues.py         # 72 curated Telugu clue themes for Spymaster hints
 ├── public/
 │   ├── index.html              # SPA shell, How to Play & Rename modals
-│   ├── app.js                  # Arcade Hub, multiplayer views, silent SSE reconnect & URL router
+│   ├── app.js                  # Starts the page: URL router, which screen to show (loaded last)
+│   ├── core.js, connection.js  # Shared state and API calls; live room updates & silent SSE reconnect
+│   ├── hub.js, room.js, …      # One script per game or feature, listed in docs/DESIGN.md
 │   ├── admin.js                # Unified Production Admin dashboard (Analytics, Releases & Issue Triage)
-│   ├── styles.css              # Light & dark themes and responsive TV/mobile layout
+│   ├── styles.css              # Light & dark themes and shared layout; games and features have their own .css
 │   ├── starshot.js             # Shooting Stars space-launch visuals & UI
 │   ├── bubble-hop.js           # 60fps HTML5 Canvas Bubble Hop game
 │   ├── feedback.js             # Non-intrusive Help Me Improve drawer

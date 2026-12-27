@@ -4,7 +4,7 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
 
 ## Architecture Constraints (Non-Negotiable)
 - **Zero backend dependencies:** Pure Python 3 standard library only (`ThreadingHTTPServer` + SSE + atomic JSON persistence). Never add `pip` / third-party packages.
-- **Zero frontend build step:** Vanilla HTML (`public/index.html`), CSS (`public/styles.css`), and JS (`public/*.js`). Never introduce npm/webpack/bundlers.
+- **Zero frontend build step:** Vanilla HTML (`public/index.html`), CSS (`public/*.css`), and JS (`public/*.js`). Never introduce npm/webpack/bundlers.
 - **9 published multiplayer games** (up to 40 players/room, hard cap 50):
   - `great-minds` (`blank-slate`) — `server/game_logic.py`, `server/spell_fix.py`, `server/prompts.py`
   - `starshot` (`starshot`) — `server/starshot_bank*.py`, `server/live_validator.py`, `public/starshot.js`
@@ -33,7 +33,7 @@ Every new game must follow the same zero-dependency room/SSE/theme patterns as e
 1. **Standard Engine & UI Pattern:** Seed in `server/store.py` (`_default_games()`, `maxPlayers >= 40`), reuse or extend `server/game_logic.py` (`Phases`, host-only `403` guards, `serialize_room_for_client` viewer-scoped privacy), preserve JSON-serializable room snapshots in `server/room_persistence.py` for Blue/Green handoff, and support TV/Host + Phone views with light & dark contrast (`html[data-theme="dark"]`). **Never add 1-phone Pass-and-Play modes** — all games require separate phones/devices per player (plus optional shared TV/Host screen).
 2. **Mandatory Validation Updates:**
    - Add an end-to-end multiplayer HTTP+SSE validator in `scripts/validate_gameplay.py` (`GAME_VALIDATORS`) covering setup, SSE sync, viewer-scoped privacy, host guards (`403`), scoring, win condition, `reset_game`, and clean `leave_room` teardown.
-   - If the game is published, add its ID to `PUBLISHED_EXPECTED_GAMES` (and any new `public/<game>.js` to `CORE_STATIC_ASSETS`) in `scripts/validate_gameplay.py`.
+   - If the game is published, add its ID to `PUBLISHED_EXPECTED_GAMES` in `scripts/validate_gameplay.py`.
    - Add focused unit tests in `tests/`.
 
 ## Release Process

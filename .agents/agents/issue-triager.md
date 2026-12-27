@@ -24,5 +24,5 @@ You are the **Issue Triager** for Chilling with Chai (`sivaedupuganti/chilling-w
 3. For each candidate, predict the exact files likely to be edited (`predictedFiles`) and classify risk (`low` = UI/CSS/copy/word bank, `medium` = game logic/endpoints, `high` = auth/security/persistence).
 4. Pick up to `max_parallel` (default **3**) issues in this order: your own claims (`claimedByUs`) → `needs-rework` → `P0` → `P1` → `prioritized`:
    - Prefer issues with **disjoint `predictedFiles`** so parallel `issue-fixer` agents won't collide when merged.
-   - If two issues touch the same file (e.g., `public/styles.css` or `server/app.py`), either defer the lower-priority one to the next hourly batch OR add a clear `conflictAvoidanceNote` telling each fixer exactly which section of the file to edit so both merge cleanly.
+   - If two issues touch the same file (e.g., `public/room.js` or `server/app.py`), either defer the lower-priority one to the next hourly batch OR add a clear `conflictAvoidanceNote` telling each fixer exactly which section of the file to edit so both merge cleanly.
 5. Never modify code, branches, or GitHub labels. The workflow claims your selection. Return only the structured JSON selection via `finish`.

@@ -1,0 +1,207 @@
+/* =========================================================
+   Trivia & Prompt Vote UI
+   ========================================================= */
+.trivia-options {
+  width: 100%;
+  max-width: 720px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.trivia-btn {
+  appearance: none;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 16px;
+  padding: 16px 18px;
+  font-family: var(--font-body);
+  font-size: 1.04rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.trivia-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.trivia-btn.chosen {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+}
+
+.trivia-letter {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--surface-inset);
+  color: var(--ink-soft);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.88rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.trivia-btn.chosen .trivia-letter {
+  background: var(--teal);
+  color: #ffffff;
+}
+
+.vote-grid {
+  width: 100%;
+  max-width: 900px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.vote-card {
+  appearance: none;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
+  padding: 20px;
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.vote-card:hover:not(:disabled) {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+}
+
+.vote-card.voted {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+  box-shadow: 0 0 0 2px var(--teal-border), var(--shadow-sm);
+}
+
+html[data-theme="dark"] .vote-card.voted {
+  color: #ccfbf1;
+  box-shadow: 0 0 0 2px var(--teal-border), var(--shadow-sm);
+}
+
+.vote-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  background: var(--teal-deep);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .vote-badge {
+  background: var(--teal);
+  color: #042f2e;
+}
+
+.vote-own-note {
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-top: 6px;
+}
+
+.vote-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+  border: 1px solid var(--teal-border);
+}
+
+html[data-theme="dark"] .vote-status {
+  color: #99f6e4;
+}
+
+.vote-card:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+
+/* =========================================================
+   Flag Quest Display
+   ========================================================= */
+.cue-card-flag {
+  padding: clamp(18px, 3vw, 32px) clamp(16px, 3vw, 40px);
+}
+
+.flag-display {
+  margin: 8px auto 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  background: var(--surface-inset);
+  min-width: clamp(160px, 34vw, 300px);
+  min-height: clamp(104px, 21vw, 188px);
+}
+
+.flag-display img {
+  display: block;
+  width: clamp(180px, 36vw, 320px);
+  height: auto;
+  max-height: 210px;
+  object-fit: cover;
+}
+
+.flag-display-sm {
+  min-width: 112px;
+  min-height: 74px;
+  margin: 0 auto 12px;
+  border-radius: 10px;
+}
+
+.flag-display-sm img {
+  width: 132px;
+  max-height: 88px;
+}
+
+.flag-emoji-fallback {
+  font-size: clamp(4.5rem, 11vw, 8rem);
+  line-height: 1;
+  padding: 10px 20px;
+}
+
+.flag-display-sm .flag-emoji-fallback {
+  font-size: 3.4rem;
+  padding: 6px 12px;
+}

@@ -76,7 +76,7 @@ New games must follow the **New Game Blueprint** in [`docs/DESIGN.md`](./docs/DE
 1. Seed the game in `server/store.py` (`_default_games()`, `maxPlayers >= 40`).
 2. Follow `Phases`, host-only `403` guards, `serialize_room_for_client` viewer-scoped privacy, and JSON-serializable room snapshots (`server/room_persistence.py`).
 3. Support TV/Host + Phone layouts in light & dark mode (no 1-phone Pass-and-Play).
-4. Add an end-to-end validator in `scripts/validate_gameplay.py` (`GAME_VALIDATORS`, plus `PUBLISHED_EXPECTED_GAMES` if published and `CORE_STATIC_ASSETS` if adding a new `public/*.js`).
+4. Add an end-to-end validator in `scripts/validate_gameplay.py` (`GAME_VALIDATORS`, plus `PUBLISHED_EXPECTED_GAMES` if published).
 5. Add focused unit tests in `tests/`.
 
 `scripts/validate_gameplay.py` dynamically discovers all published games from `/api/arcade/games` and **fails loudly** if a validator is missing.

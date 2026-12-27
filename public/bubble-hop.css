@@ -1,0 +1,135 @@
+/* =========================================================
+   Bubble Hop Arcade Stage
+   ========================================================= */
+.bubble-stage {
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bubble-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 16px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--ink);
+  box-shadow: var(--shadow-xs);
+}
+
+.bubble-canvas-wrap {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.bubble-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 20px;
+  color: var(--ink);
+}
+
+.bubble-overlay h2 {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1.8rem, 4.2vw, 2.6rem);
+  margin: 0;
+  color: var(--ink);
+}
+
+.bubble-input-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.bubble-input-bar .dry-erase-input {
+  min-height: 52px;
+  font-size: 1.3rem;
+}
+
+/* Multiplayer Bubble Arena (TV / iPad) */
+.arena-grid {
+  width: 100%;
+  max-width: 1100px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.arena-card {
+  background: linear-gradient(180deg, #eef2ff 0%, #ffffff 100%);
+  border: 2px solid var(--border);
+  border-radius: 20px;
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: opacity 0.25s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.arena-card.eliminated {
+  opacity: 0.45;
+  filter: grayscale(0.75);
+}
+
+.arena-stick-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: bobBubble 2.4s ease-in-out infinite;
+}
+
+@keyframes bobBubble {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.arena-bubble-circle {
+  min-width: 110px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 2px solid var(--primary-border);
+  background: radial-gradient(circle at 30% 30%, #ffffff, #e0e7ff);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.98rem;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.14);
+}
+
+.arena-meta {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}

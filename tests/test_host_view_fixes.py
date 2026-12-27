@@ -1,22 +1,17 @@
 """Unit tests for Issue #49: Host lobby view dark-mode room code, SMS removal, and clear game switcher UX."""
 
-import pathlib
 import re
 import unittest
 
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-APP_JS = ROOT / "public" / "app.js"
-STYLES_CSS = ROOT / "public" / "styles.css"
-INDEX_HTML = ROOT / "public" / "index.html"
+from tests.frontend import CSS, INDEX_HTML, JS
 
 
 class TestHostViewFixesIssue49(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.js = APP_JS.read_text(encoding="utf-8")
-        cls.css = STYLES_CSS.read_text(encoding="utf-8")
-        cls.html = INDEX_HTML.read_text(encoding="utf-8")
+        cls.js = JS
+        cls.css = CSS
+        cls.html = INDEX_HTML
 
     def test_qr_card_not_forced_white_in_dark_mode(self):
         """Dark mode keeps .qr-box white for scanning while .qr-card uses dark surface so room code is visible."""
@@ -89,10 +84,10 @@ class TestHostViewFixesIssue49(unittest.TestCase):
 
     def test_room_updates_keep_typing_focus_and_scroll(self):
         """Issue #15: every screen keeps fields, caret and scroll, not a hand-picked few."""
-        render = self.js[self.js.index("  function render() {") : self.js.index("  function captureViewState(")]
+        render = self.js[self.js.index("\nfunction render() {") : self.js.index("\nfunction captureViewState(")]
         self.assertIn("screen === lastScreen ? captureViewState(root)", render)
         self.assertLess(render.index("captureViewState(root)"), render.index("renderView(root)"))
-        view = self.js[self.js.index("  function renderView(root) {") : self.js.index("  function bindArcadeEvents(")]
+        view = self.js[self.js.index("\nfunction renderView(root) {") : self.js.index("\nfunction bindGlobalEvents(")]
         self.assertNotIn(".focus()", view)
         self.assertIn("updateStarshotResultCards(listEl)", view)
 

@@ -1,14 +1,13 @@
 import re
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from tests.frontend import CSS, JS
 
 
 class TestDarkModeColors(unittest.TestCase):
     def setUp(self):
-        self.app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
-        self.css = (ROOT / "public" / "styles.css").read_text(encoding="utf-8")
+        self.app = JS
+        self.css = CSS
 
     def test_inline_styles_do_not_fix_a_light_background_with_text(self):
         """A fixed light background keeps its glare in dark mode, or gets the theme's pale text on it."""

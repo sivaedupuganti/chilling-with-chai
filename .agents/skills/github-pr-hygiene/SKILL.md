@@ -29,7 +29,7 @@ Teams: `masala`, `ginger`, `cardamom` (third team). Set `CWC_TEAM` or pass `--te
 
 ```bash
 python3 scripts/release_pipeline.py --team <team> plan-fixes
-python3 scripts/release_pipeline.py --team <team> claim --issues 12 --branch fix/issue-12 --files "public/app.js"
+python3 scripts/release_pipeline.py --team <team> claim --issues 12 --branch fix/issue-12 --files "public/codenames.js"
 python3 scripts/release_pipeline.py --team <team> pause --issues 12          # keep it, come back later
 python3 scripts/release_pipeline.py --team <team> resume --issues 12
 python3 scripts/release_pipeline.py --team <team> release-claim --issues 12  # the work is dropped

@@ -1,0 +1,352 @@
+// How-to-play, leave and switch-game dialogs.
+
+const GAME_RULES_CATALOG = [
+  {
+    key: "starshot",
+    match: (id, tpl) => id === "starshot" || tpl === "starshot",
+    icon: "🌠",
+    badgeClass: "badge-card",
+    title: "Shooting Stars",
+    summary: "Think obscure! Type the rarest valid answer you know (auto spell-checked) to launch your rocket farthest.",
+    details: [
+      "<strong>How rounds work:</strong> Everyone secretly submits an answer to the prompt before the timer runs out.",
+      "<strong>Scoring:</strong> Niche, rarer answers blast farther into deep space for up to <strong>+100 pts (1,000 km)</strong>; common answers score less.",
+    ],
+    host: [
+      "Change an answer's rarity tier on the results screen when the group disagrees with it. The points follow.",
+      "Turn the live fact-check on or off in the lobby.",
+      "Skip a card or end a round early.",
+    ],
+  },
+  {
+    key: "imposter-word",
+    match: (id, tpl) => id === "imposter-word" || tpl === "imposter",
+    icon: "🤫",
+    badgeClass: "badge-coral",
+    title: "Imposter Word",
+    summary: "Everyone gets the secret word except the Imposter! Give 1-word clues, vote out the faker, and beware the last-chance guess.",
+    details: [
+      "<strong>Multi-Device + TV:</strong> Every player joins on their own phone; the shared TV/Host screen stays 100% spoiler-free.",
+      "<strong>Clue Round:</strong> Go around the room giving <strong>1-word clues</strong>. Once the active speaker posts a clue, the turn moves automatically to the next player.",
+      "<strong>Timed Voting:</strong> Configure a voting timer (minimum <strong>30s</strong>) in the lobby. Votes are kept private until the round ends or the timer expires.",
+      "<strong>Last-Chance Steal:</strong> If caught, the Imposter gets <strong>one guess</strong> at the Secret Word to steal the win (+4 pts)!",
+    ],
+    host: [
+      "Pick the word pack, the number of Imposters, the hint and both timers in the lobby.",
+      "Move to the next speaker, start the vote, or reveal the votes early.",
+    ],
+  },
+  {
+    key: "codenames",
+    match: (id, tpl) => id === "english-codenames" || id === "telugu-codenames" || tpl === "codenames",
+    icon: "🕵️",
+    badgeClass: "badge-teal",
+    title: "Codenames (English & తెలుగు)",
+    summary: "Split into Red & Blue teams. One Spymaster sees the color key and gives clues while Operatives tap matching words on the board.",
+    details: [
+      "<strong>Spymaster role:</strong> Sees the full 5×5 color key (keep your screen hidden!) and gives a <strong>one-word clue + number</strong>.",
+      "<strong>Operative role:</strong> Discusses and taps words matching the clue (up to clue count + 1 guesses, or End Turn anytime).",
+      "<strong>Win / Loss:</strong> First team to reveal all of their team's words wins. Tapping the <strong>☠ Assassin</strong> card ends the game immediately!",
+    ],
+    host: [
+      "Shuffle the teams and assign roles in the lobby.",
+      "End a team's turn, or deal a new board when the game is over.",
+    ],
+  },
+  {
+    key: "trivia-showdown",
+    match: (id) => id === "trivia-showdown",
+    icon: "🎯",
+    badgeClass: "badge-gold",
+    title: "Trivia Showdown",
+    summary: "555 questions across two modes: Solo Sprint (speed bonus race) or Team Blitz (rapid-fire team turns with Scribes).",
+    details: [
+      "<strong>Solo Sprint:</strong> Everyone answers at once. Fast correct answers earn a speed bonus — first player to reach the target score wins.",
+      "<strong>Team Blitz:</strong> Teams take alternating timed lightning turns across 1–5 equal rounds. Each team's <strong>Scribe</strong> submits answers for the squad; most points wins!",
+    ],
+    host: [
+      "Choose Solo Sprint or Team Blitz, the timer and how the game is won.",
+      "In Team Blitz, move players between teams, shuffle them and pick each team's Scribe.",
+      "Skip a card or end a round early.",
+    ],
+  },
+  {
+    key: "flag-quest",
+    match: (id) => id === "flag-quest",
+    icon: "🏁",
+    badgeClass: "badge-gold",
+    title: "Flag Quest",
+    summary: "Guess from 155 world flags! Fast, friendly geography rounds for the whole room.",
+    details: [
+      "<strong>How rounds work:</strong> A world flag appears on every screen — pick the matching country before time runs out.",
+      "<strong>Scoring:</strong> Correct answers score <strong>+3 pts</strong>; wrong answers earn <strong>0</strong> (no penalty).",
+    ],
+    host: [
+      "Set the points to win and the timer in the lobby.",
+      "Skip a card or end a round early.",
+    ],
+  },
+  {
+    key: "melody-movie-maestro",
+    match: (id) => id === "melody-movie-maestro",
+    icon: "🎵",
+    badgeClass: "badge-card",
+    title: "Melody Maestro",
+    summary: "Hear a 15-second Hollywood, Bollywood, or Telugu movie song clip on the host screen and guess the film fast on your phone!",
+    details: [
+      "<strong>Host audio:</strong> Music plays on the <strong>Host screen</strong> (TV/laptop) so everyone listens together.",
+      "<strong>Scoring:</strong> Tap the right movie on your phone — faster answers earn <strong>speed bonuses</strong> and consecutive hits build <strong>streak bonuses</strong>.",
+    ],
+    host: [
+      "Keep your screen's sound on: songs play only there. You can replay or stop them.",
+      "Set the points to win and the timer in the lobby.",
+      "Skip a card or end a round early.",
+    ],
+  },
+  {
+    key: "great-minds",
+    match: (id, tpl) => id === "great-minds" || id === "word-blitz" || tpl === "blank-slate",
+    icon: "🧠",
+    badgeClass: "badge-card",
+    title: "Great Minds",
+    summary: "Complete the blank with one word. Match exactly 1 friend for +3, or 3+ players for +1.",
+    details: [
+      "<strong>How rounds work:</strong> Fill in the blank secretly with one word (auto spell-check groups minor typos).",
+      "<strong>Scoring:</strong> Match <strong>exactly 1 friend</strong> for <strong>+3 pts</strong>; match <strong>2+ friends</strong> (group of 3+) for <strong>+1 pt</strong>; unique answers earn <strong>0</strong>.",
+    ],
+    host: [
+      "<strong>You decide which answers match.</strong> On the reveal screen, tap two cards to merge similar words, or tap ✕ to split a player off.",
+      "Points follow your groups: 2 players get +3 each, 3 or more get +1 each. Nothing counts until you tap <strong>Award Points</strong>.",
+      "Skip a card or end a round early.",
+    ],
+  },
+  {
+    key: "quick-bluff",
+    match: (id, tpl) => id === "quick-bluff" || tpl === "prompt-vote",
+    icon: "🎭",
+    badgeClass: "badge-gold",
+    title: "Quick Bluff",
+    summary: "Write the funniest answer secretly, then vote anonymously. Each vote you win earns +2.",
+    details: [
+      "<strong>Write & Vote:</strong> Everyone submits a witty answer to the prompt, then votes anonymously for their favorite (no voting for yourself).",
+      "<strong>Scoring:</strong> Every vote your answer receives earns <strong>+2 pts</strong>.",
+    ],
+    host: [
+      "Set the points to win and the timer in the lobby.",
+      "Skip a card or end a round early.",
+    ],
+  },
+  {
+    key: "bubble-hop",
+    match: (id, tpl) => id === "bubble-hop" || tpl === "bubble-pop",
+    icon: "🫧",
+    badgeClass: "badge-teal",
+    title: "Bubble Hop",
+    summary: "Keep your stick figure standing! Type the word inside each bubble before it pops.",
+    details: [
+      "<strong>How to play:</strong> Words float up inside bubbles — type the matching word cleanly before the bubble bursts.",
+      "<strong>Scoring:</strong> Pop bubbles quickly to chain combos and stay alive longest.",
+    ],
+    host: [
+      "Set the words to win in the lobby.",
+    ],
+  },
+];
+
+function findGameRules(room) {
+  return GAME_RULES_CATALOG.find((g) => g.match(room.gameId || "", room.template || "")) || null;
+}
+
+// What the host can do in this game. Used in the lobby and in How to Play.
+function renderHostGuide(entry, title) {
+  if (!entry) return "";
+  return `
+    <div class="host-guide">
+      <strong>${title}</strong>
+      <ul class="rule-detail-list">${entry.host.map((line) => `<li>${line}</li>`).join("")}</ul>
+    </div>`;
+}
+
+function renderRulesModal() {
+  const titleEl = document.getElementById("rules-title");
+  const bodyEl = document.getElementById("rules-modal-body");
+  if (!bodyEl) return;
+
+  let activeEntry = null;
+  let activeTitle = "";
+  let modeNote = "";
+
+  if (state.room) {
+    const gid = state.room.gameId || "";
+    const tpl = state.room.template || "";
+    activeEntry = GAME_RULES_CATALOG.find((g) => g.match(gid, tpl)) || null;
+    activeTitle = state.room.gameTitle || activeEntry?.title || "Current Game";
+    if (activeEntry?.key === "trivia-showdown") {
+      const isTeams = state.room.triviaMode === "teams" || state.room.settings?.triviaMode === "teams";
+      modeNote = isTeams
+        ? "Active mode: <strong>Team Blitz</strong> — alternate timed rounds with your team's Scribe."
+        : "Active mode: <strong>Solo Sprint</strong> — race to the target score with speed bonuses.";
+    } else if (activeEntry?.key === "codenames" && state.room.codenames) {
+      const cn = state.room.codenames;
+      if (cn.viewerIsSpymaster) {
+        modeNote = "Your role: <strong>🔑 Spymaster</strong> — give one-word clues and keep your key screen hidden.";
+      } else if (cn.viewerTeam) {
+        modeNote = `Your role: <strong>👥 ${cn.viewerTeam === "red" ? "Red" : "Blue"} Operative</strong> — tap words matching your Spymaster's clue.`;
+      }
+    }
+  } else if (state.view === "bubble") {
+    activeEntry = GAME_RULES_CATALOG.find((g) => g.key === "bubble-hop") || null;
+    activeTitle = activeEntry?.title || "Bubble Hop";
+  } else if (state.view === "custom" && state.customFrameGame) {
+    const gid = state.customFrameGame.id || "";
+    activeEntry = GAME_RULES_CATALOG.find((g) => g.match(gid, "")) || null;
+    activeTitle = state.customFrameGame.title || activeEntry?.title || "Current Game";
+  }
+
+  const renderRow = (g) => `
+    <div class="rule-row">
+      <span class="rule-badge ${g.badgeClass}" aria-hidden="true">${g.icon}</span>
+      <div>
+        <strong>${esc(g.title)}</strong>
+        <p>${g.summary}</p>
+      </div>
+    </div>`;
+
+  const tipHtml = `<p class="rule-tip"><strong>Have an idea or spotted a bug?</strong> Tap <strong>Help improve</strong> in the top bar anytime mid-game — similar asks get upvoted automatically without interrupting your round.</p>`;
+
+  if (activeEntry) {
+    if (titleEl) titleEl.textContent = `How to Play — ${activeTitle}`;
+    const others = GAME_RULES_CATALOG.filter((g) => g.key !== activeEntry.key);
+    bodyEl.innerHTML = `
+      <div class="rule-active-card">
+        <div class="rule-active-head">
+          <span class="rule-badge ${activeEntry.badgeClass}" aria-hidden="true">${activeEntry.icon}</span>
+          <div>
+            <span class="rule-active-kicker">Current Game</span>
+            <h3>${esc(activeTitle)}</h3>
+          </div>
+        </div>
+        <p class="rule-active-summary">${activeEntry.summary}</p>
+        ${modeNote ? `<div class="rule-mode-callout">${modeNote}</div>` : ""}
+        <ul class="rule-detail-list">
+          ${activeEntry.details.map((d) => `<li>${d}</li>`).join("")}
+        </ul>
+        ${renderHostGuide(activeEntry, state.room?.isHost ? "👑 You're the host" : "👑 What the host can do")}
+      </div>
+      <details class="rule-others">
+        <summary>Other Arcade Games (${others.length})</summary>
+        <div class="rule-others-list">
+          ${others.map(renderRow).join("")}
+        </div>
+      </details>
+      ${tipHtml}
+    `;
+    return;
+  }
+
+  if (titleEl) titleEl.textContent = "How to Play";
+  bodyEl.innerHTML = `
+    <p class="rule-intro">
+      Pick any game in the arcade to start a room — no accounts needed. Friends join instantly by scanning the <strong>QR code</strong> or entering the <strong>4-letter room code</strong> on any phone, tablet, or laptop.
+    </p>
+    ${GAME_RULES_CATALOG.map(renderRow).join("")}
+    ${tipHtml}
+  `;
+}
+
+let leaveModalOpener = null;
+
+function openLeaveModal() {
+  const modal = document.getElementById("leave-modal");
+  if (!state.room || !modal) return;
+  leaveModalOpener = document.activeElement;
+  updateLeaveModal();
+  modal.classList.remove("hidden");
+  document.getElementById("btn-stay")?.focus();
+}
+
+function closeLeaveModal() {
+  const modal = document.getElementById("leave-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  leaveModalOpener?.focus?.();
+  leaveModalOpener = null;
+}
+
+// Players come and go while the question is open, so this also runs on every room update.
+function updateLeaveModal() {
+  const text = document.getElementById("leave-text");
+  if (!text || !state.room) return;
+  const others = (state.room.players || []).some((p) => p.connected && p.id !== state.clientId);
+  text.textContent = !state.room.isHost
+    ? "The game goes on without you."
+    : others
+    ? "You're the host. When you leave, another connected player becomes the host and the game goes on."
+    : "Nobody else is playing right now.";
+}
+
+function closeSwitchGameModal() {
+  document.getElementById("switch-game-modal")?.classList.add("hidden");
+}
+
+async function openSwitchGameModal() {
+  if (!state.room || !state.room.isHost) return;
+  const modal = document.getElementById("switch-game-modal");
+  const listEl = document.getElementById("switch-game-list");
+  if (!modal || !listEl) return;
+
+  modal.classList.remove("hidden");
+  if (!state.arcadeGames || state.arcadeGames.length === 0) {
+    listEl.innerHTML = `<div class="switch-game-empty">Loading games…</div>`;
+    await loadArcadeGames();
+  }
+  const currentId = state.room.gameId || "";
+  const games = (state.arcadeGames || []).filter(
+    (g) => g.id !== currentId && g.template && g.template !== "bubble-pop"
+  );
+  if (!games.length) {
+    listEl.innerHTML = `<div class="switch-game-empty">No other multiplayer games are available right now.</div>`;
+    return;
+  }
+  listEl.innerHTML = games
+    .map(
+      (g) => `
+        <button type="button" class="switch-game-card" data-switch-game-id="${esc(g.id)}">
+          <span class="switch-game-icon" aria-hidden="true">${esc(g.icon || "🎮")}</span>
+          <span class="switch-game-meta">
+            <span class="switch-game-name">${esc(g.title)}</span>
+            <span class="switch-game-tagline">${esc(g.tagline || "")}</span>
+            <span class="switch-game-cap">Up to ${esc(g.maxPlayers || 40)} players</span>
+          </span>
+        </button>
+      `
+    )
+    .join("");
+}
+
+async function submitSwitchGame(gameId, btnEl) {
+  if (!state.roomCode || !state.clientId) return;
+  const listEl = document.getElementById("switch-game-list");
+  listEl?.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  try {
+    const { ok, data } = await apiFetch(
+      `/api/rooms/${encodeURIComponent(state.roomCode)}/switch-game`,
+      {
+        method: "POST",
+        body: JSON.stringify({ clientId: state.clientId, gameId }),
+      }
+    );
+    if (!ok) {
+      showToast(data?.message || data?.error || "Could not switch game.", true);
+      listEl?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+      return;
+    }
+    closeSwitchGameModal();
+    if (data && data.room) {
+      applyRoomState(data.room, "game_switched");
+    }
+  } catch {
+    showToast("Connection hiccup — could not switch game.", true);
+    listEl?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+  }
+}

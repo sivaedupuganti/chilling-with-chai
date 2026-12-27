@@ -26,5 +26,5 @@ Fixes #
 ## New Game Checklist *(only if creating or publishing a game)*
 - [ ] Seeded in `server/store.py` (`_default_games()`, `maxPlayers >= 40`)
 - [ ] End-to-end multiplayer validator registered in `scripts/validate_gameplay.py` (`GAME_VALIDATORS`)
-- [ ] Added to `PUBLISHED_EXPECTED_GAMES` (if published) and `CORE_STATIC_ASSETS` (if adding `public/*.js`)
+- [ ] Added to `PUBLISHED_EXPECTED_GAMES` (if published)
 - [ ] `python3 -m unittest tests/test_release_pipeline.py -v` passes

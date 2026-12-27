@@ -1,20 +1,16 @@
 """Unit tests for Issue #26: 1-tap lobby invites & shareable post-game winner card."""
 
-import pathlib
 import re
 import unittest
 
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-APP_JS = ROOT / "public" / "app.js"
-STYLES_CSS = ROOT / "public" / "styles.css"
+from tests.frontend import CSS, JS
 
 
 class TestShareCardAndInvites(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.js = APP_JS.read_text(encoding="utf-8")
-        cls.css = STYLES_CSS.read_text(encoding="utf-8")
+        cls.js = JS
+        cls.css = CSS
 
     def test_lobby_invite_copy_and_channels(self):
         """Lobby share block provides 1-tap WhatsApp, Copy Link, and Native Share (no SMS button per #49)."""

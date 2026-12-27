@@ -9,7 +9,7 @@ description: >-
 # Arcade Game Architecture & Invariants
 
 Read this skill before modifying `server/game_logic.py`, `server/app.py`, `server/*_bank*.py`,
-`server/spell_fix.py`, `public/app.js`, `public/starshot.js`, or `public/styles.css`.
+`server/spell_fix.py`, `public/*.js`, or `public/*.css`.
 
 ## Core Modules
 - **`server/app.py`**: `ArcadeHTTPServer`, REST endpoints (`/api/health`, `/api/arcade/games`,
@@ -20,7 +20,7 @@ Read this skill before modifying `server/game_logic.py`, `server/app.py`, `serve
 - **`server/store.py`**: Atomic JSON store (`arcade.json`), daily Arcade Hub popularity ranking, and analytics.
 - **`server/room_persistence.py`**: Atomic per-room JSON snapshots (`/data/rooms/<CODE>.json`)
   enabling zero-downtime Blue/Green cutover.
-- **`public/app.js` & `public/styles.css`**: Single-page Arcade Hub, TV/Host & Phone views,
+- **`public/*.js` & `public/*.css`**: One script and stylesheet per game or feature (listed in `docs/DESIGN.md`), sharing one global scope. Single-page Arcade Hub, TV/Host & Phone views,
   silent SSE auto-reconnect, light + dark theme (`html[data-theme="dark"]`).
 
 ## Template-Specific Contracts
@@ -41,7 +41,7 @@ Whenever you create or publish a new game, mirror the existing architecture end-
 4. **Zero-Downtime Persistence (`server/room_persistence.py`):** Keep all room fields JSON-serializable (or add explicit roundtrip serialization like Starshot) so active rooms survive Blue/Green cutover, and ensure `leave_room` cleanly removes players.
 5. **Frontend Views (`public/`):** Pure vanilla HTML/CSS/JS (no bundler), supporting TV/Host + Phone layouts and full light + dark theme contrast (`html[data-theme="dark"]`). **Never build 1-phone Pass-and-Play modes** — every game uses separate phones/devices per player.
 6. **Validation & Release Wiring (Mandatory — Enforced by the Tests):**
-   - Register an end-to-end multiplayer validator in `scripts/validate_gameplay.py` (`GAME_VALIDATORS`, plus `PUBLISHED_EXPECTED_GAMES` if published and `CORE_STATIC_ASSETS` if adding a new `public/*.js` script).
+   - Register an end-to-end multiplayer validator in `scripts/validate_gameplay.py` (`GAME_VALIDATORS`, plus `PUBLISHED_EXPECTED_GAMES` if published).
    - Add focused unit tests in `tests/`.
 
 ## Verification Gate (Required Before Opening Any PR)
