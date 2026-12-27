@@ -141,6 +141,53 @@ class TestAdminAnalytics(unittest.TestCase):
         result = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_staging_card_asks_for_an_approval_only_while_a_release_waits_for_one(self):
+        js = Path(app_mod.__file__).parent.parent / "public" / "admin.js"
+        harness = r"""
+            const assert = require("node:assert/strict");
+            const vm = require("node:vm");
+            const source = require("node:fs").readFileSync(process.argv[1], "utf8");
+            const response = (data) => ({ ok: true, status: 200, json: async () => data });
+
+            async function link(...states) {
+              const container = {};
+              const pr = (state, i) => ({
+                number: i + 1, title: "Change", url: "pr", live: false, onStaging: true, release: { state, url: `run-${state}` },
+              });
+              const overview = {
+                deployment: { stagingGitSha: "b".repeat(40), stagingReachable: true, approvalUrl: "all-runs", mergedPrs: states.map(pr) },
+                health: { gitSha: "a".repeat(40) },
+              };
+              const context = vm.createContext({
+                window: { location: {} },
+                document: { getElementById: (id) => (id === "admin-analytics-root" ? container : null), querySelectorAll: () => [] },
+                setInterval: () => 1,
+                clearInterval: () => {},
+                fetch: async (url) => response(url === "/api/analytics/config" ? { authenticated: true } : overview),
+              });
+              vm.runInContext(source, context);
+              context.window.ChaiAdmin.setActiveTab("releases", { silent: true });
+              context.window.ChaiAdmin.mountFullView();
+              for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+              const actions = container.innerHTML.split("admin-env-sub-actions")[1].split("admin-env-arrow")[0];
+              const [, href, text] = actions.match(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)</);
+              return `${text} ${href}`;
+            }
+
+            (async () => {
+              assert.equal(await link("ready"), "Approve on GitHub ↗ run-ready");
+              assert.equal(await link("testing", "ready"), "Approve on GitHub ↗ run-ready");
+              assert.equal(await link("publishing"), "Publish is running ↗ run-publishing");
+              assert.equal(await link("testing"), "Testing on Staging ↗ run-testing");
+              assert.equal(await link("not-released"), "Not released ↗ run-not-released");
+              assert.equal(await link(""), "See releases on GitHub ↗ all-runs");
+              assert.equal(await link(), "See releases on GitHub ↗ all-runs");
+            })().catch(error => { console.error(error); process.exitCode = 1; });
+        """
+        result = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_store_analytics_summary_aggregation(self):
         today = date(2026, 12, 25)
         self.test_store.record_game_activity("great-minds", rooms=3, players=25, rounds=12, today=today)

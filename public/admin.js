@@ -925,7 +925,14 @@
     const renderVersions = () => {
       const upToDate = sameVersion(stagingSha, gitSha);
       const stagedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && pr.onStaging);
-      const approvalUrl = stagedPrs.find((pr) => pr.release?.state === "ready")?.release.url || dep.approvalUrl;
+      // The same state as in the list, so that nobody is asked to approve twice.
+      const releases = stagedPrs.map((pr) => pr.release).filter((release) => releaseLabels[release?.state]);
+      const release = releases.find(({ state }) => state === "ready") || releases[0];
+      const releaseLink = !release
+        ? `<a class="btn btn-ghost btn-xs" href="${esc(dep.approvalUrl)}" target="_blank" rel="noopener">See releases on GitHub ↗</a>`
+        : release.state === "ready"
+        ? `<a class="btn btn-teal btn-xs" href="${esc(release.url)}" target="_blank" rel="noopener">Approve on GitHub ↗</a>`
+        : `<a class="btn btn-ghost btn-xs" href="${esc(release.url)}" target="_blank" rel="noopener">${releaseLabels[release.state]} ↗</a>`;
       return `
         <div class="admin-env-strip">
           <div class="admin-env-card ${stagingSha && !upToDate ? "is-active-stage" : ""}">
@@ -959,9 +966,7 @@
             <div class="admin-env-sub admin-env-sub-actions">
               ${stagingSha ? renderVersionIds("staging", ["Commit", stagingSha.slice(0, 7)]) : ""}
               ${
-                stagingSha && !upToDate
-                  ? `<a class="btn btn-teal btn-xs" href="${esc(approvalUrl)}" target="_blank" rel="noopener">Approve on GitHub ↗</a>`
-                  : ""
+                stagingSha && !upToDate ? releaseLink : ""
               }
             </div>
           </div>
