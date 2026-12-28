@@ -42,6 +42,9 @@ THEMES: Dict[str, Dict[str, str]] = {
 
 TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "most-likely", "mind-dial", "custom-code")
 
+SAME_ANSWER_TITLE = "Same Answer"
+SAME_ANSWER_TAGLINE = "Fill in the blank. Earn 1 point for each other player who matches your answer."
+
 CODE_RUSH_TITLES = {"english-codenames": "Code Rush", "telugu-codenames": "తెలుగు Code Rush"}
 
 CODE_RUSH_TAGLINE = "One-word clues. Race to find your team’s words."
@@ -53,7 +56,7 @@ ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().low
 INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
     ("english-codenames", "code-rush", "code rush"),
     ("telugu-codenames", "telugu-code-rush", "తెలుగు code rush"),
-    ("great-minds", "great minds", "greatminds"),
+    ("great-minds", "same answer", "great minds", "greatminds"),
     ("starshot", "shooting stars", "shooting-stars"),
     ("melody-movie-maestro", "melody-maestro", "melody maestro", "melody movie maestro"),
     ("flag-quest", "flag quest", "flagquest"),
@@ -272,8 +275,8 @@ def _default_games() -> List[Dict]:
     great_minds_live = {
         "id": "great-minds",
         "slug": "great-minds",
-        "title": "Great Minds",
-        "tagline": "Match exactly one friend's word to score +3. Think alike — not too obvious! Includes auto spell-check.",
+        "title": SAME_ANSWER_TITLE,
+        "tagline": SAME_ANSWER_TAGLINE,
         "icon": "🧠",
         "template": "blank-slate",
         "theme": "midnight",
@@ -691,6 +694,16 @@ class ArcadeStore:
                                 if g.get("draft", {}).get("minPlayers", 0) < 4:
                                     g.setdefault("draft", {})["minPlayers"] = 4
                                     added = True
+                            if gid == "great-minds":
+                                branding = dict(title=SAME_ANSWER_TITLE, tagline=SAME_ANSWER_TAGLINE)
+                                configs = [g["live"], g["draft"]]
+                                configs.extend(version["config"] for version in g.get("history", []))
+                                for cfg in configs:
+                                    if cfg.get("template") != "blank-slate":
+                                        continue
+                                    if any(cfg.get(key) != value for key, value in branding.items()):
+                                        cfg.update(branding)
+                                        added = True
                             if gid == "imposter-word":
                                 for branch in ("live", "draft"):
                                     s = g.get(branch, {}).setdefault("settings", {})

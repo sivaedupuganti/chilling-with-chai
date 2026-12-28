@@ -179,10 +179,13 @@ class TestGtmAnalytics(unittest.TestCase):
             app_mod.handle_action({"type": "update_settings", "clientId": "host-fam", "code": code2, "targetScore": 3})
             app_mod.handle_action({"type": "start_game", "clientId": "host-fam", "code": code2})
 
-            # Submit matching answers so both score +3 and reach targetScore=3 -> FINISHED
-            app_mod.handle_action({"type": "submit_answer", "clientId": "p1", "code": code2, "answer": "COFFEE"})
-            app_mod.handle_action({"type": "submit_answer", "clientId": "p2", "code": code2, "answer": "COFFEE"})
-            app_mod.handle_action({"type": "lock_scores", "clientId": "host-fam", "code": code2})
+            # Each player earns one point per matched pair. Three rounds reach the target.
+            for round_number in range(3):
+                if round_number:
+                    app_mod.handle_action({"type": "next_round", "clientId": "host-fam", "code": code2})
+                for player in ("p1", "p2"):
+                    app_mod.handle_action({"type": "submit_answer", "clientId": player, "code": code2, "answer": "COFFEE"})
+                app_mod.handle_action({"type": "lock_scores", "clientId": "host-fam", "code": code2})
 
             with app_mod.state_lock:
                 self.assertEqual(app_mod.rooms[code2]["phase"], Phases.FINISHED)
@@ -259,8 +262,8 @@ class TestGtmAnalytics(unittest.TestCase):
                     for client_id in ("qa-host", "guest", "guest2"):
                         act("submit_answer", client_id, answer="COFFEE")
                     act("lock_scores")
-                    self.assertEqual([p["score"] for p in app_mod.rooms[code]["players"]], [1, 1, 1])
-                    # Reach the target with a matched pair, since a three-way match scores one.
+                    self.assertEqual([p["score"] for p in app_mod.rooms[code]["players"]], [2, 2, 2])
+                    # A matched pair adds the last point needed to reach the target.
                     act("next_round")
                     act("submit_answer", "qa-host", answer="TEA")
                     act("submit_answer", "guest", answer="TEA")

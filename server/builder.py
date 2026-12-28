@@ -15,7 +15,7 @@ import urllib.request
 from typing import Dict, List, Optional, Tuple
 
 from server.security import check_kids_friendly, sanitize_creator_input, validate_generated_html
-from server.store import TEMPLATES, THEMES
+from server.store import SAME_ANSWER_TAGLINE, TEMPLATES, THEMES
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen").strip()
@@ -917,7 +917,12 @@ def verify_game_end_to_end(game_config: Dict) -> Dict:
                 enter_reveal(room)
                 finalize_round_scores(room)
                 scores = {p["id"]: p["score"] for p in room["players"]}
-                record("Match scoring verified", scores["p1"] == 3 and scores["p2"] == 3, f"2-player match scored +{scores['p1']} each.")
+                points = 1 if room["settings"].get("greatMindsScoring") == "matches" else 3
+                record(
+                    "Match scoring verified",
+                    scores["p1"] == scores["p2"] == points,
+                    f"Two matching players scored {scores['p1']} and {scores['p2']}. Expected {points} each.",
+                )
         except Exception as e:
             record("Simulated gameplay round", False, f"Simulation failed: {type(e).__name__}: {e}")
 
@@ -1501,19 +1506,26 @@ def build_finalized_description(cfg: Dict) -> Dict:
             open_questions.append("Add at least 1 bubble word.")
     else:
         style_label = "Word Match"
-        rules = "Fill in the blank secretly with one word. Match exactly 1 friend for +3 pts, 3+ match for +1 pt, unique for 0."
+        if cfg.get("id", "great-minds") == "great-minds":
+            rules = SAME_ANSWER_TAGLINE
+            scoring_step = "Reveal matching groups. Players earn one point for each other matching answer."
+            scoring_check = "Two matching players earn 1 point each. Three earn 2 each. Solo answers earn 0."
+        else:
+            rules = "Fill in the blank secretly with one word. Match exactly 1 friend for +3 pts, 3+ match for +1 pt, unique for 0."
+            scoring_step = "Reveal groups identical answers; exact 2-player matches earn +3, 3+ earn +1."
+            scoring_check = "2-player exact match awards +3 pts, 3+ match awards +1 pt, unique awards 0 pts."
         win_rule = f"First to {target} points wins."
         content_label = f"{len(items)} cue cards"
         controls = "Type one word to complete the blank; host can merge/split similar spellings on reveal."
         core_loop = [
             "Cue card displays a fill-in-the-blank phrase.",
             "Players submit one secret word before the timer ends.",
-            "Reveal groups identical answers; exact 2-player matches earn +3, 3+ earn +1.",
+            scoring_step,
             f"First to {target} pts wins.",
         ]
         acceptance_criteria = [
             "Contains at least 1 fill-in-the-blank cue card.",
-            "2-player exact match awards +3 pts, 3+ match awards +1 pt, unique awards 0 pts.",
+            scoring_check,
             "Host can merge/split answer groups before locking round scores.",
             "All cue cards are strictly kid-friendly (ages 6–12).",
         ]

@@ -646,7 +646,7 @@ def verify_postflight(client: ArcadeClient, report: ValidationReport, verbose: b
 
 
 # ---------------------------------------------------------------------------
-# 1. Great Minds (blank-slate)
+# 1. Same Answer (blank-slate)
 # ---------------------------------------------------------------------------
 
 
@@ -665,14 +665,16 @@ def validate_great_minds(client: ArcadeClient, report: ValidationReport, timeout
             st_prev, prev = client.get_json(f"/api/room/preview?code={code}")
             require(st_prev == 200 and prev.get("exists") is True and prev.get("playerCount") == 4, f"preview mismatch: {prev}")
             sess.connect_sse([p1, p2, p3, p4, tv])
-            require(sess.state(p2)["settings"].get("greatMindsScoring") == "pairs", "Pairs must be the default")
+            require(sess.state(p2)["gameTitle"] == "Same Answer", "The lobby should show the new game name")
+            require(sess.state(p2)["settings"].get("greatMindsScoring") == "matches", "Match points must be the default")
             st_nh, _ = sess.act(p2, "start_game")
             require(st_nh == 403, f"Non-host start_game should be 403, got {st_nh}")
             st_us, _ = sess.act(p2, "update_settings", targetScore=5)
             require(st_us == 403, f"Non-host update_settings should be 403, got {st_us}")
-            st_set, _ = sess.act(p1, "update_settings", targetScore=4, timerSeconds=45)
+            st_set, payload = sess.act(p1, "update_settings", targetScore=3, timerSeconds=45, greatMindsScoring="herd")
             require(st_set == 200, f"Host update_settings failed: {st_set}")
-            return f"room={code}, 4 players + TV + 5 SSE live, Pairs default, host guards (403) OK"
+            require(payload["room"]["settings"].get("greatMindsScoring") == "matches", "Legacy scoring must not be selectable")
+            return f"room={code}, 4 players + TV + 5 SSE live, fixed scoring and host guards (403) OK"
 
         if not run_check(report, gid, "setup, preview, SSE & host guards", step_setup, verbose):
             return
@@ -701,7 +703,7 @@ def validate_great_minds(client: ArcadeClient, report: ValidationReport, timeout
             groups = rev.get("groups") or []
             choc = next((g for g in groups if set(g["playerIds"]) == {p1, p2}), None)
             require(choc is not None, f"Auto spell-fix failed to pair Choclate+Chocolate: {groups}")
-            require(choc["label"] == "CHOCOLATE" and choc["points"] == 3, f"Unexpected pair group: {choc}")
+            require(choc["label"] == "CHOCOLATE" and choc["points"] == 1, f"Unexpected pair group: {choc}")
 
             st_ns, _ = sess.act(p2, "split_player", groupId=choc["id"], playerId=p2)
             require(st_ns == 403, f"Non-host split_player should be 403, got {st_ns}")
@@ -724,8 +726,8 @@ def validate_great_minds(client: ArcadeClient, report: ValidationReport, timeout
             require(st_lk == 200, f"lock_scores failed: {st_lk}")
             scored = sess.sse[p3].wait_for(lambda rm, _e: rm.get("phase") == "scored", desc="round 1 scored")
             scores = {p["id"]: p["score"] for p in scored["players"]}
-            require(scores[p1] == 3 and scores[p2] == 3 and scores[p3] == 0 and scores[p4] == 0, f"Score mismatch: {scores}")
-            return "writing privacy, spell-fix pair (+3), split/merge & lock_scores verified"
+            require(scores[p1] == 1 and scores[p2] == 1 and scores[p3] == 0 and scores[p4] == 0, f"Score mismatch: {scores}")
+            return "writing privacy, spell-fix pair (+1), split/merge & lock_scores verified"
 
         if not run_check(report, gid, "round 1 privacy, spell-fix, merge/split & scoring", step_round1_spellfix_merge_split, verbose):
             return
@@ -737,7 +739,8 @@ def validate_great_minds(client: ArcadeClient, report: ValidationReport, timeout
             for cid, ans in ((p1, "Coffee"), (p2, "Coffee"), (p3, "Coffee"), (p4, "Tea")):
                 st, _ = sess.act(cid, "submit_answer", answer=ans)
                 require(st == 200, f"round 2 submit_answer failed: {st}")
-            sess.sse[p1].wait_for(lambda rm, _e: rm.get("phase") == "reveal" and rm.get("round") == 2, desc="round 2 reveal")
+            reveal = sess.sse[p1].wait_for(lambda rm, _e: rm.get("phase") == "reveal" and rm.get("round") == 2, desc="round 2 reveal")
+            require({g["label"]: g["points"] for g in reveal["groups"]} == {"COFFEE": 2, "TEA": 0}, "Larger groups must score more")
             st, _ = sess.act(p1, "lock_scores")
             require(st == 200, f"round 2 lock_scores failed: {st}")
             fin = sess.sse[p2].wait_for(lambda rm, _e: rm.get("phase") == "finished" and rm.get("round") == 2, desc="game finished")
@@ -748,62 +751,44 @@ def validate_great_minds(client: ArcadeClient, report: ValidationReport, timeout
             require(st == 200, f"reset_game failed: {st}")
             lob = sess.sse[p2].wait_for(lambda rm, _e: rm.get("phase") == "lobby" and rm.get("round") == 0, desc="reset to lobby")
             require(all(p["score"] == 0 for p in lob["players"]), "Scores not reset to 0")
-            return "crowd (+1), targetScore finish, winners & reset_game -> lobby OK"
+            return "group of 3 (+2 each), targetScore finish, winners & reset_game -> lobby OK"
 
         if not run_check(report, gid, "round 2 crowd match, finish & reset", step_round2_crowd_win_reset, verbose):
             return
 
-        def step_herd_scoring() -> str:
-            st_guest, _ = sess.act(p2, "update_settings", greatMindsScoring="herd")
-            require(st_guest == 403, f"Guest changed scoring rule: {st_guest}")
-            st, _ = sess.act(p1, "update_settings", greatMindsScoring="herd", targetScore=3)
-            require(st == 200, f"Host could not enable Herd: {st}")
-            for viewer in (p2, tv):
-                sess.sse[viewer].wait_for(
-                    lambda rm, _e: rm["settings"].get("greatMindsScoring") == "herd",
-                    desc="Herd setting broadcast",
-                )
+        def step_equal_groups_and_full_match() -> str:
+            st, _ = sess.act(p1, "update_settings", targetScore=4)
+            require(st == 200, f"Set target score failed: {st}")
             players = (p1, p2, p3, p4)
-            for round_no in range(1, 5):
+            for round_no, answers, points, phase in (
+                (1, ("Pizza", "Pizza", "Coffee", "Coffee"), 1, "scored"),
+                (2, ("Apple", "Apple", "Apple", "Apple"), 3, "finished"),
+            ):
                 st, _ = sess.act(p1, "start_game" if round_no == 1 else "next_round")
-                require(st == 200, f"Herd round {round_no} did not start: {st}")
-                if round_no == 1:
-                    st_edit, payload = sess.act(p1, "update_settings", greatMindsScoring="pairs")
-                    require(
-                        st_edit == 200 and payload["room"]["settings"].get("greatMindsScoring") == "herd",
-                        "Host changed scoring rules during play",
-                    )
-                answers = (
-                    ("Pizza", "Pizza", "Coffee", "Coffee") if round_no == 1
-                    else ("Choclate", "Chocolate", "Chocolate", "Pizza")
-                )
+                require(st == 200, f"Round {round_no} did not start: {st}")
                 for cid, answer in zip(players, answers):
                     st_answer, _ = sess.act(cid, "submit_answer", answer=answer)
-                    require(st_answer == 200, f"Herd answer failed: {st_answer}")
-                expected = {pid: int(round_no > 1 and pid != p4) for pid in players}
+                    require(st_answer == 200, f"Answer failed: {st_answer}")
+                expected = dict.fromkeys(players, points)
                 for viewer in (p2, tv):
                     reveal = sess.sse[viewer].wait_for(
                         lambda rm, _e: rm.get("phase") == "reveal" and rm.get("round") == round_no,
-                        desc="Herd reveal",
+                        desc="match points reveal",
                     )
                     preview = {pid: g["points"] for g in reveal["groups"] for pid in g["playerIds"]}
-                    require(preview == expected, f"Herd round {round_no} preview: {preview}")
+                    require(preview == expected, f"Round {round_no} preview: {preview}")
                 st_lock, _ = sess.act(p1, "lock_scores")
-                require(st_lock == 200, f"Could not award Herd points: {st_lock}")
-                phase = "finished" if round_no == 4 else "scored"
+                require(st_lock == 200, f"Could not award points: {st_lock}")
                 scored = sess.sse[p2].wait_for(
                     lambda rm, _e: rm.get("phase") == phase and rm.get("round") == round_no,
-                    desc="Herd scores",
+                    desc="match points awarded",
                 )
                 deltas = {p["id"]: p["lastDelta"] for p in scored["players"]}
-                require(deltas == expected, f"Herd round {round_no} applied points: {deltas}")
-            require({w["id"] for w in scored["winners"]} == {p1, p2, p3}, "Herd winners were incorrect")
-            st_reset, _ = sess.act(p1, "reset_game")
-            require(st_reset == 200, f"Could not reset Herd game: {st_reset}")
-            sess.sse[p2].wait_for(lambda rm, _e: rm.get("phase") == "lobby", desc="Herd reset")
-            return "host-only lobby choice, tied round +0, spell-matched Herd +1 each, winners & reset verified"
+                require(deltas == expected, f"Round {round_no} applied points: {deltas}")
+            require({w["id"] for w in scored["winners"]} == set(players), "All matching players should win")
+            return "both pairs score +1 each, group of 4 scores +3 each, phone and TV agree"
 
-        run_check(report, gid, "Herd scoring, tie, finish & reset", step_herd_scoring, verbose)
+        run_check(report, gid, "equal groups and full-room match scoring", step_equal_groups_and_full_match, verbose)
     finally:
         sess.cleanup()
 

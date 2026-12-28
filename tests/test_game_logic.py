@@ -1,4 +1,4 @@
-"""Unit tests for Great Minds game logic."""
+"""Unit tests for Same Answer game logic."""
 
 import unittest
 
@@ -25,7 +25,7 @@ class TestGreatMindsLogic(unittest.TestCase):
         self.assertEqual(normalize_answer("  Ice-Cream! "), "ice cream")
         self.assertEqual(normalize_answer("FOOTBALL"), "football")
 
-    def test_scoring_rules(self):
+    def test_legacy_pair_scoring_rules(self):
         self.assertEqual(score_for_group_size(1), 0)
         self.assertEqual(score_for_group_size(2), 3)
         self.assertEqual(score_for_group_size(3), 1)
@@ -33,9 +33,8 @@ class TestGreatMindsLogic(unittest.TestCase):
 
     def test_full_round_and_privacy(self):
         room = create_room("ABCD", "host-1")
-        self.assertEqual(room["settings"].pop("greatMindsScoring"), "pairs")
-        # Snapshots written before the scoring toggle still use Pairs.
-        room["settings"]["targetScore"] = 6
+        self.assertEqual(room["settings"]["greatMindsScoring"], "matches")
+        room["settings"]["targetScore"] = 2
         add_or_reconnect_player(room, "p1", "Maya")
         add_or_reconnect_player(room, "p2", "Leo")
         add_or_reconnect_player(room, "p3", "Sam")
@@ -64,19 +63,19 @@ class TestGreatMindsLogic(unittest.TestCase):
         self.assertEqual(room["phase"], Phases.REVEAL)
         self.assertEqual(len(room["groups"]), 3)
 
-        # Pair should sort first and score 3
+        # A pair earns one point per player
         pair_group = room["groups"][0]
         self.assertEqual(len(pair_group["playerIds"]), 2)
         self.assertTrue(finalize_round_scores(room))
         self.assertEqual(room["phase"], Phases.SCORED)
 
         scores = {p["id"]: p["score"] for p in room["players"]}
-        self.assertEqual(scores["p1"], 3)
-        self.assertEqual(scores["p2"], 3)
+        self.assertEqual(scores["p1"], 1)
+        self.assertEqual(scores["p2"], 1)
         self.assertEqual(scores["p3"], 0)
         self.assertEqual(scores["p4"], 0)
 
-        # Round 2 triggers win at 6 via manual host merge of distinct synonyms
+        # Round 2 triggers a win at 2 via manual host merge of distinct synonyms
         start_round(room)
         submit_answer(room, "p1", "Couch")
         submit_answer(room, "p2", "Sofa")
@@ -104,9 +103,8 @@ class TestGreatMindsLogic(unittest.TestCase):
         self.assertTrue(split_player_from_group(room, gid, "p2"))
         self.assertEqual(len(room["groups"]), 2)
 
-    def test_herd_scoring_matches_reveal_after_group_edits(self):
-        room = create_room("HERD", "host-1")
-        room["settings"]["greatMindsScoring"] = "herd"
+    def test_match_points_recalculate_after_group_edits(self):
+        room = create_room("EDIT", "host-1")
         for pid in ("p1", "p2", "p3", "p4", "p5"):
             add_or_reconnect_player(room, pid, pid)
         start_round(room)
@@ -117,16 +115,18 @@ class TestGreatMindsLogic(unittest.TestCase):
         def reveal_points():
             return {g["label"]: g["points"] for g in serialize_room_for_client(room, "p1")["groups"]}
 
-        self.assertEqual(reveal_points(), {"CHOCOLATE": 1, "PIZZA": 0})
+        self.assertEqual(reveal_points(), {"CHOCOLATE": 2, "PIZZA": 1})
         chocolate = next(g for g in room["groups"] if g["label"] == "CHOCOLATE")
         self.assertTrue(split_player_from_group(room, chocolate["id"], "p1"))
-        self.assertTrue(all(points == 0 for points in reveal_points().values()))
+        self.assertCountEqual(
+            [g["points"] for g in serialize_room_for_client(room, "p1")["groups"]], [0, 1, 1],
+        )
 
         single = next(g for g in room["groups"] if g["playerIds"] == ["p1"])
         self.assertTrue(merge_groups(room, single["id"], chocolate["id"]))
-        self.assertEqual(reveal_points(), {"CHOCOLATE": 1, "PIZZA": 0})
+        self.assertEqual(reveal_points(), {"CHOCOLATE": 2, "PIZZA": 1})
         self.assertTrue(finalize_round_scores(room))
-        self.assertEqual([p["score"] for p in room["players"]], [1, 1, 1, 0, 0])
+        self.assertEqual([p["score"] for p in room["players"]], [2, 2, 2, 1, 1])
 
     def test_herd_tie_awards_no_points(self):
         room = create_room("TIED", "host-1")
@@ -168,13 +168,13 @@ class TestGreatMindsLogic(unittest.TestCase):
         add_or_reconnect_player(room, "p7", "Max")
 
         start_round(room)
-        # Two different misspellings of the same word -> fixed to CHOCOLATE & grouped (+3)
+        # Two different misspellings of the same word -> fixed to CHOCOLATE & grouped (+1)
         submit_answer(room, "p1", "Choclate")
         submit_answer(room, "p2", "Chocolat")
-        # US / UK spelling variants -> auto-grouped (+3)
+        # US / UK spelling variants -> auto-grouped (+1)
         submit_answer(room, "p3", "Color")
         submit_answer(room, "p4", "Colour")
-        # Compound spacing + plural -> auto-grouped (+3)
+        # Compound spacing + plural -> auto-grouped (+1)
         submit_answer(room, "p5", "Ice cream")
         submit_answer(room, "p6", "Icecream")
         # Solo misspelled answer -> spell-fixed on its own card

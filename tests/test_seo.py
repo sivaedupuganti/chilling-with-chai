@@ -136,8 +136,8 @@ class TestSeoAndOpenGraph(unittest.TestCase):
             status, _headers, raw = self._get(f"/?room={code}")
             self.assertEqual(status, 200)
             html_out = raw.decode("utf-8")
-            self.assertIn(f"Join Great Minds (Room {code}) — Chilling with Chai", html_out)
-            self.assertIn("Join our family game of Great Minds on Chilling with Chai", html_out)
+            self.assertIn(f"Join Same Answer (Room {code}) — Chilling with Chai", html_out)
+            self.assertIn("Join our family game of Same Answer on Chilling with Chai", html_out)
             self.assertIn(f'property="og:url" content="https://chillinwithchai.fun/?room={code}"', html_out)
             self.assertIn('<meta name="robots" content="noindex, nofollow" />', html_out)
             # Privacy check: never leak player names into OG metadata
@@ -147,7 +147,7 @@ class TestSeoAndOpenGraph(unittest.TestCase):
             status2, _headers2, raw2 = self._get(f"/room/{code}")
             self.assertEqual(status2, 200)
             html_out2 = raw2.decode("utf-8")
-            self.assertIn(f"Join Great Minds (Room {code}) — Chilling with Chai", html_out2)
+            self.assertIn(f"Join Same Answer (Room {code}) — Chilling with Chai", html_out2)
             self.assertIn(f'property="og:url" content="https://chillinwithchai.fun/room/{code}"', html_out2)
             self.assertIn('<meta name="robots" content="noindex, nofollow" />', html_out2)
         finally:
@@ -166,7 +166,7 @@ class TestSeoAndOpenGraph(unittest.TestCase):
         g_status, _g_headers, g_raw = self._get("/game/great-minds")
         self.assertEqual(g_status, 200)
         g_html = g_raw.decode("utf-8")
-        self.assertIn('property="og:title" content="Great Minds — Chilling with Chai"', g_html)
+        self.assertIn('property="og:title" content="Same Answer — Chilling with Chai"', g_html)
         self.assertIn('property="og:url" content="https://chillinwithchai.fun/game/great-minds"', g_html)
         self.assertNotIn('name="robots" content="noindex', g_html)
 

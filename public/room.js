@@ -38,8 +38,6 @@ function renderLeaderboard(room) {
               ? `<span class="delta-pill ${p.lastDelta >= 60 || (!isStarshot && p.lastDelta >= 3) ? "plus3" : "plus1"}">+${p.lastDelta}${
                   isStarshot
                     ? ` (${(p.lastDelta * 10).toLocaleString()} km${p.lastTier === "supernova" ? " 🌟 SUPERNOVA!" : ""})`
-                    : room.template === "blank-slate" && p.lastDelta === 3
-                    ? " GREAT MINDS!"
                     : bonusTags.length
                     ? " " + bonusTags.join(" ")
                     : ""
@@ -247,7 +245,7 @@ function renderTeamLobby(room, me) {
   `;
 }
 
-function renderLobbySettings(room, scoring, isTriviaModeSwitch, isTeamBlitz) {
+function renderLobbySettings(room, isTriviaModeSwitch, isTeamBlitz) {
   const timerOptions = isTeamBlitz
     ? [
         { v: 30, label: "30s" },
@@ -270,17 +268,7 @@ function renderLobbySettings(room, scoring, isTriviaModeSwitch, isTeamBlitz) {
         { v: 60, label: "60s" },
       ];
   return `
-    <p>${scoring ? "Fill in the blank with a word you think others will choose." : esc(room.gameTagline)}</p>
-    ${scoring ? `
-      <div class="seg-group">
-        <span class="field-label">Scoring Rule</span>
-        <div class="seg-buttons" role="group" aria-label="Scoring rule">
-          ${Object.entries(GREAT_MINDS_SCORING).map(([value, option]) => `
-            <button type="button" class="seg-btn ${scoring === option ? "active" : ""}" aria-pressed="${scoring === option}" data-great-minds-scoring="${value}">${option.label}</button>
-          `).join("")}
-        </div>
-        <p>${scoring.description}</p>
-      </div>` : ""}
+    <p>${esc(room.gameTagline)}</p>
     ${renderTriviaModifierPills(room)}
     <div class="settings-row">
       ${
@@ -377,22 +365,19 @@ function renderLobbySettings(room, scoring, isTriviaModeSwitch, isTeamBlitz) {
   `;
 }
 
-function lobbySettingsLabel(room, scoring, isTriviaModeSwitch) {
+function lobbySettingsLabel(room, isTriviaModeSwitch) {
   const s = room.settings;
   const timer = s.timerSeconds ? `${s.timerSeconds}s timer` : "timer off";
   const theme = room.themePacks?.find((pack) => pack.id === (s.themePack || "classic"))?.label;
-  const summary = scoring?.label || (
-    isTriviaModeSwitch ? (s.teamMode ? "Team Blitz" : "Solo Sprint") :
+  const summary = isTriviaModeSwitch ? (s.teamMode ? "Team Blitz" : "Solo Sprint") :
     room.template === "mind-dial" ? (s.teamMode ? "2 teams" : "Free-for-All") :
     theme || (s.roundCount ? `${s.roundCount} rounds` :
-    s.targetScore ? `${s.targetScore} points to win` : "")
-  );
+    s.targetScore ? `${s.targetScore} points to win` : "");
   return [timer, summary].filter(Boolean).join(", ");
 }
 
 function renderLobby(room) {
   const me = getMe();
-  const scoring = getGreatMindsScoring(room);
   const isTrivia = room.template === "trivia";
   const isTriviaModeSwitch = isTrivia && Boolean(room.settings?.allowModeSwitch);
   const isTeamBlitz = isTrivia && Boolean(room.settings?.lightningMode);
@@ -404,8 +389,8 @@ function renderLobby(room) {
     return renderHostLobby(room, {
       startId: "btn-start-game",
       startProblem: lobbyPlayerRequirement(room) || (mindDialTeamsMissing ? "Each team needs 2 players" : ""),
-      settingsLabel: lobbySettingsLabel(room, scoring, isTriviaModeSwitch),
-      settings: renderLobbySettings(room, scoring, isTriviaModeSwitch, isTeamBlitz),
+      settingsLabel: lobbySettingsLabel(room, isTriviaModeSwitch),
+      settings: renderLobbySettings(room, isTriviaModeSwitch, isTeamBlitz),
       teams: hasTeams && room.players.length ? renderTeamLobby(room, me) : "",
     });
   }
@@ -450,7 +435,7 @@ function renderLobby(room) {
             <span class="lobby-waiting-icon" aria-hidden="true">${esc(room.gameIcon || "🎮")}</span>
             <div>
               <h2>${esc(room.gameTitle)}</h2>
-              <p>${scoring ? `<strong>${scoring.label}:</strong> ${scoring.description}` : esc(room.gameTagline)}</p>
+              <p>${esc(room.gameTagline)}</p>
             </div>
           </div>
           ${renderTriviaModifierPills(room)}
@@ -670,10 +655,8 @@ function renderReveal(room) {
   }
   const playerMap = Object.fromEntries(room.players.map((p) => [p.id, p]));
   const template = room.template || "blank-slate";
-  const scoring = getGreatMindsScoring(room);
-  const isHerd = scoring === GREAT_MINDS_SCORING.herd;
-  const groups = isHerd
-    ? [...room.groups].sort((a, b) => b.playerIds.length - a.playerIds.length)
+  const groups = template === "blank-slate"
+    ? [...room.groups].sort((a, b) => b.points - a.points || b.playerIds.length - a.playerIds.length)
     : room.groups;
   const canEditGroups = room.isHost && template === "blank-slate";
   const selectedGroup = canEditGroups && state.selectedGroupId
@@ -696,11 +679,11 @@ function renderReveal(room) {
         ${template === "trivia" ? renderHostAudioCard(room, true) : ""}
         <div class="pill pill-code" style="margin-bottom:8px;">${esc(room.currentPrompt?.text || "")}</div>
         <h2>Time to Reveal!</h2>
-        ${scoring ? `<p class="great-minds-scoring-rule"><strong>${scoring.label}:</strong> ${scoring.description}</p>` : ""}
+        ${room.gameId === "great-minds" && template === "blank-slate" ? `<p class="great-minds-scoring-rule">${blankSlateScoringRule(room)}</p>` : ""}
         <p>${canEditGroups ? "Auto spell-check is on. Tap two cards to merge similar words, or ✕ to split, then award points." : "Let's see how everyone answered!"}</p>
       </div>
       ${mergeBannerHtml}
-      <div class="groups-grid">
+      <div class="groups-grid${template === "blank-slate" ? " groups-grid--word-match" : ""}">
         ${groups
           .map((g, i) => {
             const count = g.playerIds.length;
@@ -709,24 +692,16 @@ function renderReveal(room) {
               ? g.isCorrect
                 ? "pair"
                 : "unique"
-              : isHerd
-              ? (g.points ? "crowd" : "unique")
-              : count === 2
-              ? "pair"
-              : count >= 3
-              ? "crowd"
+              : g.points > 0
+              ? (count === 2 ? "pair" : "crowd")
               : "unique";
             const badge = isTrivia
               ? g.isCorrect
                 ? `✓ CORRECT (+${g.points || 2})`
                 : "✗ 0 PTS"
-              : isHerd
-              ? (g.points ? "+1 HERD" : "0 PTS")
-              : count === 2
-              ? "★ +3 GREAT MINDS!"
-              : count >= 3
-              ? `+1 CROWD (${count})`
-              : "0 UNIQUE";
+              : g.points > 0
+              ? `+${g.points} EACH`
+              : "0 PTS";
             const selected = state.selectedGroupId === g.id;
             const isMergeTarget = Boolean(selectedGroup) && !selected;
             const corrections = !isTrivia && g.corrections && typeof g.corrections === "object" ? g.corrections : {};
@@ -884,9 +859,6 @@ function bindRoomEvents(phase) {
     });
     document.querySelectorAll("[data-timer-sec]").forEach((btn) => {
       btn.addEventListener("click", () => sendAction({ type: "update_settings", timerSeconds: Number(btn.dataset.timerSec) }));
-    });
-    document.querySelectorAll("[data-great-minds-scoring]").forEach((btn) => {
-      btn.addEventListener("click", () => sendAction({ type: "update_settings", greatMindsScoring: btn.dataset.greatMindsScoring }));
     });
     document.querySelectorAll("[data-theme-pack]").forEach((btn) => {
       btn.addEventListener("click", () => sendAction({ type: "update_settings", themePack: btn.dataset.themePack }));
