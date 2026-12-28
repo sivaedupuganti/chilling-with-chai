@@ -23,7 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 from server.claims import (  # noqa: E402
     CLAIM_LABEL_PREFIX,
     PAUSED_LABEL,
-    STATUS_LABEL,
+    PENDING_LABEL,
     TEAMS,
     WRITE_ASSOCIATIONS,
     issue_claim,
@@ -141,7 +141,7 @@ LABEL_META: Dict[str, Tuple[str, str]] = {
     "prioritized": ("0e8a16", "Confirmed by Admin for fixing"),
     "needs-human": ("5319e7", "Rejected more than once, needs Admin review"),
     PAUSED_LABEL: ("c5def5", "Claimed, and the owner will come back to it"),
-    STATUS_LABEL: ("bfd4f2", "Shows every agent's schedule and runs"),
+    PENDING_LABEL: ("bfd4f2", "The list of work that waits for somebody"),
 }
 
 

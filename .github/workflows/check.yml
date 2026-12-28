@@ -1,10 +1,9 @@
 name: Start the PR check
 
-# Gives a ready PR to one of the teams that check PRs (docs/AGENT_TEAMS.md), and tells Team Masala's checker at
-# once when it is its turn. Other teams' agents look for the `check:<team>` label themselves.
-#
-# Pushes don't start it: the checker itself updates branches from `main`.
-# PRs from forks get no secrets or write access from GitHub. agents.yml hands those out within the hour.
+# A PR that is ready, or fixed after `needs-rework`, goes on the page of pending work at once. pending.yml then
+# starts the full check: at once for a P0 fix, and otherwise after contributors had 2 hours to review it.
+# This runs no code, and pending.yml always runs from `main`.
+# PRs from forks get no write access from GitHub, so their turn comes with pending.yml's schedule.
 on:
   pull_request:
     branches: [main]
@@ -16,7 +15,7 @@ concurrency:
   group: check-${{ github.event.pull_request.number }}
 
 jobs:
-  choose: # runs our own code from `main`, never the PR's, and has no secrets
+  start:
     # Removing `needs-rework` means that the fix is pushed. Other labels don't matter.
     if: >-
       !github.event.pull_request.draft &&
@@ -26,48 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
-      issues: write
-      pull-requests: write # sets the `check:<team>` label
-    outputs:
-      team: ${{ steps.choose.outputs.team }}
+      actions: write # starts pending.yml
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Choose the team
-        id: choose
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: python3 scripts/release_pipeline.py --repo "$GITHUB_REPOSITORY" assign-check --pr "$PR" >> "$GITHUB_OUTPUT"
-
-  start:
-    needs: choose
-    # Also when choosing failed: a PR must not wait because of that.
-    if: always() && (needs.choose.outputs.team == 'masala' || needs.choose.result == 'failure')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Start the check
-        env:
-          CHECK_URL: ${{ secrets.PR_CHECK_URL }}
-          CHECK_TOKEN: ${{ secrets.PR_CHECK_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          if [ -z "$CHECK_URL" ] || [ -z "$CHECK_TOKEN" ]; then
-            echo "::warning::PR_CHECK_URL or PR_CHECK_TOKEN is not set, so PR #$PR waits for the hourly check."
-            exit 0
-          fi
-          # No retry: every accepted request starts another check. The answer stays out of this public log.
-          status="$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' -X POST "$CHECK_URL" \
-            -H "Authorization: Bearer $CHECK_TOKEN" \
-            -H 'anthropic-version: 2023-06-01' \
-            -H 'Content-Type: application/json' \
-            -d "{\"text\": \"PR #$PR\"}")"
-          if [ "$status" != 200 ]; then
-            echo "::error::The check did not start (HTTP $status). PR #$PR waits for the hourly check."
-            exit 1
-          fi
-          echo "Started the check of PR #$PR."
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/pending.yml/dispatches" -f ref=main

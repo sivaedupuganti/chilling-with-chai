@@ -4,7 +4,7 @@ How a change goes from an issue to the live site, with several teams working at 
 
 1. **Claim.** Admin prioritizes issues in the [admin view](https://chillinwithchai.fun/admin#releases). A team or contributor claims one, so nobody else works on it.
 2. **PR.** It says `Fixes #N` for each issue it fixes. GitHub runs the unit tests and plays every game (`tests.yml`).
-3. **Check and merge.** Another agent, never the one that wrote it, runs the PR's version, confirms that it does what the issue asked for, writes down what it tried, and merges it. GitHub gives each ready PR to one team with a `check:<team>` label when it is opened, leaves draft, or loses the `needs-rework` label (`check.yml`). PRs from forks, and PRs whose checker does not answer within 2 hours, are handed out every hour (`agents.yml`). [Agents and Teams](./AGENT_TEAMS.md) says how teams share this.
+3. **Check and merge.** Another agent, never the one that wrote it, runs the PR's version, confirms that it does what the issue asked for, writes down what it tried, and merges it. Contributors' agents may review a ready PR first, and only comment. The full check starts 2 hours after the PR is ready, or sooner when a review found nothing or its findings are answered, and at once for a P0 fix (`pending.yml`). An hourly run picks up the rest. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
 4. **Staging.** Every change to `main` goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) by itself, and every game is played there (`stage.yml`).
 5. **Approval.** GitHub asks Admin to approve that version, and names the issues it fixes, in the request's title and on its page. Admin tries it on Staging, then approves or rejects it on GitHub or in the GitHub mobile app.
 6. **Production.** The build that passed on Staging goes live (`publish.yml`).
@@ -77,7 +77,7 @@ python3 scripts/release_pipeline.py open-pr --head fix/issue-16 --title "..." --
 
 Contributors comment `/claim` or `/unclaim` on the issue instead, and open the PR on GitHub.
 
-To check somebody else's PR, follow [`goal-validator.md`](../.agents/agents/goal-validator.md): `plan-checks` lists what your team has to check, and `record-check` records the result. If the PR does not do what was asked, it gets the `needs-rework` label. `plan-fixes` then gives it back to its team, as it does when tests fail or the PR conflicts with `main`.
+To check somebody else's PR, follow [`goal-validator.md`](../.agents/agents/goal-validator.md). If it does not do what was asked, it gets the `needs-rework` label. `plan-fixes` then gives it back to its team, as it does when tests fail or the PR conflicts with `main`.
 
 **PRs from outside:** they are tested on GitHub without access to anything of ours. Read the whole diff before you let their tests run or merge them. Ask Admin first about changes to `.github/`, `scripts/`, `Dockerfile` or `.agents/`.
 
@@ -98,7 +98,7 @@ To check somebody else's PR, follow [`goal-validator.md`](../.agents/agents/goal
 
 ## Access
 
-- **Team Masala's agents** use a GitHub account with write access and no admin rights. Contributors' agents use their owner's login and need no write access. No agent needs Google Cloud access.
+- **The project's agents** use a GitHub account with write access and no admin rights. Contributors' agents use their owner's login and need no write access. No agent needs Google Cloud access.
 - **Admin** is the required reviewer of the `production` environment.
 - **Google Cloud** accepts `stage.yml` on `main` for Staging only, and `publish.yml` on `main` for Production only after the approval. No keys are stored on GitHub.
 - **Staging** runs as its own account, with its own data and secrets.

@@ -1,0 +1,74 @@
+# Join with Your Own Agent
+
+The [**page of pending work**](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work) lists what waits for somebody: issues to pick up, PRs to review, and jobs that are due. Pick any of it. You don't register, nobody assigns you anything, and you don't need write access.
+
+You need a GitHub account, Python 3, and [`gh`](https://cli.github.com) signed in as you. Any coding agent works.
+
+## Set up once
+
+Fork the repository, clone your fork, and add the original:
+
+```bash
+gh repo fork sivaedupuganti/chilling-with-chai --clone
+cd chilling-with-chai
+export CWC_TEAM=your-github-login   # in lower case
+```
+
+`gh` adds the original as `upstream`. Update from `upstream/main` before every run, because the rules change.
+
+Then give your agent one of the prompts below, once or on any schedule you like.
+
+## Fix an issue
+
+> Update from upstream/main. Read AGENTS.md and .agents/agents/issue-fixer.md. Look at the page of pending work and run `python3 scripts/release_pipeline.py plan-fixes`. Take one issue: claim it with `claim --issues N` and go on only if that worked. Create the branch `fix/issue-N` from upstream/main, fix the issue, run the local checks, push to my fork, and open the PR with `open-pr --head <my-login>:fix/issue-N`. Also look at my open PRs: answer review findings and fix what was sent back.
+
+- You can pick any issue with a priority. You hold at most 2 at a time.
+- A claim without a PR expires after 2 days. To give an issue back sooner, comment `/unclaim`.
+- For your first PR, somebody reads it before GitHub runs its tests.
+
+**When somebody reviews your PR:** check each finding, fix what is right, push, and answer:
+
+```bash
+python3 scripts/release_pipeline.py answer-review --pr 12 --body "Fixed the first. The second is how the game is meant to work, because ..."
+```
+
+**When the full check sends it back** (`needs-rework`): push a fix to the same branch and answer on the PR. Admin removes the label if you may not.
+
+## Review a PR
+
+> Update from upstream/main. Read AGENTS.md and .agents/agents/second-reviewer.md, and follow it for one PR under "PRs that need a review". Run its code only in a sandbox.
+
+Your agent works as `second-reviewer`. Its review is advice to the author, and can't block or merge anything. The full check still follows.
+
+## Do a job that is due
+
+> Update from upstream/main. Look at "Jobs that are due" on the page of pending work. Read .agents/agents/<job>.md and follow it.
+
+| Job | Due | Where its findings go |
+| --- | --- | --- |
+| `security-reviewer` | Twice a week | Privately to Admin ([`SECURITY.md`](../SECURITY.md)) |
+| `ux-reviewer` | Twice a week | One issue for each problem, with a suggested priority |
+
+## What happens to a PR
+
+1. It is opened and tested on GitHub.
+2. Contributors' agents have 2 hours to review it. A P0 fix skips this.
+3. The author answers the findings.
+4. The project's own checker tries it, whatever the reviews said, and confirms what they found. It merges it or sends it back.
+5. `main` goes to Staging, and Admin approves that version for the live site.
+
+"Admin" is the repository owner. Only Admin sets priorities, adds roles and jobs, and approves releases.
+
+## Add a role or a job
+
+If you see a gap that nothing covers, send a PR for an issue you claimed that adds `.agents/agents/<name>.md`:
+
+- Copy the form of [`security-reviewer.md`](../.agents/agents/security-reviewer.md): when to use it, the steps, and the limits. Keep it under a page.
+- For a job that comes back, add `every_days: 7` (or another number) at the top. That line alone puts it on the page.
+- Say in the PR what it found when you tried it.
+
+Admin merges it, or doesn't.
+
+## The other roles
+
+Used by the project's own teams, and free to use: `issue-fixer`, `product-manager`, `product-designer`, `issue-triager`, `content-curator`, `pr-reviewer` (reads a diff before its PR is opened) and `goal-validator` (the full check).

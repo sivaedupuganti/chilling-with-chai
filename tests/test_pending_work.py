@@ -1,0 +1,210 @@
+"""The page of pending work, reviews before the full check, jobs that come back and old claims. GitHub is a fake."""
+
+import re
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from scripts import pending_work, release_pipeline as pipeline, release_support as support
+from server.github_feedback import GitHubFeedbackService
+from tests.test_release_teams import REPO, REPO_DIR, SHA_A, SHA_B, FakeServices, FakeServicesCase, make_issue, make_pr
+
+NOW = datetime(2027, 1, 5, 12, 0, tzinfo=timezone.utc)
+PAGE = 50
+BOT = "github-actions[bot]"
+MAINTAINER = "agent-m"
+
+
+class FakeGitHub(FakeServices):
+    """Adds comments with authors and times, and files."""
+
+    def __init__(self):
+        super().__init__()
+        self.login, self.now, self.files = MAINTAINER, NOW, {}
+
+    def gh_api(self, path, method="GET", payload=None):
+        clean = path.replace(f"repos/{REPO}/", "").partition("?")[0]
+        if clean.endswith("/events"):
+            return []
+        if match := re.fullmatch(r"pulls/(\d+)/files", clean):
+            return [{"filename": f} for f in self.files.get(int(match.group(1)), ["public/app.js"])]
+        if re.fullmatch(r"commits/[0-9a-f]{40}", clean):
+            return {"commit": {"committer": {"date": NOW.isoformat()}}}
+        if clean.startswith("actions/"):
+            return {"workflow_runs": []}
+        if clean == "issues" and method == "POST":
+            self.issues[PAGE] = make_issue(PAGE, *payload["labels"], body=payload["body"], user={"login": self.login})
+            return self.issues[PAGE]
+        if clean == "issues" and "labels=pending-work" in path:
+            return [i for i in self.issues.values() if any(l["name"] == "pending-work" for l in i["labels"])]
+        answer = super().gh_api(path, method, payload)
+        if clean.endswith("/comments") and method == "POST":
+            association = "COLLABORATOR" if self.login in (MAINTAINER, BOT) else "NONE"
+            answer.update(user={"login": self.login}, created_at=self.now.isoformat(), author_association=association)
+        return answer
+
+
+class PendingCase(FakeServicesCase):
+    def setUp(self):
+        super().setUp()
+        self.svc = FakeGitHub()
+        for target, name, value in ((support, "gh_api", self.svc.gh_api), (pending_work, "_now", lambda: self.svc.now)):
+            p = patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_as(self, login, *argv):
+        self.svc.login = login
+        code, out = self.cli(*argv, team=login)
+        return code, out
+
+    def review(self, login, result="ok", commit=SHA_A):
+        return self.run_as(login, "record-review", "--pr", "9", "--commit", commit, "--result", result,
+                           "--body", "Played a round with three players")
+
+    def plan(self):
+        return [(p["number"], p["action"]) for p in pending_work.plan_checks(REPO)]
+
+    def later(self, **delta):
+        self.svc.now += timedelta(**delta)
+
+    def page(self):
+        self.assertEqual(self.run_as(BOT, "update-pending")[0], 0)
+        return self.svc.issues[PAGE]["body"]
+
+    def section(self, title):
+        return self.page().split(f"## {title}")[1].split("\n## ")[0]
+
+
+class TestFullCheckTiming(PendingCase):
+    def setUp(self):
+        super().setUp()
+        self.svc.issues = {1: make_issue(1, "P1", "claimed:dev-a")}
+        self.svc.prs = {9: make_pr(9, body="Fixes #1", author="dev-a", association="NONE")}
+
+    def test_contributors_get_two_hours_and_p0_skips_them(self):
+        self.later(hours=1)
+        self.assertEqual(self.plan(), [])
+        self.svc.issues[1]["labels"].append({"name": "P0"})
+        self.assertEqual(self.plan(), [(9, "check")])
+        self.svc.issues[1]["labels"].pop()
+        self.later(hours=1)
+        self.assertEqual(self.plan(), [(9, "check")])
+
+    def test_a_clean_review_starts_it_and_findings_wait_for_the_answer(self):
+        self.review("dev-b", "findings")
+        self.later(hours=1)
+        self.assertEqual(self.plan(), [])
+        self.run_as("dev-b", "answer-review", "--pr", "9", "--body", "Only the author may answer this one")
+        self.assertEqual(self.plan(), [])
+        self.run_as("dev-a", "answer-review", "--pr", "9", "--body", "That is how the game is meant to work")
+        self.assertEqual(self.plan(), [(9, "check")])
+        self.svc.comments[9] = []
+        self.review("dev-b")
+        self.assertEqual(self.plan(), [(9, "check")])
+
+    def test_findings_nobody_answers_and_a_fix_commit_do_not_hold_it(self):
+        self.review("dev-b", "findings")
+        self.later(hours=2)
+        self.assertEqual(self.plan(), [(9, "check")])
+        self.later(hours=-2)
+        self.svc.prs[9]["headSha"] = SHA_B
+        self.assertEqual(self.plan(), [(9, "check")])
+
+    def test_your_own_review_does_not_count(self):
+        self.review("dev-a")
+        self.later(hours=1)
+        self.assertEqual(self.plan(), [])
+        self.assertEqual(self.review("dev-b", commit=SHA_B)[0], 1)
+
+    def test_only_write_access_passes_a_pr(self):
+        check = ("record-check", "--pr", "9", "--commit", SHA_A, "--result", "pass", "--body", "Tried every point of the issue")
+        self.run_as("dev-b", *check)
+        self.later(hours=2)
+        self.assertEqual(self.plan(), [(9, "check")])
+        self.run_as(MAINTAINER, *check)
+        self.assertEqual(self.plan(), [(9, "merge")])
+        self.svc.files[9] = [".github/workflows/tests.yml"]
+        self.assertEqual(self.plan(), [(9, "admin-merges")])
+
+    def test_each_commit_is_started_once_and_forks_wait_for_the_hourly_run(self):
+        self.later(hours=2)
+        self.svc.login = BOT
+        self.assertEqual(pending_work.start_checks(REPO), [9])
+        self.assertEqual(pending_work.start_checks(REPO), [])
+        self.svc.comments[9] = []
+        with patch.object(support, "normalize_pr", lambda raw, repo: {**real(raw, repo), "sameRepo": False}):
+            self.assertEqual(pending_work.start_checks(REPO), [])
+
+
+real = support.normalize_pr
+
+
+class TestPage(PendingCase):
+    def test_lists_only_what_waits(self):
+        self.svc.issues = {
+            1: make_issue(1, "P1"), 2: make_issue(2, "prioritized", "claimed:dev-a"), 3: make_issue(3, "bug"),
+            4: make_issue(4, "needs-human"), 5: make_issue(5, "P0"), 6: make_issue(6, "P1", "claimed:dev-a"),
+        }
+        self.svc.prs = {9: make_pr(9, body="Fixes #6", author="dev-a")}
+        pick = self.section("Issues to pick up")
+        self.assertEqual(re.findall(r"- #(\d+)", pick), ["5", "1"])
+        self.assertIn("#9 PR 9", self.section("PRs that need a review"))
+        self.assertIn("#4", self.section("Waiting on Admin"))
+        self.assertIn("1 issues have no priority yet: #3", self.section("Waiting on Admin"))
+        self.review("dev-b", "findings")
+        self.assertIn("Nothing right now", self.section("PRs that need a review"))
+        self.assertIn("answer the review", self.section("PRs to fix, by their authors"))
+
+    def test_a_job_is_due_until_somebody_does_it(self):
+        self.assertIn("`security-reviewer`, due every 3.5 days: never done", self.section("Jobs that are due"))
+        self.assertEqual(self.run_as("dev-b", "job-done", "--job", "security-reviewer", "--commit", SHA_A)[0], 0)
+        self.assertNotIn("security-reviewer", self.section("Jobs that are due"))
+        self.later(days=4)
+        self.assertIn("by dev-b", self.section("Jobs that are due"))
+        self.assertEqual(self.run_as("dev-b", "job-done", "--job", "goal-validator", "--commit", SHA_A)[0], 1)
+
+    def test_a_claim_without_a_pr_is_freed_after_two_days(self):
+        self.svc.issues = {1: make_issue(1, "P1"), 2: make_issue(2, "P1"), 3: make_issue(3, "P1", "claimed:dev-c")}
+        for number, owner in ((1, "masala"), (2, "ginger")):
+            self.assertEqual(self.cli("claim", "--issues", str(number), team=owner)[0], 0)
+        self.svc.prs = {9: make_pr(9, body="Fixes #2")}
+        self.later(days=1)
+        self.page()
+        self.assertEqual(self.labels(1), ["P1", "claimed:masala"])
+        self.later(days=2)
+        self.page()
+        self.assertEqual((self.labels(1), self.labels(2)), (["P1"], ["P1", "claimed:ginger"]))
+        self.assertEqual(self.labels(3), ["P1", "claimed:dev-c"])  # set by hand, without a claim comment
+
+    def test_only_the_workflows_page_counts_and_the_admin_view_hides_it(self):
+        self.svc.issues = {PAGE: make_issue(PAGE, "pending-work", user={"login": "stranger"})}
+        self.assertEqual(pending_work.find_page(REPO), 0)
+        raw = [{**make_issue(n, *labels), "html_url": ""} for n, labels in ((1, ["bug"]), (PAGE, ["pending-work"]))]
+        service = GitHubFeedbackService()
+        with patch.object(service, "_github_request", return_value=(200, raw)):
+            self.assertEqual([i["number"] for i in service._fetch_open_github_issues(force_refresh=True)[0]], [1])
+
+
+class TestContributors(PendingCase):
+    def test_a_contributor_claims_with_a_comment_and_waits_for_the_answer(self):
+        self.svc.issues = {3: make_issue(3, "P1", "help wanted")}
+        self.assertIn("#3", self.run_as("dev-a", "plan-fixes")[1])
+
+        def answer(_seconds):
+            self.svc.issues[3]["labels"].append({"name": "claimed:dev-a"})
+
+        with patch.object(pipeline.time, "sleep", answer):
+            self.assertEqual(self.run_as("dev-a", "claim", "--issues", "3")[0], 0)
+        self.assertEqual([c["body"] for c in self.svc.comments[3]], ["/claim"])
+        with patch.object(pipeline.time, "sleep", lambda _s: None):
+            self.assertEqual(self.run_as("dev-b", "claim", "--issues", "3")[0], 1)
+
+    def test_the_jobs_and_their_guide_agree(self):
+        jobs = pending_work.periodic_jobs()
+        self.assertEqual(jobs, {"security-reviewer": 3.5, "ux-reviewer": 3.5})
+        guide = (REPO_DIR / "docs" / "JOIN_WITH_AGENTS.md").read_text(encoding="utf-8")
+        for role in (REPO_DIR / ".agents" / "agents").glob("*.md"):
+            self.assertIn(f"`{role.stem}`", guide)
+            front = role.read_text(encoding="utf-8").split("---", 2)[1]
+            for skill in re.findall(r"^  - ([\w-]+)$", front, re.M):
+                self.assertTrue((REPO_DIR / ".agents" / "skills" / skill / "SKILL.md").is_file(), skill)

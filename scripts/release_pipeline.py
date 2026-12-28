@@ -4,11 +4,12 @@
   plan-fixes / claim / release-claim / pause / resume   Pick and hold issues
   prepare-worktrees / cleanup-worktrees                 Isolated checkouts for claimed issues
   open-issue, open-pr                                   Open an issue, or a PR for issues this team claimed
-  plan-checks / record-check                            Check other teams' PRs
-  report-run                                            Say how an agent's run went
-  assign-check / sync-agents                            For the workflows
+  record-review, answer-review                          Review somebody's PR, or answer a review of yours
+  job-done                                              Say that a job that is due has been done
+  plan-checks, record-check                             The full check that decides about a merge
+  update-pending, start-checks                          For the Pending work workflow
 
-Releasing needs no command: see docs/RELEASE_PROCESS.md. Agents and teams: docs/AGENT_TEAMS.md.
+Releasing needs no command: see docs/RELEASE_PROCESS.md. Joining with your own agent: docs/JOIN_WITH_AGENTS.md.
 Set CWC_TEAM (masala, ginger, cardamom or your GitHub login) or pass --team before the command.
 """
 
@@ -27,7 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts import agent_teams  # noqa: E402
+from scripts import pending_work  # noqa: E402
 from scripts import release_support as support  # noqa: E402
 from scripts.release_support import PipelineError  # noqa: E402
 from server.claims import (  # noqa: E402
@@ -363,26 +364,30 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--body", default="")
         p.add_argument("--body-file", default="")
 
-    p_plan = sub.add_parser("plan-checks", help="List the PRs this team checks or merges now")
-    p_plan.add_argument("--json", action="store_true")
-    p_plan.set_defaults(func=cmd_plan_checks)
-    p_check = sub.add_parser("record-check", help="Record the result of a check on the PR")
-    p_check.add_argument("--pr", type=int, required=True)
-    p_check.add_argument("--commit", required=True, help="The full id of the commit you tried")
-    p_check.add_argument("--result", choices=("pass", "rework"), required=True)
-    p_check.add_argument("--body", default="", help="What you tried, what you saw, and what you did not test")
-    p_check.add_argument("--body-file", default="")
-    p_check.set_defaults(func=cmd_record_check)
-    p_run = sub.add_parser("report-run", help="Say how an agent's run went")
-    p_run.add_argument("--agent", required=True, help="Its id in .agents/teams/<team>.json")
-    p_run.add_argument("--result", choices=agent_teams.RESULTS, required=True, help="idle: there was nothing to do")
-    p_run.add_argument("--note", default="", help="One line. It is public")
-    p_run.set_defaults(func=cmd_report_run)
-    p_assign = sub.add_parser("assign-check", help="Choose the team that checks a PR (check.yml)")
-    p_assign.add_argument("--pr", type=int, required=True)
-    p_assign.set_defaults(func=cmd_assign_check)
-    p_sync = sub.add_parser("sync-agents", help="Hand out checks and update the overview of all agents (agents.yml)")
-    p_sync.set_defaults(func=cmd_sync_agents)
+    for name, func, text, results in (
+        ("record-review", cmd_record_review, "Comment your review of somebody else's PR", ("ok", "findings")),
+        ("record-check", cmd_record_check, "Record the full check (needs write access)", ("pass", "rework")),
+        ("answer-review", cmd_answer_review, "Answer the findings of a review of your PR", ()),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("--pr", type=int, required=True)
+        if results:
+            p.add_argument("--commit", required=True, help="The full id of the commit you tried")
+            p.add_argument("--result", choices=results, required=True)
+        p.add_argument("--body", default="", help="What you tried, saw and did not test")
+        p.add_argument("--body-file", default="")
+        p.set_defaults(func=func)
+    p_job = sub.add_parser("job-done", help="Say that a job that is due has been done. The note is public")
+    p_job.add_argument("--job", required=True)
+    p_job.add_argument("--commit", required=True, help="The full id of the commit on main that you reviewed")
+    p_job.add_argument("--note", default="")
+    p_job.set_defaults(func=cmd_job_done)
+    for name, func, text in (
+        ("plan-checks", cmd_plan_checks, "List the PRs to check or merge now"),
+        ("update-pending", cmd_update_pending, "Free stale claims and rewrite the page of pending work (pending.yml)"),
+        ("start-checks", cmd_start_checks, "Say which PRs' checks start now (pending.yml)"),
+    ):
+        sub.add_parser(name, help=text).set_defaults(func=func)
 
     p_credits = sub.add_parser("remove-credits", help="Remove tool credits from the post in a GitHub event (credits.yml)")
     p_credits.add_argument("--event-file", required=True)
@@ -448,38 +453,49 @@ def cmd_open_pr(args: argparse.Namespace) -> int:
     return 0
 
 
+def _said(args: argparse.Namespace) -> str:
+    if len(args.body.strip()) < 20:
+        raise PipelineError("Say in --body or --body-file what you tried and what you saw")
+    return args.body
+
+
+def cmd_record_review(args: argparse.Namespace) -> int:
+    print(pending_work.record_review(args.repo, args.pr, args.commit, args.result, _said(args)))
+    return 0
+
+
+def cmd_record_check(args: argparse.Namespace) -> int:
+    print(pending_work.record_check(args.repo, args.pr, args.commit, args.result, _said(args)))
+    return 0
+
+
+def cmd_answer_review(args: argparse.Namespace) -> int:
+    print(pending_work.answer_review(args.repo, args.pr, _said(args)))
+    return 0
+
+
+def cmd_job_done(args: argparse.Namespace) -> int:
+    print(pending_work.job_done(args.repo, args.job, args.commit, args.note))
+    return 0
+
+
 def cmd_plan_checks(args: argparse.Namespace) -> int:
-    plan = agent_teams.plan_checks(args.repo, _need_owner(args))
-    if args.json:
-        print(json.dumps({"prs": plan, "count": len(plan)}, indent=2))
-        return 0
+    plan = pending_work.plan_checks(args.repo)
     if not plan:
-        print("No PRs wait for this team.")
+        print("No PRs are ready for the full check.")
     for item in plan:
         fork = ", from outside: read the whole diff before you run it" if item["fromFork"] else ""
         print(f"  #{item['number']:<4} [{item['action']}] {item['title']} (by {item['author']}, {item['commit']}{fork})")
     return 0
 
 
-def cmd_record_check(args: argparse.Namespace) -> int:
-    if len(args.body.strip()) < 20:
-        raise PipelineError("Say in --body or --body-file what you tried and what you saw")
-    print(agent_teams.record_check(args.repo, _need_owner(args), args.pr, args.commit, args.result, args.body))
+def cmd_update_pending(args: argparse.Namespace) -> int:
+    print("\n".join(pending_work.update_page(args.repo)))
     return 0
 
 
-def cmd_report_run(args: argparse.Namespace) -> int:
-    print(agent_teams.report_run(args.repo, _need_owner(args), args.agent, args.result, args.note))
-    return 0
-
-
-def cmd_assign_check(args: argparse.Namespace) -> int:
-    print(f"team={agent_teams.assign_check(args.repo, args.pr)}")  # check.yml reads this line
-    return 0
-
-
-def cmd_sync_agents(args: argparse.Namespace) -> int:
-    print("\n".join(agent_teams.sync(args.repo)))
+def cmd_start_checks(args: argparse.Namespace) -> int:
+    print("prs=" + " ".join(str(n) for n in pending_work.start_checks(args.repo)))  # pending.yml reads this line
     return 0
 
 

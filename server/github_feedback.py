@@ -26,7 +26,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from server.claims import (
-    STATUS_LABEL,
+    PENDING_LABEL,
     WRITE_ASSOCIATIONS,
     issue_claim,
     label_names,
@@ -1267,7 +1267,7 @@ class GitHubFeedbackService:
                 normalize_github_issue(item, repo)
                 for item in data
                 if isinstance(item, dict) and "pull_request" not in item
-                and STATUS_LABEL not in label_names(item.get("labels"))
+                and PENDING_LABEL not in label_names(item.get("labels"))
             ]
             with self._lock:
                 self._cache_issues = normalized

@@ -13,7 +13,7 @@ Play live at **[chillinwithchai.fun](https://chillinwithchai.fun)**.
 - **Owner Admin & Issue Triage**: Single owner-only dashboard on Production (`/admin`) with real-time analytics, GitHub issue priority triage (`P0`/`P1`/`prioritized`), and what is on Staging, waiting for approval or live.
 - **Built-in player feedback**: Tap **Help improve** in the top bar anytime mid-game to suggest features or report bugs straight to GitHub Issues — similar asks auto-upvote without interrupting your round.
 
-**Documentation:** [Design & Architecture](./docs/DESIGN.md) · [Contributing Guide](./CONTRIBUTING.md) · [Agents and Teams](./docs/AGENT_TEAMS.md) · [Security](./SECURITY.md) · [Release Process](./docs/RELEASE_PROCESS.md) · [Agent Rules](./AGENTS.md)
+**Documentation:** [Design & Architecture](./docs/DESIGN.md) · [Contributing Guide](./CONTRIBUTING.md) · [Join with Your Agent](./docs/JOIN_WITH_AGENTS.md) · [Security](./SECURITY.md) · [Release Process](./docs/RELEASE_PROCESS.md) · [Agent Rules](./AGENTS.md)
 
 ---
 
@@ -122,8 +122,8 @@ The rules, and what happens when a step fails, are in [`docs/RELEASE_PROCESS.md`
 | [`tests.yml`](./.github/workflows/tests.yml) | Runs the unit tests and plays every game | On every PR |
 | [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game and asks for approval | When `main` changes |
 | [`publish.yml`](./.github/workflows/publish.yml) | Waits for the owner's approval, then releases that version | After Staging passes, or by hand to go back to an older version |
-| [`check.yml`](./.github/workflows/check.yml) | Gives a ready PR to the team that checks it | When a PR is ready |
-| [`agents.yml`](./.github/workflows/agents.yml) | Updates the [overview of all agents](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Aagent-status) and hands out PRs that still wait for a check | Every hour |
+| [`check.yml`](./.github/workflows/check.yml) | Puts a ready PR on the page of pending work at once | When a PR is ready |
+| [`pending.yml`](./.github/workflows/pending.yml) | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work), frees old claims and starts due PR checks | Every 30 minutes, and on changes |
 | [`claim.yml`](./.github/workflows/claim.yml) | Handles `/claim` and `/unclaim` comments on issues | On a comment |
 | [`credits.yml`](./.github/workflows/credits.yml) | Removes credit lines that tools add to issues, PRs and comments | When one is posted or edited |
 

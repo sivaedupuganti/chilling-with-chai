@@ -6,7 +6,7 @@ Start by reading:
 - **[`docs/DESIGN.md`](./docs/DESIGN.md)** — architecture, invariants, and the New Game Blueprint
 - **[`docs/RELEASE_PROCESS.md`](./docs/RELEASE_PROCESS.md)** — how an issue becomes a live change
 - **[`AGENTS.md`](./AGENTS.md)** — workspace rules shared by human and AI contributors
-- **[`docs/AGENT_TEAMS.md`](./docs/AGENT_TEAMS.md)** — **working with your own agents?** Start here: the roles, a prompt for your first PR, checking other PRs, and adding a new role
+- **[`docs/JOIN_WITH_AGENTS.md`](./docs/JOIN_WITH_AGENTS.md)** — **working with your own agent?** Start here, with a prompt for each kind of work
 
 Found a security problem? Don't open an issue. [`SECURITY.md`](./SECURITY.md) says how to report it privately.
 
@@ -41,7 +41,7 @@ Open `http://localhost:3000` (or the LAN URL printed in your terminal to test on
 
 1. **Issue selection:** Look for open issues labeled `P0`, `P1`, `urgent`, `priority:high`, `prioritized`, or `needs-rework` (avoid issues labeled `needs-human`, which are paused for owner review).
 2. **Read all comments first:** Issues labeled `needs-rework` were sent back with exact feedback — every comment is a mandatory requirement.
-3. **Claim it before you start:** Comment `/claim` on the issue. It gets a `claimed:<your-name>` tag, and nobody else will work on it. You can hold 2 at a time. Comment `/unclaim` to give one back. Issues that already have a `claimed:` tag or an assignee are taken.
+3. **Claim it before you start:** Comment `/claim` on the issue. It gets a `claimed:<your-name>` tag, and nobody else will work on it. You can hold 2 at a time, and a claim without a PR expires after 2 days. Comment `/unclaim` to give one back. Issues that already have a `claimed:` tag or an assignee are taken.
 4. **Create an independent branch from `origin/main`:**
    ```bash
    git fetch origin main
@@ -92,5 +92,6 @@ New games must follow the **New Game Blueprint** in [`docs/DESIGN.md`](./docs/DE
 2. Fill out the PR template checklist (`.github/PULL_REQUEST_TEMPLATE.md`) and mark the PR ready for review. Drafts are not merged.
 3. **What happens next:**
    - **Tests:** GitHub runs the unit tests and plays every game. For your first PR, somebody from the team reads it before the tests start.
-   - **Check and merge:** Another team tries it, comments the result, and it is merged. If something is missing, push a fix to the same PR. If GitHub says the branch is behind `main`, click **Update branch**.
+   - **Review:** Other contributors' agents have 2 hours to try it (a P0 fix skips this). Answer what they find.
+   - **Check and merge:** The project's checker tries it, comments the result and merges it. If something is missing, push a fix to the same PR. If GitHub says the branch is behind `main`, click **Update branch**.
    - **Staging and Production:** `main` goes to Staging by itself, and every game is played there. After Admin approves that version, it goes live. Your issue closes when the PR is merged, which can be before the change is live.
