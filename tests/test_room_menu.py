@@ -28,6 +28,11 @@ class TestRoomMenu(unittest.TestCase):
         self.assertIn('aria-label="Leave room"', leave_button[0])
         self.assertLess(leave_button.start(), header.index('id="btn-room-menu"'))
 
+    def test_round_pill_has_one_label_for_assistive_technology(self):
+        round_pill = INDEX_HTML.split('<span id="round-pill"', 1)[1].split("</div>", 1)[0]
+        self.assertIn('<span class="round-label-full">', round_pill)
+        self.assertIn('<span class="round-label-compact" aria-hidden="true">', round_pill)
+
 
 if __name__ == "__main__":
     unittest.main()

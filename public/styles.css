@@ -384,10 +384,37 @@ body {
   white-space: nowrap;
 }
 
+.round-label-compact {
+  display: none;
+}
+
+@media (max-width: 440px) {
+  /* Leave already opens the same dialog as the brand button during a round. */
+  .topbar--room:has(.pill-round:not(.hidden)) .brand-btn {
+    display: none;
+  }
+
+  .topbar--room .round-label-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .topbar--room .round-label-compact {
+    display: inline;
+  }
+}
+
 @media (max-width: 360px) {
   .topbar--room .pill-round {
     padding-inline: 6px;
     font-size: 0.75rem;
+  }
+
+  .topbar--room:has(.pill-round:not(.hidden)) .room-leave-btn {
+    padding-inline: 4px;
   }
 }
 
