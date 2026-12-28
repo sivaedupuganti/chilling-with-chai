@@ -14,6 +14,10 @@
     metric: "players", // players | rooms | rounds
     rangeDays: 14, // 14 | 30
     growthRange: 30, // 7 | 30
+    gameFunnelRange: 30, // 7 | 30
+    gameFunnelSortBy: "rooms", // game | rooms | activation | completion | replay | avgRounds | avgPlayers
+    gameFunnelSortDir: "desc",
+    partyDailyOpen: false,
     activeTab: "", // "analytics" | "releases" (driven by top-level menu)
     pipelineFilter: "all", // all | pr | claimed | prioritized
     newKindFilter: "all", // all | bug | feature
@@ -537,6 +541,326 @@
                  </table>
                </div>`
         }
+      </div>
+    `;
+  }
+
+  function fmtAvg(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    return Number(val).toFixed(1);
+  }
+
+  function sortGameFunnelRows(rows) {
+    const list = [...(rows || [])];
+    const col = adminState.gameFunnelSortBy || "rooms";
+    const dir = adminState.gameFunnelSortDir === "asc" ? 1 : -1;
+    if (col === "game") {
+      list.sort((a, b) => String(a.title || "").localeCompare(String(b.title || "")) * dir);
+      return list;
+    }
+    const valOf = (r) => {
+      switch (col) {
+        case "activation":
+          return r.activationRatePct;
+        case "completion":
+          return r.completionRatePct;
+        case "replay":
+          return r.replayRatePct;
+        case "avgRounds":
+          return r.avgRounds;
+        case "avgPlayers":
+          return r.avgPlayers;
+        case "rooms":
+        default:
+          return r.roomsCreated ?? 0;
+      }
+    };
+    list.sort((a, b) => {
+      const va = valOf(a);
+      const vb = valOf(b);
+      const aNull = va === null || va === undefined || Number.isNaN(Number(va));
+      const bNull = vb === null || vb === undefined || Number.isNaN(Number(vb));
+      if (aNull && bNull) return String(a.title || "").localeCompare(String(b.title || ""));
+      if (aNull) return 1;
+      if (bNull) return -1;
+      const diff = Number(va) - Number(vb);
+      if (diff !== 0) return diff * dir;
+      const roomsDiff = Number(b.roomsCreated || 0) - Number(a.roomsCreated || 0);
+      if (roomsDiff !== 0) return roomsDiff;
+      return String(a.title || "").localeCompare(String(b.title || ""));
+    });
+    return list;
+  }
+
+  function renderPerGameFunnelSection(growth) {
+    const g = growth || {};
+    const is7d = adminState.gameFunnelRange === 7;
+    const windowLabel = is7d ? "last 7 days" : "last 30 days";
+    const rawFunnel = Array.isArray(is7d ? g.gameFunnel7d : g.gameFunnel30d)
+      ? (is7d ? g.gameFunnel7d : g.gameFunnel30d)
+      : [];
+    const funnelRows = sortGameFunnelRows(rawFunnel);
+    const totalRooms = funnelRows.reduce((acc, r) => acc + Number(r.roomsCreated || 0), 0);
+
+    const dropOffRows = [...rawFunnel]
+      .filter((r) => Number(r.dropOff?.total || 0) > 0)
+      .sort((a, b) => {
+        const diff = Number(b.dropOff?.total || 0) - Number(a.dropOff?.total || 0);
+        if (diff !== 0) return diff;
+        return String(a.title || "").localeCompare(String(b.title || ""));
+      });
+
+    const partyData = (is7d ? g.partySizes7d : g.partySizes30d) || {};
+    const partyTotal = Number(partyData.total || 0);
+    const partyBuckets = Array.isArray(partyData.buckets) ? partyData.buckets : [];
+    const partyDailyAll = Array.isArray(g.partySizesDaily) ? g.partySizesDaily : [];
+    const partyDailySlice = [...partyDailyAll.slice(is7d ? -7 : -30)].reverse();
+
+    const switchesData = (is7d ? g.gameSwitches7d : g.gameSwitches30d) || {};
+    const switchTotal = Number(switchesData.total || 0);
+    const switchPairs = Array.isArray(switchesData.pairs) ? switchesData.pairs : [];
+    const topSwitchCount = Math.max(1, ...switchPairs.map((p) => Number(p.count || 0)));
+
+    const gfSortIcon = (col) =>
+      adminState.gameFunnelSortBy === col ? (adminState.gameFunnelSortDir === "asc" ? " ▲" : " ▼") : "";
+
+    const renderRateCell = (pct, num, den) => {
+      if (pct === null || pct === undefined || Number(den || 0) <= 0) {
+        return `<td class="admin-muted">—</td>`;
+      }
+      return `<td title="${fmtNum(num)} / ${fmtNum(den)}"><strong>${fmtPct(pct)}</strong> <span class="admin-muted">(${fmtNum(num)})</span></td>`;
+    };
+
+    const renderDropOffCell = (pct, cnt, barCls) => {
+      const width = pct === null || pct === undefined ? 0 : Math.min(100, Math.max(cnt > 0 ? 4 : 0, Math.round(Number(pct))));
+      return `
+        <td>
+          <div class="admin-dropoff-cell">
+            <div class="admin-dropoff-val"><strong>${fmtPct(pct)}</strong> <span class="admin-muted">(${fmtNum(cnt)})</span></div>
+            <div class="admin-mini-bar"><div class="admin-dropoff-bar ${barCls}" style="width:${width}%"></div></div>
+          </div>
+        </td>
+      `;
+    };
+
+    return `
+      <!-- Per-Game Funnel & Drop-off -->
+      <div class="admin-panel">
+        <div class="admin-panel-head">
+          <div>
+            <h2>Per-Game Funnel &amp; Drop-off</h2>
+            <p class="admin-panel-sub">Non-test room conversion and exit phases (${windowLabel}, UTC)</p>
+          </div>
+          <div class="admin-chart-controls">
+            <div class="admin-seg" role="group" aria-label="Per-game funnel window">
+              <button type="button" class="admin-seg-btn ${is7d ? "active" : ""}" data-game-funnel-range="7">7d</button>
+              <button type="button" class="admin-seg-btn ${!is7d ? "active" : ""}" data-game-funnel-range="30">30d</button>
+            </div>
+          </div>
+        </div>
+
+        ${
+          totalRooms === 0
+            ? `<div class="admin-empty">No non-test rooms recorded in this window yet.</div>`
+            : `<div class="admin-table-wrap">
+                 <table class="admin-table admin-sortable">
+                   <thead>
+                     <tr>
+                       <th data-gf-sort="game">Game${gfSortIcon("game")}</th>
+                       <th data-gf-sort="rooms">Rooms${gfSortIcon("rooms")}</th>
+                       <th data-gf-sort="activation">Activation${gfSortIcon("activation")}</th>
+                       <th data-gf-sort="completion">Completion${gfSortIcon("completion")}</th>
+                       <th data-gf-sort="replay">Replay${gfSortIcon("replay")}</th>
+                       <th data-gf-sort="avgRounds">Avg Rounds${gfSortIcon("avgRounds")}</th>
+                       <th data-gf-sort="avgPlayers">Avg Players${gfSortIcon("avgPlayers")}</th>
+                     </tr>
+                   </thead>
+                   <tbody>
+                     ${funnelRows
+                       .map(
+                         (r) => `
+                       <tr>
+                         <td>
+                           <div class="admin-game-cell">
+                             <span>${esc(r.icon)}</span>
+                             <strong>${esc(r.title)}</strong>
+                           </div>
+                         </td>
+                         <td><strong>${fmtNum(r.roomsCreated)}</strong></td>
+                         ${renderRateCell(r.activationRatePct, r.activatedRooms, r.roomsCreated)}
+                         ${renderRateCell(r.completionRatePct, r.completedGames, r.activatedRooms)}
+                         ${renderRateCell(r.replayRatePct, r.replays, r.completedGames)}
+                         <td>${r.avgRounds != null ? `<strong>${fmtAvg(r.avgRounds)}</strong>` : `<span class="admin-muted">—</span>`}</td>
+                         <td>${r.avgPlayers != null ? `<strong>${fmtAvg(r.avgPlayers)}</strong>` : `<span class="admin-muted">—</span>`}</td>
+                       </tr>
+                     `
+                       )
+                       .join("")}
+                   </tbody>
+                 </table>
+               </div>`
+        }
+
+        <div class="admin-growth-subhead">
+          <h3>Room Drop-off by Phase</h3>
+        </div>
+        ${
+          dropOffRows.length === 0
+            ? `<div class="admin-empty">No ended or idle rooms recorded in this window yet.</div>`
+            : `<div class="admin-table-wrap">
+                 <table class="admin-table">
+                   <thead>
+                     <tr>
+                       <th>Game</th>
+                       <th>Ended</th>
+                       <th>Lobby</th>
+                       <th>Round 1</th>
+                       <th>Mid-game</th>
+                       <th>Finished</th>
+                     </tr>
+                   </thead>
+                   <tbody>
+                     ${dropOffRows
+                       .map((r) => {
+                         const df = r.dropOff || {};
+                         return `
+                           <tr>
+                             <td>
+                               <div class="admin-game-cell">
+                                 <span>${esc(r.icon)}</span>
+                                 <strong>${esc(r.title)}</strong>
+                               </div>
+                             </td>
+                             <td><strong>${fmtNum(df.total)}</strong></td>
+                             ${renderDropOffCell(df.lobbyPct, df.lobby, "is-lobby")}
+                             ${renderDropOffCell(df.round1Pct, df.round1, "is-round1")}
+                             ${renderDropOffCell(df.midGamePct, df.midGame, "is-midgame")}
+                             ${renderDropOffCell(df.finishedPct, df.finished, "is-finished")}
+                           </tr>
+                         `;
+                       })
+                       .join("")}
+                   </tbody>
+                 </table>
+               </div>`
+        }
+      </div>
+
+      <!-- Party Size Distribution & Top Game Switches -->
+      <div class="admin-two-col">
+        <div class="admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <h2>Party Size Distribution</h2>
+              <p class="admin-panel-sub">Activated rooms (2+ players, 1+ round) by group size (${windowLabel}, UTC)</p>
+            </div>
+          </div>
+          ${
+            partyTotal === 0
+              ? `<div class="admin-empty">No activated rooms (2+ players, 1+ round) in this window yet.</div>`
+              : `<div class="admin-cap-list">
+                   ${partyBuckets
+                     .map((b) => {
+                       const barPct =
+                         b.sharePct === null || b.sharePct === undefined
+                           ? 0
+                           : Math.min(100, Math.max(b.count > 0 ? 3 : 0, Math.round(Number(b.sharePct))));
+                       return `
+                         <div class="admin-cap-row">
+                           <div class="admin-cap-head">
+                             <span>${esc(b.label)}</span>
+                             <span><strong>${fmtNum(b.count)}</strong> <span class="admin-muted">(${fmtPct(b.sharePct)})</span></span>
+                           </div>
+                           <div class="admin-cap-bar"><div style="width:${barPct}%"></div></div>
+                         </div>
+                       `;
+                     })
+                     .join("")}
+                 </div>
+                 <details class="admin-party-daily" data-party-daily ${adminState.partyDailyOpen ? "open" : ""}>
+                   <summary>Daily breakdown</summary>
+                   <div class="admin-table-wrap admin-party-daily-wrap">
+                     <table class="admin-table admin-compact-table">
+                       <thead>
+                         <tr>
+                           <th>Date</th>
+                           <th>2</th>
+                           <th>3–4</th>
+                           <th>5–8</th>
+                           <th>9+</th>
+                           <th>Total</th>
+                         </tr>
+                       </thead>
+                       <tbody>
+                         ${partyDailySlice
+                           .map(
+                             (day) => `
+                           <tr>
+                             <td>${esc(fmtShortDate(day.date))}</td>
+                             <td>${fmtNum(day["2"])}</td>
+                             <td>${fmtNum(day["3-4"])}</td>
+                             <td>${fmtNum(day["5-8"])}</td>
+                             <td>${fmtNum(day["9+"])}</td>
+                             <td><strong>${fmtNum(day.total)}</strong></td>
+                           </tr>
+                         `
+                           )
+                           .join("")}
+                       </tbody>
+                     </table>
+                   </div>
+                 </details>`
+          }
+        </div>
+
+        <div class="admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <h2>Top Game Switches</h2>
+              <p class="admin-panel-sub">${fmtNum(switchTotal)} back-to-back switches in the same room (${windowLabel}, UTC)</p>
+            </div>
+          </div>
+          ${
+            switchPairs.length === 0
+              ? `<div class="admin-empty">No game switches recorded in this window yet.</div>`
+              : `<div class="admin-table-wrap">
+                   <table class="admin-table">
+                     <thead>
+                       <tr>
+                         <th>Transition</th>
+                         <th>Switches</th>
+                         <th>Share</th>
+                       </tr>
+                     </thead>
+                     <tbody>
+                       ${switchPairs
+                         .map((p) => {
+                           const barPct = Math.max(4, Math.round((Number(p.count || 0) / topSwitchCount) * 100));
+                           return `
+                             <tr>
+                               <td>
+                                 <span class="admin-switch-pair">
+                                   <span>${esc(p.fromIcon)} <strong>${esc(p.fromTitle)}</strong></span>
+                                   <span class="admin-muted" aria-hidden="true">→</span>
+                                   <span>${esc(p.toIcon)} <strong>${esc(p.toTitle)}</strong></span>
+                                 </span>
+                               </td>
+                               <td>
+                                 <div class="admin-plays-cell">
+                                   <strong>${fmtNum(p.count)}</strong>
+                                   <div class="admin-mini-bar"><div style="width:${barPct}%"></div></div>
+                                 </div>
+                               </td>
+                               <td><strong>${fmtPct(p.sharePct)}</strong></td>
+                             </tr>
+                           `;
+                         })
+                         .join("")}
+                     </tbody>
+                   </table>
+                 </div>`
+          }
+        </div>
       </div>
     `;
   }
@@ -1487,6 +1811,9 @@
         <!-- Growth & Attribution Funnel -->
         ${renderGrowthFunnelPanel(d.growth)}
 
+        <!-- Per-Game Funnel, Drop-off, Party Size & Game Switches -->
+        ${renderPerGameFunnelSection(d.growth)}
+
         <!-- Daily Activity Chart -->
         ${renderTimelineChart(d.timeline)}
 
@@ -1903,6 +2230,32 @@
       btn.addEventListener("click", () => {
         adminState.growthRange = Number(btn.dataset.growthRange) === 7 ? 7 : 30;
         repaint();
+      });
+    });
+
+    document.querySelectorAll("[data-game-funnel-range]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        adminState.gameFunnelRange = Number(btn.dataset.gameFunnelRange) === 7 ? 7 : 30;
+        repaint();
+      });
+    });
+
+    document.querySelectorAll("[data-gf-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const col = th.dataset.gfSort;
+        if (adminState.gameFunnelSortBy === col) {
+          adminState.gameFunnelSortDir = adminState.gameFunnelSortDir === "asc" ? "desc" : "asc";
+        } else {
+          adminState.gameFunnelSortBy = col;
+          adminState.gameFunnelSortDir = col === "game" ? "asc" : "desc";
+        }
+        repaint();
+      });
+    });
+
+    document.querySelectorAll("[data-party-daily]").forEach((el) => {
+      el.addEventListener("toggle", () => {
+        adminState.partyDailyOpen = el.open;
       });
     });
 

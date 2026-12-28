@@ -417,12 +417,14 @@
   white-space: nowrap;
 }
 
-.admin-table.admin-sortable th[data-sort] {
+.admin-table.admin-sortable th[data-sort],
+.admin-table.admin-sortable th[data-gf-sort] {
   cursor: pointer;
   user-select: none;
 }
 
-.admin-table.admin-sortable th[data-sort]:hover {
+.admin-table.admin-sortable th[data-sort]:hover,
+.admin-table.admin-sortable th[data-gf-sort]:hover {
   color: var(--primary);
 }
 
@@ -608,7 +610,7 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
 
 .admin-two-col {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 16px;
 }
 
@@ -1546,6 +1548,75 @@ html[data-theme="dark"] .admin-health-pill.is-pending {
   .admin-funnel-arrow {
     display: none;
   }
+}
+
+/* --- Per-Game Funnel, Drop-off, Party Size & Game Switches --- */
+.admin-dropoff-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 82px;
+}
+
+.admin-dropoff-val {
+  white-space: nowrap;
+  font-size: 0.84rem;
+}
+
+.admin-dropoff-bar.is-lobby {
+  background: var(--coral);
+}
+
+.admin-dropoff-bar.is-round1 {
+  background: var(--gold);
+}
+
+.admin-dropoff-bar.is-midgame {
+  background: var(--primary);
+}
+
+.admin-dropoff-bar.is-finished {
+  background: var(--success);
+}
+
+.admin-party-daily {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.admin-party-daily > summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--primary);
+  user-select: none;
+  padding: 4px 0;
+}
+
+.admin-party-daily > summary:hover {
+  text-decoration: underline;
+}
+
+.admin-party-daily-wrap {
+  margin-top: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.admin-compact-table th,
+.admin-compact-table td {
+  padding: 7px 8px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.admin-switch-pair {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--ink);
 }
 
 /* Rejecting an issue (reason is posted on GitHub) */

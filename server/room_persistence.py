@@ -161,7 +161,7 @@ class RoomSnapshotStore:
                     saved += 1
         return saved
 
-    def cleanup_expired_files(self, now_ms: Optional[int] = None) -> int:
+    def cleanup_expired_files(self, now_ms: Optional[int] = None, on_expired=None) -> int:
         """Delete stale snapshot files older than ROOM_TTL_MS."""
         if not self.rooms_dir.is_dir():
             return 0
@@ -173,6 +173,11 @@ class RoomSnapshotStore:
                     raw = json.loads(p.read_text(encoding="utf-8"))
                     updated_at = int(raw.get("updatedAt") or raw.get("createdAt") or 0)
                     if updated_at and (now - updated_at) > ROOM_TTL_MS:
+                        if callable(on_expired):
+                            try:
+                                on_expired(raw)
+                            except Exception:
+                                pass
                         p.unlink(missing_ok=True)
                         removed += 1
                 except (OSError, ValueError):

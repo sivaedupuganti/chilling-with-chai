@@ -5,6 +5,7 @@ Uses atomic temp-file writes so zero external database packages are needed.
 """
 
 import copy
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -79,9 +80,60 @@ FUNNEL_EVENT_FIELDS: Dict[str, str] = {
     "share_click": "shareClicks",
 }
 MAX_ATTRIBUTION_KEYS_PER_DAY = 200
+MAX_GAME_SWITCH_KEYS_PER_DAY = 200
 MAX_HOST_HISTORY_ENTRIES = 10000
 MAX_DEVICES_PER_DAY = 5000  # keeps the data file small if somebody sends made-up ids
 HOST_HISTORY_RETENTION_DAYS = 90
+
+PARTY_SIZE_BUCKETS: Tuple[str, ...] = ("2", "3-4", "5-8", "9+")
+PARTY_SIZE_LABELS: Dict[str, str] = {
+    "2": "2 players",
+    "3-4": "3–4 players",
+    "5-8": "5–8 players",
+    "9+": "9+ players",
+}
+DROP_OFF_FIELDS: Dict[str, str] = {
+    "lobby": "dropOffLobby",
+    "round1": "dropOffRound1",
+    "midGame": "dropOffMidGame",
+    "finished": "dropOffFinished",
+}
+
+
+def party_size_bucket(player_count: int) -> str:
+    n = int(player_count or 0)
+    if n < 2:
+        return ""
+    if n == 2:
+        return "2"
+    if n <= 4:
+        return "3-4"
+    if n <= 8:
+        return "5-8"
+    return "9+"
+
+
+def _empty_game_funnel_bucket() -> Dict[str, int]:
+    return {
+        "roomsCreated": 0,
+        "activatedRooms": 0,
+        "completedGames": 0,
+        "replays": 0,
+        "roundsPlayed": 0,
+        "activatedPlayers": 0,
+        "dropOffLobby": 0,
+        "dropOffRound1": 0,
+        "dropOffMidGame": 0,
+        "dropOffFinished": 0,
+    }
+
+
+def _empty_party_size_bucket() -> Dict[str, int]:
+    return {key: 0 for key in PARTY_SIZE_BUCKETS}
+
+
+def _sanitize_game_id(val: object) -> str:
+    return re.sub(r"[^a-z0-9_-]", "", str(val or "").strip().lower())[:64]
 
 
 def _empty_funnel_bucket() -> Dict[str, int]:
@@ -136,6 +188,12 @@ def _pct(num: int, den: int) -> Optional[float]:
     if den <= 0:
         return None
     return round((float(num) / float(den)) * 100.0, 1)
+
+
+def _avg(num: int, den: int) -> Optional[float]:
+    if den <= 0:
+        return None
+    return round(float(num) / float(den), 1)
 
 
 def _compute_funnel_rates(counts: Dict[str, int]) -> Dict[str, Optional[float]]:
@@ -619,6 +677,8 @@ class ArcadeStore:
     def __init__(self, path: Path = STORE_PATH):
         self.path = path
         self.lock = threading.RLock()
+        self._batch_depth = 0
+        self._batch_dirty = False
         self.data: Dict = {}
         self._load()
 
@@ -757,7 +817,23 @@ class ArcadeStore:
             self._refresh_daily_ranking_locked()
             self._save_locked()
 
+    @contextmanager
+    def batch_save(self):
+        """Coalesce multiple store updates for one user action into a single atomic save."""
+        with self.lock:
+            self._batch_depth += 1
+            try:
+                yield
+            finally:
+                self._batch_depth -= 1
+                if self._batch_depth == 0 and self._batch_dirty:
+                    self._batch_dirty = False
+                    self._save_locked()
+
     def _save_locked(self) -> None:
+        if self._batch_depth > 0:
+            self._batch_dirty = True
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
@@ -1268,6 +1344,135 @@ class ArcadeStore:
                 del daily[old_day]
             self._save_locked()
 
+    def _prune_daily_map_locked(self, daily_map: Dict, cutoff_str: str) -> None:
+        for old_day in list(daily_map.keys()):
+            if str(old_day) < cutoff_str:
+                daily_map.pop(old_day, None)
+
+    def record_game_funnel_delta(
+        self,
+        game_id: str,
+        *,
+        rooms_created: int = 0,
+        activated_rooms: int = 0,
+        completed_games: int = 0,
+        replays: int = 0,
+        rounds_played: int = 0,
+        activated_players: int = 0,
+        today: Optional[date] = None,
+    ) -> bool:
+        """Record aggregate per-game daily funnel counters (no PII or room codes)."""
+        gid = _sanitize_game_id(game_id)
+        deltas = (
+            ("roomsCreated", int(rooms_created or 0)),
+            ("activatedRooms", int(activated_rooms or 0)),
+            ("completedGames", int(completed_games or 0)),
+            ("replays", int(replays or 0)),
+            ("roundsPlayed", int(rounds_played or 0)),
+            ("activatedPlayers", int(activated_players or 0)),
+        )
+        if not gid or not any(val != 0 for _, val in deltas):
+            return False
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        cutoff_str = (today_date - timedelta(days=STATS_RETENTION_DAYS)).isoformat()
+        with self.lock:
+            growth = self.data.setdefault("growthAnalytics", {})
+            daily_games = growth.setdefault("dailyGameFunnel", {})
+            day_games = daily_games.setdefault(today_str, {})
+            bucket = day_games.setdefault(gid, _empty_game_funnel_bucket())
+            for field, val in deltas:
+                if val != 0:
+                    bucket[field] = max(0, int(bucket.get(field, 0) or 0) + val)
+            self._prune_daily_map_locked(daily_games, cutoff_str)
+            self._save_locked()
+            return True
+
+    def record_party_size(
+        self,
+        player_count: int,
+        *,
+        prev_bucket: str = "",
+        today: Optional[date] = None,
+    ) -> str:
+        """Bucket an activated room's party size into 2, 3-4, 5-8, or 9+ players."""
+        bucket = party_size_bucket(player_count)
+        if not bucket:
+            return ""
+        if prev_bucket == bucket:
+            return bucket
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        cutoff_str = (today_date - timedelta(days=STATS_RETENTION_DAYS)).isoformat()
+        with self.lock:
+            growth = self.data.setdefault("growthAnalytics", {})
+            daily_sizes = growth.setdefault("dailyPartySizes", {})
+            day_bucket = daily_sizes.setdefault(today_str, _empty_party_size_bucket())
+            if prev_bucket in PARTY_SIZE_BUCKETS:
+                day_bucket[prev_bucket] = max(0, int(day_bucket.get(prev_bucket, 0) or 0) - 1)
+            day_bucket[bucket] = int(day_bucket.get(bucket, 0) or 0) + 1
+            self._prune_daily_map_locked(daily_sizes, cutoff_str)
+            self._save_locked()
+            return bucket
+
+    def record_game_switch(
+        self,
+        from_game_id: str,
+        to_game_id: str,
+        *,
+        today: Optional[date] = None,
+    ) -> bool:
+        """Count an aggregate fromGame -> toGame transition when a room switches games."""
+        from_gid = _sanitize_game_id(from_game_id)
+        to_gid = _sanitize_game_id(to_game_id)
+        if not from_gid or not to_gid or from_gid == to_gid:
+            return False
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        cutoff_str = (today_date - timedelta(days=STATS_RETENTION_DAYS)).isoformat()
+        pair_key = f"{from_gid}->{to_gid}"
+        with self.lock:
+            growth = self.data.setdefault("growthAnalytics", {})
+            daily_switches = growth.setdefault("dailyGameSwitches", {})
+            day_pairs = daily_switches.setdefault(today_str, {})
+            if pair_key not in day_pairs and len(day_pairs) >= MAX_GAME_SWITCH_KEYS_PER_DAY:
+                return False
+            day_pairs[pair_key] = int(day_pairs.get(pair_key, 0) or 0) + 1
+            self._prune_daily_map_locked(daily_switches, cutoff_str)
+            self._save_locked()
+            return True
+
+    def record_room_dropoff(
+        self,
+        game_id: str,
+        phase: str,
+        *,
+        prev_phase: str = "",
+        today: Optional[date] = None,
+    ) -> bool:
+        """Record aggregate drop-off phase (lobby, round1, midGame, finished) per game."""
+        gid = _sanitize_game_id(game_id)
+        field = DROP_OFF_FIELDS.get(str(phase or ""))
+        if not gid or not field:
+            return False
+        prev_field = DROP_OFF_FIELDS.get(str(prev_phase or ""))
+        if prev_field == field:
+            return True
+        today_date = _utc_today(today)
+        today_str = today_date.isoformat()
+        cutoff_str = (today_date - timedelta(days=STATS_RETENTION_DAYS)).isoformat()
+        with self.lock:
+            growth = self.data.setdefault("growthAnalytics", {})
+            daily_games = growth.setdefault("dailyGameFunnel", {})
+            day_games = daily_games.setdefault(today_str, {})
+            bucket = day_games.setdefault(gid, _empty_game_funnel_bucket())
+            if prev_field:
+                bucket[prev_field] = max(0, int(bucket.get(prev_field, 0) or 0) - 1)
+            bucket[field] = int(bucket.get(field, 0) or 0) + 1
+            self._prune_daily_map_locked(daily_games, cutoff_str)
+            self._save_locked()
+            return True
+
     def get_growth_analytics(self, days: int = 30, today: Optional[date] = None) -> Dict:
         days = max(7, min(STATS_RETENTION_DAYS, int(days or 30)))
         today_date = _utc_today(today)
@@ -1375,6 +1580,164 @@ class ArcadeStore:
                 )
                 return out[:50]
 
+            daily_game_funnel = (
+                growth.get("dailyGameFunnel") if isinstance(growth.get("dailyGameFunnel"), dict) else {}
+            )
+            daily_party_sizes = (
+                growth.get("dailyPartySizes") if isinstance(growth.get("dailyPartySizes"), dict) else {}
+            )
+            daily_game_switches = (
+                growth.get("dailyGameSwitches") if isinstance(growth.get("dailyGameSwitches"), dict) else {}
+            )
+
+            game_meta: Dict[str, Dict] = {}
+            for g in self.data.get("games", []):
+                live = g.get("live") or g.get("draft") or {}
+                game_meta[g["id"]] = {
+                    "title": str(live.get("title") or g["id"]),
+                    "icon": str(live.get("icon") or "🎮"),
+                    "published": bool(g.get("published")),
+                }
+
+            def _game_info(gid: str) -> Dict:
+                info = game_meta.get(gid)
+                if info:
+                    return info
+                return {"title": gid, "icon": "🎮", "published": False}
+
+            def _aggregate_game_funnel(allowed_days: set) -> List[Dict]:
+                merged: Dict[str, Dict[str, int]] = {}
+                for gid, info in game_meta.items():
+                    if info["published"]:
+                        merged[gid] = _empty_game_funnel_bucket()
+                for d_str, per_game in daily_game_funnel.items():
+                    if d_str not in allowed_days or not isinstance(per_game, dict):
+                        continue
+                    for gid, raw_row in per_game.items():
+                        if not isinstance(raw_row, dict):
+                            continue
+                        slot = merged.setdefault(gid, _empty_game_funnel_bucket())
+                        for field in _empty_game_funnel_bucket().keys():
+                            slot[field] += int(raw_row.get(field, 0) or 0)
+                out: List[Dict] = []
+                for gid, counts in merged.items():
+                    info = _game_info(gid)
+                    rooms_created = counts["roomsCreated"]
+                    activated = counts["activatedRooms"]
+                    completed = counts["completedGames"]
+                    replays = counts["replays"]
+                    rounds_played = counts["roundsPlayed"]
+                    activated_players = counts["activatedPlayers"]
+                    d_lobby = counts["dropOffLobby"]
+                    d_round1 = counts["dropOffRound1"]
+                    d_mid = counts["dropOffMidGame"]
+                    d_fin = counts["dropOffFinished"]
+                    d_total = d_lobby + d_round1 + d_mid + d_fin
+                    out.append(
+                        {
+                            "gameId": gid,
+                            "title": info["title"],
+                            "icon": info["icon"],
+                            "published": info["published"],
+                            "roomsCreated": rooms_created,
+                            "activatedRooms": activated,
+                            "completedGames": completed,
+                            "replays": replays,
+                            "roundsPlayed": rounds_played,
+                            "activatedPlayers": activated_players,
+                            "activationRatePct": _pct(activated, rooms_created),
+                            "completionRatePct": _pct(completed, activated),
+                            "replayRatePct": _pct(replays, completed),
+                            "avgRounds": _avg(rounds_played, activated),
+                            "avgPlayers": _avg(activated_players, activated),
+                            "dropOff": {
+                                "total": d_total,
+                                "lobby": d_lobby,
+                                "round1": d_round1,
+                                "midGame": d_mid,
+                                "finished": d_fin,
+                                "lobbyPct": _pct(d_lobby, d_total),
+                                "round1Pct": _pct(d_round1, d_total),
+                                "midGamePct": _pct(d_mid, d_total),
+                                "finishedPct": _pct(d_fin, d_total),
+                            },
+                        }
+                    )
+                out.sort(
+                    key=lambda x: (
+                        -x["roomsCreated"],
+                        -x["activatedRooms"],
+                        -x["dropOff"]["total"],
+                        x["title"].lower(),
+                    )
+                )
+                return out
+
+            def _aggregate_party_sizes(allowed_days: set) -> Dict:
+                counts = _empty_party_size_bucket()
+                for d_str in allowed_days:
+                    raw_ps = daily_party_sizes.get(d_str)
+                    if not isinstance(raw_ps, dict):
+                        continue
+                    for key in PARTY_SIZE_BUCKETS:
+                        counts[key] += int(raw_ps.get(key, 0) or 0)
+                total = sum(counts.values())
+                return {
+                    "total": total,
+                    "counts": counts,
+                    "buckets": [
+                        {
+                            "key": key,
+                            "label": PARTY_SIZE_LABELS[key],
+                            "count": counts[key],
+                            "sharePct": _pct(counts[key], total),
+                        }
+                        for key in PARTY_SIZE_BUCKETS
+                    ],
+                }
+
+            party_sizes_daily: List[Dict] = []
+            for d_str in day_keys:
+                raw_ps = daily_party_sizes.get(d_str) if isinstance(daily_party_sizes.get(d_str), dict) else {}
+                day_counts = {key: int(raw_ps.get(key, 0) or 0) for key in PARTY_SIZE_BUCKETS}
+                party_sizes_daily.append(
+                    {
+                        "date": d_str,
+                        **day_counts,
+                        "total": sum(day_counts.values()),
+                    }
+                )
+
+            def _aggregate_switches(allowed_days: set) -> Dict:
+                pair_counts: Dict[str, int] = {}
+                for d_str, pairs in daily_game_switches.items():
+                    if d_str not in allowed_days or not isinstance(pairs, dict):
+                        continue
+                    for pkey, cnt in pairs.items():
+                        val = int(cnt or 0)
+                        if val > 0 and "->" in str(pkey):
+                            pair_counts[str(pkey)] = pair_counts.get(str(pkey), 0) + val
+                total = sum(pair_counts.values())
+                rows: List[Dict] = []
+                for pkey, cnt in pair_counts.items():
+                    from_gid, to_gid = pkey.split("->", 1)
+                    f_info = _game_info(from_gid)
+                    t_info = _game_info(to_gid)
+                    rows.append(
+                        {
+                            "fromGameId": from_gid,
+                            "fromTitle": f_info["title"],
+                            "fromIcon": f_info["icon"],
+                            "toGameId": to_gid,
+                            "toTitle": t_info["title"],
+                            "toIcon": t_info["icon"],
+                            "count": cnt,
+                            "sharePct": _pct(cnt, total),
+                        }
+                    )
+                rows.sort(key=lambda x: (-x["count"], x["fromTitle"].lower(), x["toTitle"].lower()))
+                return {"total": total, "pairs": rows[:10]}
+
             rates_7d = _compute_funnel_rates(totals_7d)
             rates_30d = _compute_funnel_rates(totals_30d)
             return {
@@ -1387,6 +1750,13 @@ class ArcadeStore:
                 "healthBadges30d": _compute_health_badges(totals_30d, rates_30d),
                 "attribution7d": _aggregate_attr(last7_set),
                 "attribution30d": _aggregate_attr(last30_set),
+                "gameFunnel7d": _aggregate_game_funnel(last7_set),
+                "gameFunnel30d": _aggregate_game_funnel(last30_set),
+                "partySizes7d": _aggregate_party_sizes(last7_set),
+                "partySizes30d": _aggregate_party_sizes(last30_set),
+                "partySizesDaily": party_sizes_daily,
+                "gameSwitches7d": _aggregate_switches(last7_set),
+                "gameSwitches30d": _aggregate_switches(last30_set),
                 "timeline": timeline,
                 "uniqueDevicesSince": str(growth.get("uniqueDevicesSince") or ""),
             }
