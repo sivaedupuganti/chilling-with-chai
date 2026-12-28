@@ -24,7 +24,7 @@ from server.claims import (  # noqa: E402
     CLAIM_LABEL_PREFIX,
     PAUSED_LABEL,
     PENDING_LABEL,
-    TEAMS,
+    TEAM_LABEL_PREFIX,
     WRITE_ASSOCIATIONS,
     issue_claim,
     label_names,
@@ -150,7 +150,9 @@ def ensure_label(repo: str, name: str) -> None:
     color, description = LABEL_META.get(name, ("1d76db", ""))
     if name.startswith(CLAIM_LABEL_PREFIX):
         owner = name[len(CLAIM_LABEL_PREFIX):]
-        description = f"Claimed by {TEAMS.get(owner, '@' + owner)}"
+        description = f"Claimed by @{owner}"
+    elif name.startswith(TEAM_LABEL_PREFIX):
+        description = f"Claimed by Team {name[len(TEAM_LABEL_PREFIX):]}"
     try:
         gh_api(f"repos/{repo}/labels", "POST", {"name": name, "color": color, "description": description})
     except GitHubError as exc:
@@ -202,13 +204,21 @@ def _active_claim_comments(repo: str, number: int) -> List[Dict[str, Any]]:
 _CLAIM_TEAM_RE = re.compile(r"Claimed by (Team [A-Za-z0-9 -]+?) \(@")
 
 
+def signed_in_login() -> str:
+    """The GitHub account that `gh` is signed in as, in lower case."""
+    return str((gh_api("user") or {}).get("login") or "").lower()
+
+
+def can_write(repo: str) -> bool:
+    """Whether the signed-in account may push to the repository, and so set tags itself."""
+    return bool(((gh_api(f"repos/{repo}") or {}).get("permissions") or {}).get("push"))
+
+
 def other_team(repo: str, number: int, owner: str, team_name: str) -> str:
     """Several teams can share one GitHub account. Who holds this account's claim, if it is not `team_name`.
 
     Empty when it is this team's, or when nothing says which team made it.
     """
-    if owner in TEAMS:
-        return ""
     claims = _active_claim_comments(repo, number)
     mark = _CLAIM_MARK_RE.search(claims[0]["body"]) if claims else None
     if not mark or mark.group(1) != owner:
@@ -240,7 +250,7 @@ def claim_issue(
     if current["owner"]:
         return False, f"Issue #{number} is held by {current['label']}."
 
-    who = TEAMS.get(owner) or (f"{team_name} (@{owner})" if team_name else f"@{owner}")
+    who = f"{team_name} (@{owner})" if team_name else f"@{owner}"
     lines = [f"<!-- claim:{owner} -->\nClaimed by {who}."]
     if work_branch:
         lines.append(f"Working branch: `{work_branch}`.")
@@ -256,14 +266,16 @@ def claim_issue(
     first = _active_claim_comments(repo, number)[0]
     if first["id"] != mine:
         name = _CLAIM_MARK_RE.search(first["body"]).group(1)
-        return back_off(other_team(repo, number, name, team_name) or TEAMS.get(name, f"@{name}"))
+        return back_off(other_team(repo, number, name, team_name) or f"@{name}")
     label = f"{CLAIM_LABEL_PREFIX}{owner}"
-    add_labels(repo, number, [label])
-    # A person may have added a tag by hand in the same moment. People win.
+    tags = [label] + ([f"{TEAM_LABEL_PREFIX}{team_name[5:]}"] if team_name else [])
+    add_labels(repo, number, tags)
+    # A tag may have been added by hand in the same moment. Then theirs stands.
     after = holder()
-    if after["owner"] != owner:
-        remove_label(repo, number, label)
-        return back_off(after["label"])
+    if after["owner"] != owner or after["conflict"]:
+        for tag in tags:
+            remove_label(repo, number, tag)
+        return back_off("somebody else")
     return True, f"Claimed issue #{number}."
 
 
@@ -273,7 +285,7 @@ def release_claim(repo: str, number: int, owner: str, as_admin: bool = False, re
     if current["owner"] and current["owner"] != owner and not as_admin:
         return False, f"Issue #{number} is held by {current['label']}. Only they or Admin can release it."
     for name in label_names(issue.get("labels")):
-        if name.lower().startswith(CLAIM_LABEL_PREFIX) or name.lower() == PAUSED_LABEL:
+        if name.lower().startswith((CLAIM_LABEL_PREFIX, TEAM_LABEL_PREFIX)) or name.lower() == PAUSED_LABEL:
             remove_label(repo, number, name)
     if current["owner"] or _active_claim_comments(repo, number):
         who = f"Claim by {current['label']}" if current["owner"] else "Unfinished claim"

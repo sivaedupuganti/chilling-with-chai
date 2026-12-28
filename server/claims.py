@@ -13,12 +13,8 @@ CLAIM_LABEL_PREFIX = "claimed:"
 PAUSED_LABEL = "paused"
 # The issue that lists the pending work (docs/JOIN_WITH_AGENTS.md). It is not a request, so lists of issues leave it out.
 PENDING_LABEL = "pending-work"
-TEAMS: Dict[str, str] = {
-    "masala": "Team Masala",
-    "ginger": "Team Ginger",
-    "cardamom": "Team Cardamom",
-}
-# A team name that a contributor picks. It is only shown: the claim is held by their GitHub login.
+TEAM_LABEL_PREFIX = "team:"
+# A team name that anybody picks. It is only shown: the claim is held by their GitHub login.
 _TEAM_NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 -]{0,28}[A-Za-z0-9])?")
 # GitHub author_association values that mean "can push to this repository".
 WRITE_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -43,8 +39,7 @@ def team_name(raw: str) -> str:
     name = " ".join(str(raw or "").split())
     if name.lower().startswith("team "):
         name = name[5:]
-    reserved = {*TEAMS, "admin"}
-    if not _TEAM_NAME_RE.fullmatch(name) or reserved & set(re.split(r"[ -]+", name.lower())):
+    if not _TEAM_NAME_RE.fullmatch(name):
         return ""
     return f"Team {name[0].upper()}{name[1:]}"
 
@@ -100,24 +95,26 @@ def linked_issue_numbers(branch: str = "", title: str = "", body: str = "") -> L
 def issue_claim(labels: Any, assignees: Sequence[Any] = ()) -> Dict[str, Any]:
     """Work out who holds an issue.
 
-    A person's claim beats a team's. An assignee counts as a person's claim only when
-    there is no `claimed:` tag. `conflict` is true when equal claims disagree.
+    The holder is a GitHub account (`claimed:<login>`); a `team:<name>` tag says which team it is working as.
+    An assignee counts as a claim only when there is no `claimed:` tag. `conflict` is true when claims disagree.
     """
     names = label_names(labels)
     owners = sorted(
         {n[len(CLAIM_LABEL_PREFIX):].strip().lower() for n in names if n.lower().startswith(CLAIM_LABEL_PREFIX)} - {""}
     )
-    people = [o for o in owners if o not in TEAMS]
-    holders = people or owners
+    holders = owners
     if not holders:
         holders = sorted(
             {str(a.get("login") if isinstance(a, dict) else a).strip().lower() for a in (assignees or []) if a} - {""}
         )
     owner = holders[0] if holders else ""
+    teams = [n[len(TEAM_LABEL_PREFIX):].strip() for n in names if n.lower().startswith(TEAM_LABEL_PREFIX)]
+    label = f"@{owner}" if owner else ""
+    if owner and len(teams) == 1:
+        label = f"Team {teams[0]} (@{owner})"
     return {
         "owner": owner,
-        "kind": "" if not owner else ("team" if owner in TEAMS else "person"),
-        "label": TEAMS.get(owner, f"@{owner}" if owner else ""),
+        "label": label,
         "paused": bool(owner) and PAUSED_LABEL in {n.lower() for n in names},
         "conflict": len(holders) > 1,
     }
@@ -150,9 +147,9 @@ def pr_claim_problems(
             problems.append(f"issue #{num} has more than one claim. Keep one `{CLAIM_LABEL_PREFIX}` tag")
         else:
             owners.add(str(claim["owner"]))
-            if claim["kind"] == "person" and claim["owner"] != str(author or "").lower():
-                problems.append(f"issue #{num} is claimed by {claim['label']}, who did not open this PR")
-            elif claim["kind"] == "team" and str(author_association or "").upper() not in WRITE_ASSOCIATIONS:
+            # A PR that our workflow opened from a branch of this repository has no account of its own.
+            ours = str(author or "") == WORKFLOW_LOGIN and str(author_association or "").upper() in WRITE_ASSOCIATIONS
+            if claim["owner"] != str(author or "").lower() and not ours:
                 problems.append(f"issue #{num} is claimed by {claim['label']}, who did not open this PR")
     if len(owners) > 1:
         problems.append("its issues are claimed by different owners. One owner must hold all of them")

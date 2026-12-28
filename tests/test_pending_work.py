@@ -30,6 +30,8 @@ class FakeGitHub(FakeServices):
             return [{"filename": f} for f in self.files.get(int(match.group(1)), ["public/app.js"])]
         if re.fullmatch(r"commits/[0-9a-f]{40}", clean):
             return {"commit": {"committer": {"date": NOW.isoformat()}}}
+        if path == "user":
+            return {"login": self.login}
         if path == f"repos/{REPO}":
             return {"permissions": {"push": self.login in (MAINTAINER, BOT)}}
         if clean.startswith("actions/"):
@@ -214,7 +216,8 @@ class TestPage(PendingCase):
     def test_a_claim_without_a_pr_is_freed_after_six_hours(self):
         self.svc.issues = {1: make_issue(1, "P1"), 2: make_issue(2, "P1"), 3: make_issue(3, "P1", "claimed:dev-c")}
         for number, owner in ((1, "masala"), (2, "ginger")):
-            self.assertEqual(self.cli("claim", "--issues", str(number), team=owner)[0], 0)
+            self.svc.login = BOT  # claim.yml claims for them
+            self.assertEqual(self.cli("claim", "--as-person", "--issues", str(number), team=owner)[0], 0)
         self.svc.prs = {9: make_pr(9, body="Fixes #2")}
         self.later(hours=5)
         self.page()
@@ -254,7 +257,10 @@ class TestContributors(PendingCase):
             code = self.cli("--team-name", "team clove", "claim", "--as-person", "--issues", "3", team="dev-a")[0]
         self.assertEqual(code, 0)
         self.assertIn("Claimed by Team Clove (@dev-a).", self.svc.comments[3][0]["body"])
-        self.assertIn("claimed:dev-a", [x["name"] for x in self.svc.issues[3]["labels"]])
+        self.assertEqual(self.labels(3), ["P1", "claimed:dev-a", "team:Clove"])
+        self.svc.login = "dev-a"
+        self.assertEqual(self.run_as("dev-a", "release-claim", "--issues", "3")[0], 0)
+        self.assertEqual(self.labels(3), ["P1"])
 
     def test_the_name_goes_with_the_claim_comment(self):
         self.svc.issues = {3: make_issue(3, "P1")}
@@ -291,10 +297,12 @@ class TestContributors(PendingCase):
 
     def test_team_names_that_may_not_be_used(self):
         self.assertEqual(claims.team_name("  night   owls "), "Team Night owls")
-        for bad in ("", "Masala", "Team ginger", "Admin team", "@someone", "a`b", "x" * 31, "Team <b>"):
+        self.assertEqual(claims.team_name("ginger"), "Team Ginger")
+        self.assertEqual(claims.team_name("Team Cardamom"), "Team Cardamom")
+        for bad in ("", "@someone", "a`b", "x" * 31, "Team <b>"):
             self.assertEqual(claims.team_name(bad), "", bad)
         self.svc.issues = {3: make_issue(3, "P1")}
-        self.assertEqual(self.run_as("dev-a", "--team-name", "Masala", "claim", "--issues", "3")[0], 1)
+        self.assertEqual(self.run_as("dev-a", "--team-name", "a@b", "claim", "--issues", "3")[0], 1)
         self.assertFalse(self.svc.comments.get(3))
 
     def test_the_jobs_and_their_guide_agree(self):

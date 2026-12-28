@@ -10,8 +10,8 @@
   update-pending, start-checks                          For the Pending work workflow
 
 Releasing needs no command: see docs/RELEASE_PROCESS.md. Joining with your own agent: docs/JOIN_WITH_AGENTS.md.
-Set CWC_TEAM (masala, ginger, cardamom or your GitHub login) or pass --team before the command.
-Contributors also pick a team name to show: set CWC_TEAM_NAME or pass --team-name.
+Set CWC_TEAM to your GitHub login, or pass --team before the command.
+Pick a team name to show as well: set CWC_TEAM_NAME or pass --team-name.
 """
 
 from __future__ import annotations
@@ -34,7 +34,6 @@ from scripts import release_support as support  # noqa: E402
 from scripts.release_support import PipelineError  # noqa: E402
 from server.claims import (  # noqa: E402
     MAX_CLAIMS_PER_ACCOUNT,
-    TEAMS,
     declared_issue_numbers,
     issue_claim,
     label_names,
@@ -73,6 +72,7 @@ def select_issues_for_parallel_fix(
     explicit_issues: Optional[Sequence[int]] = None,
     team: str = "",
     broken_prs: Sequence[int] = (),
+    maintainer: bool = True,
 ) -> List[Dict[str, Any]]:
     """Issues this team may work on: its own unfinished claims first, then unclaimed priorities.
 
@@ -109,7 +109,7 @@ def select_issues_for_parallel_fix(
         if not explicit_set:
             if (num in in_flight and not fix_pr) or NEEDS_HUMAN_LABEL in low_labels:
                 continue
-            if not mine and ((low_labels & CONTRIBUTOR_LABELS and (not team or team in TEAMS)) or (prio_rank == 99 and not needs_rework)):
+            if not mine and ((low_labels & CONTRIBUTOR_LABELS and maintainer) or (prio_rank == 99 and not needs_rework)):
                 continue
         votes = 1
         m_v = re.search(r"<!--\s*chai-votes:\s*(\d+)\s*-->", str(issue.get("body") or ""), re.I)
@@ -144,20 +144,20 @@ def _owner(args: argparse.Namespace) -> str:
 
 
 def _team_name(args: argparse.Namespace) -> str:
-    """The team name a contributor picked, as it is shown. The project's own teams have theirs already."""
+    """The team name that was picked, as it is shown."""
     raw = str(getattr(args, "team_name", "") or "").strip()
-    if not raw or _owner(args) in TEAMS:
+    if not raw:
         return ""
     name = team_name(raw)
     if not name:
-        raise PipelineError("A team name is up to 30 letters, digits, spaces or hyphens, and not one of the project's own")
+        raise PipelineError("A team name is up to 30 letters, digits, spaces or hyphens")
     return name
 
 
 def _need_owner(args: argparse.Namespace) -> str:
     owner = _owner(args)
     if not owner:
-        raise PipelineError("Say who you are: set CWC_TEAM to your team or your GitHub login, or pass --team before the command")
+        raise PipelineError("Say who you are: set CWC_TEAM to your GitHub login, or pass --team before the command")
     return owner
 
 
@@ -181,6 +181,7 @@ def _plan(args: argparse.Namespace) -> List[Dict[str, Any]]:
     return select_issues_for_parallel_fix(
         issues, prs, max_parallel=args.max_parallel, explicit_issues=explicit, team=_owner(args),
         broken_prs=_broken_prs(args.repo, prs),
+        maintainer=not _owner(args) or support.can_write(args.repo),  # "help wanted" is left for outside help
     )
 
 
@@ -237,16 +238,19 @@ def _ask_for_claim(repo: str, number: int, login: str, name: str = "") -> Tuple[
 
 def cmd_claim(args: argparse.Namespace) -> int:
     owner, name = _need_owner(args), _team_name(args)
-    if owner not in TEAMS and not args.as_person:
-        return _each_issue(args, lambda n: _ask_for_claim(args.repo, n, owner, name))
-    if args.as_person and owner in TEAMS:
-        raise PipelineError(f"The name {owner} is reserved for {TEAMS[owner]}")
+    direct = not args.as_person and support.can_write(args.repo)
+    if not args.as_person:
+        login = support.signed_in_login()
+        if owner != login:
+            raise PipelineError(f"CWC_TEAM is your GitHub login, @{login}. Put your team name in CWC_TEAM_NAME")
+        if not direct:
+            return _each_issue(args, lambda n: _ask_for_claim(args.repo, n, owner, name))
     def claim(n: int) -> Tuple[bool, str]:
         refusal = _over_limit(args, owner, name, n) if args.max_open else ""
         if refusal:
             return False, refusal
         return support.claim_issue(
-            args.repo, n, owner, args.branch or (f"fix/issue-{n}" if owner in TEAMS else ""), args.files, name
+            args.repo, n, owner, args.branch or (f"fix/issue-{n}" if direct else ""), args.files, name
         )
 
     return _each_issue(args, claim)
@@ -349,8 +353,8 @@ def cmd_cleanup_worktrees(_args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Issue claims and PRs for the teams of Chilling with Chai.")
     parser.add_argument("--repo", default=DEFAULT_REPO, help=f"GitHub repo (default: {DEFAULT_REPO})")
-    parser.add_argument("--team", default=os.environ.get("CWC_TEAM", ""), help="masala, ginger, cardamom or your GitHub login (default: $CWC_TEAM)")
-    parser.add_argument("--team-name", default=os.environ.get("CWC_TEAM_NAME", ""), help="contributors: the team name to show (default: $CWC_TEAM_NAME)")
+    parser.add_argument("--team", default=os.environ.get("CWC_TEAM", ""), help="your GitHub login (default: $CWC_TEAM)")
+    parser.add_argument("--team-name", default=os.environ.get("CWC_TEAM_NAME", ""), help="the team name to show (default: $CWC_TEAM_NAME)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     for name, func, text in (
@@ -370,7 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_claim.add_argument("--issues", required=True)
     p_claim.add_argument("--branch", default="", help="Branch the work happens on (default: fix/issue-N)")
     p_claim.add_argument("--files", default="", help="Files you expect to change")
-    p_claim.add_argument("--as-person", action="store_true", help="The name is a GitHub login, not a team")
+    p_claim.add_argument("--as-person", action="store_true", help="Claim for that account, as claim.yml does for a /claim comment")
     p_claim.add_argument("--max-open", type=int, default=0, help="Refuse when this many open issues are already held")
     p_claim.set_defaults(func=cmd_claim)
 
