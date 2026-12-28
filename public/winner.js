@@ -65,7 +65,12 @@ function getWinnerCardSummary(room) {
       : "Nobody scored this time, but there are titles for all";
   }
 
-  if (!podium.length) {
+  if (room.template === "codenames") {
+    winnerHeading = `${room.codenames?.winner === "blue" ? "Blue" : "Red"} Team Wins!`;
+    funStat = codenamesWinnerLine(room);
+  }
+
+  if (!podium.length && room.template !== "codenames") {
     podium = players.slice(0, 3).map((p) => ({
       name: p.name || "Player",
       score: Number(p.score) || 0,
@@ -73,7 +78,9 @@ function getWinnerCardSummary(room) {
     }));
   }
 
-  const roundStatLine = isLightning
+  const roundStatLine = room.template === "codenames"
+    ? `${players.length} ${players.length === 1 ? "player" : "players"}`
+    : isLightning
     ? `⚡ Team Blitz • ${players.length} ${players.length === 1 ? "player" : "players"}`
     : isStarshot
     ? `🚀 ${Number(room.round || 1)} ${Number(room.round || 1) === 1 ? "round" : "rounds"} • ${players.length} ${players.length === 1 ? "player" : "players"} • ${((podium[0]?.score || 0) * 10).toLocaleString()} km`
@@ -107,12 +114,15 @@ function renderSendToFamily(room) {
 }
 
 // The room plays on, so what comes next stays in this room.
-function renderPlayOn(room) {
+function renderPlayOn(room, { playAgain, extra = "" } = {}) {
   if (room.isHost) {
+    const next = room.nextGame;
     return `
-      <div class="host-controls">
-        <button id="btn-play-again" class="btn btn-gold btn-lg">Play Again</button>
-        <button type="button" id="btn-switch-game" class="btn btn-teal" data-open-switch-game="true">🔄 Try Another Game</button>
+      <div class="host-controls play-next">
+        ${playAgain || `<button id="btn-play-again" class="btn btn-gold btn-lg">Play Again</button>`}
+        ${next ? `<button type="button" class="btn btn-teal btn-lg" data-next-game="${esc(next.id)}">Next: ${esc(next.icon)} ${esc(next.title)}</button>` : ""}
+        <button type="button" id="btn-switch-game" class="btn btn-ghost btn-sm" data-open-switch-game="true">All games</button>
+        ${extra}
       </div>`;
   }
   if (room.isPreview || !getMe()) return "";
@@ -131,9 +141,39 @@ function renderOwnGameInvite(room) {
     </p>`;
 }
 
-// For the games that have their own final screen.
-function renderAfterGame(room) {
-  return `<div class="after-game">${renderSendToFamily(room)}${renderOwnGameInvite(room)}</div>`;
+// One share button. The picture, copy and save choices stay folded until asked for.
+function renderShare(room) {
+  const info = getWinnerCardSummary(room);
+  const open = state.moreShare === moreShareKey(room) ? "open" : "";
+  return `
+    <div class="after-share">
+      ${renderSendToFamily(room)}
+      <details id="more-share" class="more-share" ${open}>
+        <summary>More ways to share</summary>
+        <div class="winner-share-card">
+          <canvas id="winner-card-canvas" class="winner-card-canvas" width="1080" height="1350" aria-label="Shareable winner card for ${esc(info.gameTitle)}"></canvas>
+          <div class="winner-share-actions">
+            <button id="btn-share-result" type="button" class="btn btn-gold">📤 Share Picture</button>
+            <button id="btn-copy-recap" type="button" class="btn btn-teal btn-sm">📋 Copy Recap</button>
+            <button id="btn-download-card" type="button" class="btn btn-ghost btn-sm">⬇️ Save Card</button>
+          </div>
+          <details class="winner-recap">
+            <summary>See the message</summary>
+            <pre id="winner-recap-preview" class="winner-recap-preview">${esc(buildWinnerRecapText(room))}</pre>
+          </details>
+          ${renderOwnGameInvite(room)}
+        </div>
+      </details>
+    </div>`;
+}
+
+function moreShareKey(room) {
+  return `${room.code}:${room.gameId}:${room.round}`;
+}
+
+// What's next, then sharing: the same order under every game's winner.
+function renderAfterGame(room, options) {
+  return `<div class="after-game">${renderPlayOn(room, options)}${renderShare(room)}</div>`;
 }
 
 async function startOwnGame(room) {
@@ -157,11 +197,123 @@ async function startOwnGame(room) {
 
 function bindAfterGameEvents(room) {
   document.getElementById("btn-send-family")?.addEventListener("click", () => trackShareEvent("whatsapp", "post_game", room));
+  bindShareChoices(room);
   document.getElementById("btn-own-game")?.addEventListener("click", async (event) => {
     const btn = event.currentTarget;
     btn.disabled = true;
     window.soundFX.init();
     if (!(await startOwnGame(room))) btn.disabled = false;
+  });
+}
+
+function bindShareChoices(finishedRoom) {
+  document.getElementById("more-share")?.addEventListener("toggle", (event) => {
+    state.moreShare = event.currentTarget.open ? moreShareKey(finishedRoom) : "";
+  });
+  const canvas = document.getElementById("winner-card-canvas");
+  if (canvas && finishedRoom) {
+    drawWinnerCardCanvas(canvas, finishedRoom);
+  }
+
+  const copyRecapText = async () => {
+    const recap = buildWinnerRecapText(finishedRoom);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(recap);
+      copied = true;
+    } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = recap;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {}
+    }
+    return copied;
+  };
+
+  const downloadCardPng = async () => {
+    if (!canvas) return false;
+    const safeSlug = String(finishedRoom?.gameId || "game").replace(/[^a-z0-9-]+/gi, "-");
+    const filename = `chilling-with-chai-${safeSlug}-winner.png`;
+    const blob = await exportWinnerCardBlob(canvas);
+    const link = document.createElement("a");
+    if (blob) {
+      const objUrl = URL.createObjectURL(blob);
+      link.href = objUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
+      return true;
+    }
+    try {
+      link.href = canvas.toDataURL("image/png");
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  document.getElementById("btn-share-result")?.addEventListener("click", async () => {
+    trackShareEvent("winner_card_share", "post_game", finishedRoom);
+    const recap = buildWinnerRecapText(finishedRoom);
+    const title = `${finishedRoom?.gameTitle || "Chilling with Chai"} — Winner!`;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        const blob = await exportWinnerCardBlob(canvas);
+        if (blob && typeof File === "function") {
+          const file = new File([blob], "chilling-with-chai-winner.png", { type: "image/png" });
+          if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+            await navigator.share({ title, text: recap, files: [file] });
+            return;
+          }
+        }
+        await navigator.share({ title, text: recap });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+    const saved = await downloadCardPng();
+    const copied = await copyRecapText();
+    if (saved && copied) {
+      showToast("Winner card saved & recap copied — ready to share!");
+    } else if (copied) {
+      showToast("Winner recap copied — ready to share!");
+    } else if (saved) {
+      showToast("Winner card PNG downloaded!");
+    }
+  });
+
+  document.getElementById("btn-copy-recap")?.addEventListener("click", async () => {
+    trackShareEvent("winner_recap_copy", "post_game", finishedRoom);
+    const copied = await copyRecapText();
+    const btn = document.getElementById("btn-copy-recap");
+    if (copied && btn) {
+      const orig = "📋 Copy Recap";
+      btn.textContent = "✓ Recap Copied!";
+      setTimeout(() => {
+        const cur = document.getElementById("btn-copy-recap");
+        if (cur) cur.textContent = orig;
+      }, 2200);
+    }
+    showToast(copied ? "Winner recap copied — paste into WhatsApp or SMS!" : "Could not copy recap.");
+  });
+
+  document.getElementById("btn-download-card")?.addEventListener("click", async () => {
+    trackShareEvent("winner_card_download", "post_game", finishedRoom);
+    const saved = await downloadCardPng();
+    showToast(saved ? "Winner card PNG saved!" : "Could not export winner card.");
   });
 }
 
@@ -339,38 +491,30 @@ function exportWinnerCardBlob(canvas) {
   });
 }
 
+function renderTopScores(room, info) {
+  const rows = info.podium
+    .map((entry, idx) => `<li><span>${["🥇", "🥈", "🥉"][idx]} ${esc(entry.name)}</span><strong>${esc(entry.score)} pts</strong></li>`)
+    .join("");
+  return `<ol class="top-scores">${rows}</ol>`;
+}
+
 function renderFinished(room) {
   const info = getWinnerCardSummary(room);
-  const recapText = buildWinnerRecapText(room);
   return `
-    <section class="stage-stack">
+    <section class="stage-stack finished-stack">
       <div class="victory-card">
         <span class="victory-game">${esc(info.gameTitle)}</span>
         <div class="crown">👑</div>
         <h1 class="winner-title">${esc(info.winnerHeading)}</h1>
         <p class="victory-stat">${esc(info.funStat)}</p>
       </div>
-      ${renderPlayOn(room)}
+      ${renderTopScores(room, info)}
+      ${renderAfterGame(room)}
       ${room.template === "most-likely" ? renderMostLikelyTitles(room) : ""}
-      ${renderLeaderboard(room)}
-      <div class="winner-share-card">
-        <h2 class="winner-share-title">Share this win</h2>
-        <canvas id="winner-card-canvas" class="winner-card-canvas" width="1080" height="1350" aria-label="Shareable winner card for ${esc(info.gameTitle)}"></canvas>
-        <div class="winner-share-actions">
-          ${renderSendToFamily(room)}
-          <button id="btn-share-result" type="button" class="btn btn-gold">📤 Share Picture</button>
-          <button id="btn-copy-recap" type="button" class="btn btn-teal btn-sm">📋 Copy Recap</button>
-          <button id="btn-download-card" type="button" class="btn btn-ghost btn-sm">⬇️ Save Card</button>
-        </div>
-        <details class="winner-recap">
-          <summary>See the message</summary>
-          <pre id="winner-recap-preview" class="winner-recap-preview">${esc(recapText)}</pre>
-        </details>
-      </div>
-      ${renderOwnGameInvite(room)}
-      <div class="host-controls">
-        <button id="btn-replay-confetti" class="btn btn-ghost">🎉 Celebrate</button>
-      </div>
+      <details class="all-scores">
+        <summary>All scores</summary>
+        ${renderLeaderboard(room)}
+      </details>
     </section>
   `;
 }
