@@ -13,6 +13,12 @@ class TestHostViewFixesIssue49(unittest.TestCase):
         cls.css = CSS
         cls.html = INDEX_HTML
 
+    def test_host_can_copy_the_link_or_send_it_on_whatsapp(self):
+        share = self.js[self.js.index('<div class="host-lobby-share">'):]
+        share = share[:share.index("</div>")]
+        for button in ('id="btn-share-whatsapp"', 'id="btn-copy-link"', 'id="btn-share-link"'):
+            self.assertIn(button, share)
+
     def test_qr_card_not_forced_white_in_dark_mode(self):
         """Dark mode keeps .qr-box white for scanning while .qr-card uses dark surface so room code is visible."""
         # Must NOT force .qr-card to background: #ffffff in dark mode

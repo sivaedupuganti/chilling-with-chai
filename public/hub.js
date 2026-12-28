@@ -126,15 +126,18 @@ function buildInviteMessage(room) {
 
 function renderShareLinkBlock(room, { compact = false } = {}) {
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-  if (compact) {
-    return canShare
-      ? '<button id="btn-share-link" type="button" class="btn btn-teal btn-sm">Share</button>'
-      : '<button type="button" class="btn btn-teal btn-sm" data-copy-join-link="true" aria-label="Share by copying join link">Share</button>';
-  }
   const joinUrl = buildJoinUrl(room.code);
   const shortUrl = displayJoinUrl(joinUrl);
   const inviteText = buildInviteMessage(room);
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(inviteText)}`;
+  if (compact) {
+    return `
+      <div class="host-lobby-share">
+        <a id="btn-share-whatsapp" class="btn btn-whatsapp btn-sm" href="${esc(whatsappHref)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        <button id="btn-copy-link" type="button" class="btn btn-ghost btn-sm" data-copy-join-link="true">Copy link</button>
+        ${canShare ? `<button id="btn-share-link" type="button" class="btn btn-ghost btn-sm">Share</button>` : ""}
+      </div>`;
+  }
   return `
     <div class="share-link-box">
       <div class="share-link-label">Invite friends &amp; family in 1 tap</div>

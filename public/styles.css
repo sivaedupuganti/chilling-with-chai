@@ -1213,6 +1213,16 @@ html[data-theme="dark"] .tint-indigo {
   font-size: 0.85rem;
 }
 
+.host-lobby-share {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.host-lobby-share .btn {
+  flex: 1 1 auto;
+}
+
 .host-lobby-code {
   font-family: var(--font-display);
   letter-spacing: 0.12em;
