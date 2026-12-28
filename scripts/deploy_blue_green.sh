@@ -73,6 +73,14 @@ on_exit() {
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
+# The admin account is a setting of the service, not part of the code. Without it nobody could open /admin.
+gcloud run services describe "$SERVICE" "${WHERE[@]}" --format=json | python3 -c '
+import json, sys
+containers = json.load(sys.stdin).get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
+env = [e for c in containers for e in c.get("env", [])]
+sys.exit(0 if any(e.get("name") == "ADMIN_EMAIL" and (e.get("value") or e.get("valueFrom")) for e in env) else 1)' ||
+  { echo "❌ ADMIN_EMAIL is not set on $SERVICE. Set it, then release again. Players were not affected." >&2; exit 1; }
+
 BLUE="$(service live)"
 [[ -n "$BLUE" ]] || { echo "❌ Could not find the live version, so there would be nothing to go back to." >&2; exit 1; }
 echo "🔵 Live now: $BLUE"
