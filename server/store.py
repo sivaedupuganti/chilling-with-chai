@@ -650,33 +650,34 @@ class ArcadeStore:
                             # The day this store is upgraded may already contain test plays.
                             self.data["testRoomsExcludedFrom"] = (_utc_today() + timedelta(days=1)).isoformat()
                             added = True
-                        for default_game in _default_games():
+                        defaults_by_id = {g["id"]: g for g in _default_games()}
+                        for default_game in defaults_by_id.values():
                             if default_game["id"] not in existing_ids:
                                 self.data["games"].insert(0, default_game)
                                 added = True
-                        # Keep built-in & featured games upgraded to support 40 players & expanded question banks
-                        defaults_by_id = {d["id"]: d for d in _default_games()}
-                        builtin_ids = set(defaults_by_id.keys())
-                        upgraded_question_banks = {
-                            "trivia-showdown": TRIVIA_QUESTIONS,
-                            "flag-quest": FLAG_QUESTIONS,
-                            "melody-movie-maestro": MELODY_QUESTIONS,
-                        }
                         for g in self.data["games"]:
                             gid = g["id"]
-                            if gid in builtin_ids:
-                                if g.get("live", {}).get("maxPlayers", 1) < 40:
-                                    g.setdefault("live", {})["maxPlayers"] = 40
-                                    added = True
-                                if g.get("draft", {}).get("maxPlayers", 1) < 40:
-                                    g.setdefault("draft", {})["maxPlayers"] = 40
-                                    added = True
+                            default_game = defaults_by_id.get(gid)
+                            if default_game:
+                                for version in ("live", "draft"):
+                                    cfg = g.setdefault(version, {})
+                                    if cfg.get("maxPlayers", 1) < 40:
+                                        cfg["maxPlayers"] = 40
+                                        added = True
+                                    defaults = default_game[version]
+                                    if default_game["published"] and cfg.get("template") == defaults["template"]:
+                                        # Refresh card banks from code while preserving saved settings.
+                                        bank = defaults["content"]
+                                        content = cfg.setdefault("content", {})
+                                        if any(content.get(key) != cards for key, cards in bank.items()):
+                                            content.update(copy.deepcopy(bank))
+                                            added = True
                             if gid in CODE_RUSH_TITLES:
                                 slug = defaults_by_id[gid]["slug"]
                                 if g.get("slug") != slug:
                                     g["slug"] = slug
                                     added = True
-                                # Keep saved settings and word banks, including versions a host can restore.
+                                # Apply the new branding to stored versions as well.
                                 configs = [g["live"], g["draft"]]
                                 configs.extend(version["config"] for version in g.get("history", []))
                                 branding = dict(slug=slug, title=CODE_RUSH_TITLES[gid], tagline=CODE_RUSH_TAGLINE)
@@ -691,17 +692,6 @@ class ArcadeStore:
                                     g.setdefault("draft", {})["minPlayers"] = 4
                                     added = True
                             if gid == "imposter-word":
-                                fresh_imp = defaults_by_id.get("imposter-word")
-                                if fresh_imp and len(g.get("live", {}).get("content", {}).get("words", [])) < len(
-                                    fresh_imp["live"]["content"]["words"]
-                                ):
-                                    g["live"].setdefault("content", {})["words"] = copy.deepcopy(
-                                        fresh_imp["live"]["content"]["words"]
-                                    )
-                                    g["draft"].setdefault("content", {})["words"] = copy.deepcopy(
-                                        fresh_imp["draft"]["content"]["words"]
-                                    )
-                                    added = True
                                 for branch in ("live", "draft"):
                                     s = g.get(branch, {}).setdefault("settings", {})
                                     if "passAndPlay" in s:
@@ -710,32 +700,17 @@ class ArcadeStore:
                                     if int(s.get("votingTimerSeconds", 0) or 0) < 30:
                                         s["votingTimerSeconds"] = 45
                                         added = True
-                            if gid in upgraded_question_banks:
-                                bank = upgraded_question_banks[gid]
-                                fresh_cfg = defaults_by_id[gid]["live"]
-                                if len(g.get("live", {}).get("content", {}).get("questions", [])) < len(bank):
-                                    g["live"].setdefault("content", {})["questions"] = copy.deepcopy(bank)
-                                    g["draft"].setdefault("content", {})["questions"] = copy.deepcopy(bank)
-                                    g["live"]["tagline"] = fresh_cfg["tagline"]
-                                    g["draft"]["tagline"] = fresh_cfg["tagline"]
-                                    added = True
-                            if gid == "quick-bluff":
-                                for branch in ("live", "draft"):
-                                    content = g.setdefault(branch, {}).setdefault("content", {})
-                                    if len(content.get("prompts") or []) < len(QUICK_BLUFF_PROMPTS):
-                                        content["prompts"] = copy.deepcopy(QUICK_BLUFF_PROMPTS)
-                                        added = True
                             if gid == "starshot":
-                                if (
-                                    len(g.get("live", {}).get("content", {}).get("questions", [])) < len(STARSHOT_QUESTIONS)
-                                    or g.get("live", {}).get("title") != "Shooting Stars"
-                                    or g.get("live", {}).get("icon") != "🌠"
-                                ):
-                                    fresh_ss = defaults_by_id.get("starshot")
-                                    if fresh_ss:
-                                        g["live"] = copy.deepcopy(fresh_ss["live"])
-                                        g["draft"] = copy.deepcopy(fresh_ss["draft"])
-                                        added = True
+                                legacy_branding = {"slug": "starshot", "title": "Starshot", "icon": "🚀"}
+                                for version in ("live", "draft"):
+                                    cfg = g[version]
+                                    if cfg.get("template") != "starshot":
+                                        continue
+                                    defaults = defaults_by_id[gid][version]
+                                    for key, old_value in legacy_branding.items():
+                                        if cfg.get(key) == old_value:
+                                            cfg[key] = defaults[key]
+                                            added = True
                             if gid == "melody-movie-maestro":
                                 if str(g.get("live", {}).get("title") or "").strip().lower() == "melody movie maestro":
                                     g["live"]["title"] = "Melody Maestro"
