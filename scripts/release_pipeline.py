@@ -11,6 +11,7 @@
 
 Releasing needs no command: see docs/RELEASE_PROCESS.md. Joining with your own agent: docs/JOIN_WITH_AGENTS.md.
 Set CWC_TEAM (masala, ginger, cardamom or your GitHub login) or pass --team before the command.
+Contributors also pick a team name to show: set CWC_TEAM_NAME or pass --team-name.
 """
 
 from __future__ import annotations
@@ -32,12 +33,14 @@ from scripts import pending_work  # noqa: E402
 from scripts import release_support as support  # noqa: E402
 from scripts.release_support import PipelineError  # noqa: E402
 from server.claims import (  # noqa: E402
+    MAX_CLAIMS_PER_ACCOUNT,
     TEAMS,
     declared_issue_numbers,
     issue_claim,
     label_names,
     linked_issue_numbers,
     pr_claim_problems,
+    team_name,
 )
 
 DEFAULT_REPO = os.environ.get("GITHUB_REPO", "sivaedupuganti/chilling-with-chai")
@@ -140,6 +143,17 @@ def _owner(args: argparse.Namespace) -> str:
     return str(getattr(args, "team", "") or "").strip().lower().lstrip("@")
 
 
+def _team_name(args: argparse.Namespace) -> str:
+    """The team name a contributor picked, as it is shown. The project's own teams have theirs already."""
+    raw = str(getattr(args, "team_name", "") or "").strip()
+    if not raw or _owner(args) in TEAMS:
+        return ""
+    name = team_name(raw)
+    if not name:
+        raise PipelineError("A team name is up to 30 letters, digits, spaces or hyphens, and not one of the project's own")
+    return name
+
+
 def _need_owner(args: argparse.Namespace) -> str:
     owner = _owner(args)
     if not owner:
@@ -201,14 +215,20 @@ def _each_issue(args: argparse.Namespace, action) -> int:
     return 1 if failed else 0
 
 
-def _ask_for_claim(repo: str, number: int, login: str) -> Tuple[bool, str]:
+def _ask_for_claim(repo: str, number: int, login: str, name: str = "") -> Tuple[bool, str]:
     """Claim as a contributor, who may not set labels: comment `/claim`, and wait for claim.yml to answer."""
-    support.add_comment(repo, number, "/claim")
+    theirs = support.other_team(repo, number, login, name)
+    if theirs:
+        return False, f"Issue #{number} is held by {theirs}."
+    support.add_comment(repo, number, f"/claim {name}".strip())
     for _ in range(CLAIM_ANSWER_TRIES):
         time.sleep(CLAIM_ANSWER_SECONDS)
         issue = support.gh_api(f"repos/{repo}/issues/{number}")
         holder = issue_claim(issue.get("labels"), issue.get("assignees") or [])
         if holder["owner"] == login:
+            theirs = support.other_team(repo, number, login, name)
+            if theirs:
+                return False, f"Issue #{number} is held by {theirs}."
             return True, f"Claimed issue #{number}."
         if holder["owner"]:
             return False, f"Issue #{number} is held by {holder['label']}."
@@ -216,24 +236,36 @@ def _ask_for_claim(repo: str, number: int, login: str) -> Tuple[bool, str]:
 
 
 def cmd_claim(args: argparse.Namespace) -> int:
-    owner = _need_owner(args)
+    owner, name = _need_owner(args), _team_name(args)
     if owner not in TEAMS and not args.as_person:
-        return _each_issue(args, lambda n: _ask_for_claim(args.repo, n, owner))
+        return _each_issue(args, lambda n: _ask_for_claim(args.repo, n, owner, name))
     if args.as_person and owner in TEAMS:
         raise PipelineError(f"The name {owner} is reserved for {TEAMS[owner]}")
-    if args.max_open:
-        held = [
-            i["number"] for i in support.list_open_issues(args.repo)
-            if issue_claim(i.get("labels"), i.get("assignees") or [])["owner"] == owner
-        ]
-        if len(held) >= args.max_open and not set(_parse_int_list(args.issues)) <= set(held):
-            raise PipelineError(f"You already hold {len(held)} open issues ({', '.join(f'#{n}' for n in held)}). Finish or release one first")
-    return _each_issue(
-        args,
-        lambda n: support.claim_issue(
-            args.repo, n, owner, args.branch or (f"fix/issue-{n}" if owner in TEAMS else ""), args.files
-        ),
-    )
+    def claim(n: int) -> Tuple[bool, str]:
+        refusal = _over_limit(args, owner, name, n) if args.max_open else ""
+        if refusal:
+            return False, refusal
+        return support.claim_issue(
+            args.repo, n, owner, args.branch or (f"fix/issue-{n}" if owner in TEAMS else ""), args.files, name
+        )
+
+    return _each_issue(args, claim)
+
+
+def _over_limit(args: argparse.Namespace, owner: str, name: str, number: int) -> str:
+    """Why this contributor may not take one more issue. Empty when they may."""
+    account = [
+        i["number"] for i in support.list_open_issues(args.repo)
+        if issue_claim(i.get("labels"), i.get("assignees") or [])["owner"] == owner
+    ]
+    held = [n for n in account if not support.other_team(args.repo, n, owner, name)]
+    if number in account:
+        return ""  # claim_issue says whose it is
+    if len(account) >= MAX_CLAIMS_PER_ACCOUNT:
+        return f"The account @{owner} already holds {len(account)} open issues, the most for one account. Finish or release one first"
+    if len(held) >= args.max_open:
+        return f"You already hold {len(held)} open issues ({', '.join(f'#{n}' for n in held)}). Finish or release one first"
+    return ""
 
 
 def cmd_release_claim(args: argparse.Namespace) -> int:
@@ -318,6 +350,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Issue claims and PRs for the teams of Chilling with Chai.")
     parser.add_argument("--repo", default=DEFAULT_REPO, help=f"GitHub repo (default: {DEFAULT_REPO})")
     parser.add_argument("--team", default=os.environ.get("CWC_TEAM", ""), help="masala, ginger, cardamom or your GitHub login (default: $CWC_TEAM)")
+    parser.add_argument("--team-name", default=os.environ.get("CWC_TEAM_NAME", ""), help="contributors: the team name to show (default: $CWC_TEAM_NAME)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     for name, func, text in (
@@ -445,6 +478,13 @@ def cmd_open_pr(args: argparse.Namespace) -> int:
     holder, problems = pr_claim_problems(declared_issue_numbers(args.title, body), claims, owner, "MEMBER")
     if problems or holder != owner:
         raise PipelineError("; ".join(problems) or f"its issues are claimed by {holder}, not by {owner}")
+    name = _team_name(args)
+    for number in declared_issue_numbers(args.title, body):
+        theirs = support.other_team(args.repo, number, owner, name)
+        if theirs:
+            raise PipelineError(f"issue #{number} is held by {theirs}")
+    if name:
+        body = f"From {name} (@{owner}).\n\n{body}"
     pr = support.gh_api(
         f"repos/{args.repo}/pulls", "POST",
         {"title": args.title.strip(), "body": body, "head": args.head, "base": "main", "draft": args.draft},
@@ -456,7 +496,8 @@ def cmd_open_pr(args: argparse.Namespace) -> int:
 def _said(args: argparse.Namespace) -> str:
     if len(args.body.strip()) < 20:
         raise PipelineError("Say in --body or --body-file what you tried and what you saw")
-    return args.body
+    name = _team_name(args)
+    return f"From {name}.\n\n{args.body}" if name else args.body
 
 
 def cmd_record_review(args: argparse.Namespace) -> int:

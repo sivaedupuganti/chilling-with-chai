@@ -18,9 +18,13 @@ TEAMS: Dict[str, str] = {
     "ginger": "Team Ginger",
     "cardamom": "Team Cardamom",
 }
+# A team name that a contributor picks. It is only shown: the claim is held by their GitHub login.
+_TEAM_NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 -]{0,28}[A-Za-z0-9])?")
 # GitHub author_association values that mean "can push to this repository".
 WRITE_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 MAX_ISSUES_PER_PR = 3
+# Open issues one contributor account may hold, however many team names it uses.
+MAX_CLAIMS_PER_ACCOUNT = 6
 # Comments posted by a workflow of this repository. Only GitHub can post under this name.
 WORKFLOW_LOGIN = "github-actions[bot]"
 
@@ -29,6 +33,20 @@ _KEYWORD_LINK_RE = re.compile(
     re.I,
 )
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+
+
+def team_name(raw: str) -> str:
+    """`clove` or `Team Clove` as "Team Clove". Empty when the name may not be used.
+
+    Only letters, digits, spaces and hyphens, so a name can't mention anybody or add markup.
+    """
+    name = " ".join(str(raw or "").split())
+    if name.lower().startswith("team "):
+        name = name[5:]
+    reserved = {*TEAMS, "admin"}
+    if not _TEAM_NAME_RE.fullmatch(name) or reserved & set(re.split(r"[ -]+", name.lower())):
+        return ""
+    return f"Team {name[0].upper()}{name[1:]}"
 
 
 def pr_association(raw: Dict[str, Any]) -> str:

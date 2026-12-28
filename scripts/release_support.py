@@ -199,7 +199,30 @@ def _active_claim_comments(repo: str, number: int) -> List[Dict[str, Any]]:
     return active
 
 
-def claim_issue(repo: str, number: int, owner: str, work_branch: str = "", files: str = "") -> Tuple[bool, str]:
+_CLAIM_TEAM_RE = re.compile(r"Claimed by (Team [A-Za-z0-9 -]+?) \(@")
+
+
+def other_team(repo: str, number: int, owner: str, team_name: str) -> str:
+    """Several teams can share one GitHub account. Who holds this account's claim, if it is not `team_name`.
+
+    Empty when it is this team's, or when nothing says which team made it.
+    """
+    if owner in TEAMS:
+        return ""
+    claims = _active_claim_comments(repo, number)
+    mark = _CLAIM_MARK_RE.search(claims[0]["body"]) if claims else None
+    if not mark or mark.group(1) != owner:
+        return ""
+    named = _CLAIM_TEAM_RE.search(claims[0]["body"])
+    held = named.group(1) if named else ""
+    if held.lower() == team_name.lower():
+        return ""
+    return f"{held} (@{owner})" if held else f"@{owner} without a team name"
+
+
+def claim_issue(
+    repo: str, number: int, owner: str, work_branch: str = "", files: str = "", team_name: str = ""
+) -> Tuple[bool, str]:
     """Claim an issue. If several callers try at once, the earliest claim comment wins."""
 
     def holder() -> Dict[str, Any]:
@@ -210,11 +233,15 @@ def claim_issue(repo: str, number: int, owner: str, work_branch: str = "", files
 
     current = holder()
     if current["owner"] == owner:
+        theirs = other_team(repo, number, owner, team_name)
+        if theirs:
+            return False, f"Issue #{number} is held by {theirs}."
         return True, f"Issue #{number} is already claimed by you."
     if current["owner"]:
         return False, f"Issue #{number} is held by {current['label']}."
 
-    lines = [f"<!-- claim:{owner} -->\nClaimed by {TEAMS.get(owner, '@' + owner)}."]
+    who = TEAMS.get(owner) or (f"{team_name} (@{owner})" if team_name else f"@{owner}")
+    lines = [f"<!-- claim:{owner} -->\nClaimed by {who}."]
     if work_branch:
         lines.append(f"Working branch: `{work_branch}`.")
     if files:
@@ -229,7 +256,7 @@ def claim_issue(repo: str, number: int, owner: str, work_branch: str = "", files
     first = _active_claim_comments(repo, number)[0]
     if first["id"] != mine:
         name = _CLAIM_MARK_RE.search(first["body"]).group(1)
-        return back_off(TEAMS.get(name, f"@{name}"))
+        return back_off(other_team(repo, number, name, team_name) or TEAMS.get(name, f"@{name}"))
     label = f"{CLAIM_LABEL_PREFIX}{owner}"
     add_labels(repo, number, [label])
     # A person may have added a tag by hand in the same moment. People win.

@@ -49,7 +49,8 @@ CODE_RUSH_TITLES = {"english-codenames": "Code Rush", "telugu-codenames": "త�
 
 CODE_RUSH_TAGLINE = "One-word clues. Race to find your team’s words."
 
-ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().lower()
+# The owner's address is a setting of the service. The default is for local runs and matches no real account.
+ADMIN_EMAIL = (os.environ.get("ADMIN_EMAIL", "").strip() or "admin@localhost").lower()
 
 # Curated starting order for daily popularity ranking.
 # Matches by game id, slug, or normalized title.

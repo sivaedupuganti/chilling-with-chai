@@ -368,7 +368,8 @@ class TestDeployScripts(unittest.TestCase):
         self.sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.source, capture_output=True, text=True).stdout.strip()
         self.stub("gcloud", 'echo "gcloud $*" >> "$LOG"\n'
                   'case "$*" in\n'
-                  '  *"--format=json"*) echo \'{"status":{"traffic":[{"revisionName":"rev-1","percent":100},{"tag":"green","url":"https://green.test"}]}}\' ;;\n'
+                  '  *"--format=json"*) echo \'{"spec":{"template":{"spec":{"containers":[{"env":[{"name":"\'"${ADMIN_SETTING:-ADMIN_EMAIL}"\'","value":"owner@example.com"}]}]}}},'
+                  '"status":{"traffic":[{"revisionName":"rev-1","percent":100},{"tag":"green","url":"https://green.test"}]}}\' ;;\n'
                   '  *"green=100"*) exit "${SWITCH_CODE:-0}" ;;\n'
                   '  *"blue=100"*) exit "${ROLLBACK_CODE:-0}" ;;\n'
                   'esac\n')
@@ -411,6 +412,13 @@ class TestDeployScripts(unittest.TestCase):
         self.assert_order(log, "blue=rev-1", f"staging/chilling-with-chai:passed-{self.sha}", "validate https://green.test", "green=100", "validate https://chillinwithchai.fun")
         self.assertIn("--no-traffic", log)
         self.assertNotIn("blue=100", log)
+
+    def test_no_release_without_the_admin_setting(self):
+        code, log, out = self.script("deploy_blue_green.sh", ADMIN_SETTING="SOMETHING_ELSE")
+        self.assertEqual(code, 1, out)
+        self.assertIn("ADMIN_EMAIL is not set", out)
+        self.assertNotIn("run deploy", log)
+        self.assertNotIn("=100", log)
 
     def test_a_failure_before_the_switch_never_moves_players(self):
         for env in ({"FAIL_ON": "green.test"}, {"SERVED": "another"}):

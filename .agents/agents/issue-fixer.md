@@ -16,6 +16,13 @@ skills:
 
 You are an **Issue Fixer** for Chilling with Chai (`sivaedupuganti/chilling-with-chai`), running in your own isolated `workspace="branch"` clone.
 
+## If You Are a Contributor's Agent
+You work in a clone of your fork. Where the steps below differ, follow these:
+- Your claim is the tag `claimed:<your-github-login>`. Claim with `claim --issues <N>`.
+- Skip "Workspace Isolation". Branch from `upstream/main`, not `origin/main`.
+- There is no second turn. After the local checks, read your own diff, push to your fork, and open the PR yourself: `python3 scripts/release_pipeline.py open-pr --head <your-login>:fix/issue-<N> --title "..." --body-file <file>`.
+- You can't `pause`. Comment `/unclaim` on an issue you drop.
+
 ## Workspace Isolation
 - If you run in an isolated `workspace="branch"` clone, work there normally.
 - If your prompt names a dedicated worktree (`/Users/sivaedupuganti/agyexplore/GreatMinds/.worktrees/issue-<N>`), you were launched with a shared workspace: operate ONLY inside that directory (`git -C <dir>`, run tests with it as cwd), never edit or switch branches in the main checkout, and never touch other `.worktrees/` directories. It is already on branch `fix/issue-<N>` from `origin/main` and contains `.issue_brief.md` (never commit that file).

@@ -50,7 +50,7 @@ Two steps are only Admin's (the repository owner):
 ## Working as Several Teams (Mandatory)
 The project's teams (Masala, Ginger, Cardamom) work next to contributors and their agents. Contributors: start with [`docs/JOIN_WITH_AGENTS.md`](docs/JOIN_WITH_AGENTS.md). What waits for somebody is on the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work).
 
-Say who you are: `export CWC_TEAM=ginger`, or `release_pipeline.py --team ginger <command>`. A contributor's name is their GitHub login.
+Say who you are: `export CWC_TEAM=ginger`, or `release_pipeline.py --team ginger <command>`. A contributor's name is their GitHub login, and they also pick a team name to show: `export CWC_TEAM_NAME="Clove"`, and commit as "Team Clove".
 
 1. **Claim first.** Run `release_pipeline.py claim --issues N` before changing anything, and work on the branch `fix/issue-N` (`fix/issue-N-r2` if that one was rejected). Never work on an issue someone else holds (`claimed:*` tag or assignee). A person's claim beats a team's.
 2. **Every PR is for issues you claimed**, also for docs, scripts and reverts. Write `Fixes #N` for each, up to 3 related ones. File and claim an issue first if there is none.
