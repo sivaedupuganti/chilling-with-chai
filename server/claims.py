@@ -11,6 +11,8 @@ from typing import Any, Dict, Iterable, List, Sequence, Set, Tuple
 
 CLAIM_LABEL_PREFIX = "claimed:"
 PAUSED_LABEL = "paused"
+# The issue that shows every agent's runs (docs/AGENT_TEAMS.md). It is not a request, so lists of issues leave it out.
+STATUS_LABEL = "agent-status"
 TEAMS: Dict[str, str] = {
     "masala": "Team Masala",
     "ginger": "Team Ginger",

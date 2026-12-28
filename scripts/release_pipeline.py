@@ -4,9 +4,12 @@
   plan-fixes / claim / release-claim / pause / resume   Pick and hold issues
   prepare-worktrees / cleanup-worktrees                 Isolated checkouts for claimed issues
   open-issue, open-pr                                   Open an issue, or a PR for issues this team claimed
+  plan-checks / record-check                            Check other teams' PRs
+  report-run                                            Say how an agent's run went
+  assign-check / sync-agents                            For the workflows
 
-Releasing needs no command: see docs/RELEASE_PROCESS.md.
-Set CWC_TEAM (masala, ginger or cardamom) or pass --team before the command.
+Releasing needs no command: see docs/RELEASE_PROCESS.md. Agents and teams: docs/AGENT_TEAMS.md.
+Set CWC_TEAM (masala, ginger, cardamom or your GitHub login) or pass --team before the command.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts import agent_teams  # noqa: E402
 from scripts import release_support as support  # noqa: E402
 from scripts.release_support import PipelineError  # noqa: E402
 from server.claims import (  # noqa: E402
@@ -41,6 +45,7 @@ WORKTREES_DIR = REPO_ROOT / ".worktrees"
 NEEDS_HUMAN_LABEL = "needs-human"
 REWORK_LABEL = "needs-rework"  # on an issue or a PR: its team has to fix something
 CONTRIBUTOR_LABELS = {"help wanted", "good first issue"}
+CLAIM_ANSWER_TRIES, CLAIM_ANSWER_SECONDS = 12, 10  # claim.yml usually answers within a minute
 PRIORITY_ORDER = {"p0": 0, "urgent": 0, "p1": 1, "priority:high": 1, "prioritized": 2}
 
 
@@ -100,7 +105,7 @@ def select_issues_for_parallel_fix(
         if not explicit_set:
             if (num in in_flight and not fix_pr) or NEEDS_HUMAN_LABEL in low_labels:
                 continue
-            if not mine and (low_labels & CONTRIBUTOR_LABELS or (prio_rank == 99 and not needs_rework)):
+            if not mine and ((low_labels & CONTRIBUTOR_LABELS and (not team or team in TEAMS)) or (prio_rank == 99 and not needs_rework)):
                 continue
         votes = 1
         m_v = re.search(r"<!--\s*chai-votes:\s*(\d+)\s*-->", str(issue.get("body") or ""), re.I)
@@ -137,7 +142,7 @@ def _owner(args: argparse.Namespace) -> str:
 def _need_owner(args: argparse.Namespace) -> str:
     owner = _owner(args)
     if not owner:
-        raise PipelineError("Say who you are: set CWC_TEAM or pass --team masala|ginger|cardamom before the command")
+        raise PipelineError("Say who you are: set CWC_TEAM to your team or your GitHub login, or pass --team before the command")
     return owner
 
 
@@ -195,8 +200,24 @@ def _each_issue(args: argparse.Namespace, action) -> int:
     return 1 if failed else 0
 
 
+def _ask_for_claim(repo: str, number: int, login: str) -> Tuple[bool, str]:
+    """Claim as a contributor, who may not set labels: comment `/claim`, and wait for claim.yml to answer."""
+    support.add_comment(repo, number, "/claim")
+    for _ in range(CLAIM_ANSWER_TRIES):
+        time.sleep(CLAIM_ANSWER_SECONDS)
+        issue = support.gh_api(f"repos/{repo}/issues/{number}")
+        holder = issue_claim(issue.get("labels"), issue.get("assignees") or [])
+        if holder["owner"] == login:
+            return True, f"Claimed issue #{number}."
+        if holder["owner"]:
+            return False, f"Issue #{number} is held by {holder['label']}."
+    return False, f"No answer yet. Start only once issue #{number} has the tag claimed:{login}. Its comments say if the claim was refused"
+
+
 def cmd_claim(args: argparse.Namespace) -> int:
     owner = _need_owner(args)
+    if owner not in TEAMS and not args.as_person:
+        return _each_issue(args, lambda n: _ask_for_claim(args.repo, n, owner))
     if args.as_person and owner in TEAMS:
         raise PipelineError(f"The name {owner} is reserved for {TEAMS[owner]}")
     if args.max_open:
@@ -295,7 +316,7 @@ def cmd_cleanup_worktrees(_args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Issue claims and PRs for the teams of Chilling with Chai.")
     parser.add_argument("--repo", default=DEFAULT_REPO, help=f"GitHub repo (default: {DEFAULT_REPO})")
-    parser.add_argument("--team", default=os.environ.get("CWC_TEAM", ""), help="masala, ginger or cardamom (default: $CWC_TEAM)")
+    parser.add_argument("--team", default=os.environ.get("CWC_TEAM", ""), help="masala, ginger, cardamom or your GitHub login (default: $CWC_TEAM)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     for name, func, text in (
@@ -341,6 +362,27 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--title", required=True)
         p.add_argument("--body", default="")
         p.add_argument("--body-file", default="")
+
+    p_plan = sub.add_parser("plan-checks", help="List the PRs this team checks or merges now")
+    p_plan.add_argument("--json", action="store_true")
+    p_plan.set_defaults(func=cmd_plan_checks)
+    p_check = sub.add_parser("record-check", help="Record the result of a check on the PR")
+    p_check.add_argument("--pr", type=int, required=True)
+    p_check.add_argument("--commit", required=True, help="The full id of the commit you tried")
+    p_check.add_argument("--result", choices=("pass", "rework"), required=True)
+    p_check.add_argument("--body", default="", help="What you tried, what you saw, and what you did not test")
+    p_check.add_argument("--body-file", default="")
+    p_check.set_defaults(func=cmd_record_check)
+    p_run = sub.add_parser("report-run", help="Say how an agent's run went")
+    p_run.add_argument("--agent", required=True, help="Its id in .agents/teams/<team>.json")
+    p_run.add_argument("--result", choices=agent_teams.RESULTS, required=True, help="idle: there was nothing to do")
+    p_run.add_argument("--note", default="", help="One line. It is public")
+    p_run.set_defaults(func=cmd_report_run)
+    p_assign = sub.add_parser("assign-check", help="Choose the team that checks a PR (check.yml)")
+    p_assign.add_argument("--pr", type=int, required=True)
+    p_assign.set_defaults(func=cmd_assign_check)
+    p_sync = sub.add_parser("sync-agents", help="Hand out checks and update the overview of all agents (agents.yml)")
+    p_sync.set_defaults(func=cmd_sync_agents)
 
     p_credits = sub.add_parser("remove-credits", help="Remove tool credits from the post in a GitHub event (credits.yml)")
     p_credits.add_argument("--event-file", required=True)
@@ -406,6 +448,41 @@ def cmd_open_pr(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_plan_checks(args: argparse.Namespace) -> int:
+    plan = agent_teams.plan_checks(args.repo, _need_owner(args))
+    if args.json:
+        print(json.dumps({"prs": plan, "count": len(plan)}, indent=2))
+        return 0
+    if not plan:
+        print("No PRs wait for this team.")
+    for item in plan:
+        fork = ", from outside: read the whole diff before you run it" if item["fromFork"] else ""
+        print(f"  #{item['number']:<4} [{item['action']}] {item['title']} (by {item['author']}, {item['commit']}{fork})")
+    return 0
+
+
+def cmd_record_check(args: argparse.Namespace) -> int:
+    if len(args.body.strip()) < 20:
+        raise PipelineError("Say in --body or --body-file what you tried and what you saw")
+    print(agent_teams.record_check(args.repo, _need_owner(args), args.pr, args.commit, args.result, args.body))
+    return 0
+
+
+def cmd_report_run(args: argparse.Namespace) -> int:
+    print(agent_teams.report_run(args.repo, _need_owner(args), args.agent, args.result, args.note))
+    return 0
+
+
+def cmd_assign_check(args: argparse.Namespace) -> int:
+    print(f"team={agent_teams.assign_check(args.repo, args.pr)}")  # check.yml reads this line
+    return 0
+
+
+def cmd_sync_agents(args: argparse.Namespace) -> int:
+    print("\n".join(agent_teams.sync(args.repo)))
+    return 0
+
+
 def cmd_remove_credits(args: argparse.Namespace) -> int:
     event = json.loads(Path(args.event_file).read_text(encoding="utf-8"))
     post = event.get("comment") or event.get("pull_request") or event.get("issue")
@@ -427,7 +504,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if getattr(args, "body_file", ""):
             args.body = Path(args.body_file).read_text(encoding="utf-8")
-        for name in ("title", "body", "reason", "files"):
+        for name in ("title", "body", "reason", "files", "note"):
             if isinstance(getattr(args, name, None), str):
                 setattr(args, name, _without_credits(getattr(args, name)))
         return int(args.func(args))

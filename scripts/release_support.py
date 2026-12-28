@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 from server.claims import (  # noqa: E402
     CLAIM_LABEL_PREFIX,
     PAUSED_LABEL,
+    STATUS_LABEL,
     TEAMS,
     WRITE_ASSOCIATIONS,
     issue_claim,
@@ -140,20 +141,25 @@ LABEL_META: Dict[str, Tuple[str, str]] = {
     "prioritized": ("0e8a16", "Confirmed by Admin for fixing"),
     "needs-human": ("5319e7", "Rejected more than once, needs Admin review"),
     PAUSED_LABEL: ("c5def5", "Claimed, and the owner will come back to it"),
+    STATUS_LABEL: ("bfd4f2", "Shows every agent's schedule and runs"),
 }
+
+
+def ensure_label(repo: str, name: str) -> None:
+    color, description = LABEL_META.get(name, ("1d76db", ""))
+    if name.startswith(CLAIM_LABEL_PREFIX):
+        owner = name[len(CLAIM_LABEL_PREFIX):]
+        description = f"Claimed by {TEAMS.get(owner, '@' + owner)}"
+    try:
+        gh_api(f"repos/{repo}/labels", "POST", {"name": name, "color": color, "description": description})
+    except GitHubError as exc:
+        if exc.status != 422:  # 422 = the label already exists
+            raise
 
 
 def add_labels(repo: str, number: int, names: Sequence[str]) -> None:
     for name in names:
-        color, description = LABEL_META.get(name, ("1d76db", ""))
-        if name.startswith(CLAIM_LABEL_PREFIX):
-            owner = name[len(CLAIM_LABEL_PREFIX):]
-            description = f"Claimed by {TEAMS.get(owner, '@' + owner)}"
-        try:
-            gh_api(f"repos/{repo}/labels", "POST", {"name": name, "color": color, "description": description})
-        except GitHubError as exc:
-            if exc.status != 422:  # 422 = the label already exists
-                raise
+        ensure_label(repo, name)
     gh_api(f"repos/{repo}/issues/{number}/labels", "POST", {"labels": list(names)})
 
 

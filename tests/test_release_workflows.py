@@ -2,6 +2,8 @@ import re
 import unittest
 from pathlib import Path
 
+from scripts.agent_teams import BACKUP_TEAM
+
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 
@@ -17,13 +19,25 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertNotIn(": write", text)
         self.assertNotIn("${{ secrets", text)
 
-    def test_a_ready_pr_starts_the_check_without_any_access(self):
+    def test_a_ready_pr_goes_to_a_team_and_starts_its_check(self):
         text = read("check.yml")
         self.assertIn("types: [opened, reopened, ready_for_review, unlabeled]\n", text)
         self.assertIn("\npermissions: {}\n", text)
         self.assertIn("!github.event.pull_request.draft &&", text)
         self.assertIn("head.repo.full_name == github.repository &&", text)
-        self.assertNotIn("actions/checkout", text)  # never runs the PR's code next to the token
+        choose, start = text.split("\n  start:\n")
+        # Our code from main runs without the secrets, and the job with the secrets runs no code of the repository.
+        self.assertIn("          ref: main\n", choose)
+        self.assertNotIn("${{ secrets", choose)
+        self.assertNotIn("actions/checkout", start)
+        self.assertNotIn(": write", start)
+        self.assertIn(f"needs.choose.outputs.team == '{BACKUP_TEAM}' || needs.choose.result == 'failure'", start)
+
+    def test_comments_start_only_our_own_code_from_main(self):
+        text = read("agents.yml")
+        self.assertIn("startsWith(github.event.comment.body, '<!-- check:')", text)
+        self.assertNotIn("ref:", text)  # GitHub uses the default branch for these events
+        self.assertNotIn("${{ secrets", text)
 
     def test_every_change_to_main_goes_to_staging_and_then_asks_for_approval(self):
         text = read("stage.yml")

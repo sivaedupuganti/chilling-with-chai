@@ -20,12 +20,13 @@ Repository: `sivaedupuganti/chilling-with-chai`.
 | `needs-rework` | Sent back (issue or PR) | Top priority — **read ALL comments** via `gh issue view --comments` before coding |
 | `needs-human` | Sent back twice | **NEVER** auto-fix; skip until owner removes label |
 | `claimed:<team or login>` | Someone holds this issue | Work on it only if it is your claim |
+| `check:<team>` | This team checks the PR | Check it only if it is your team |
 | `paused` | The holder will come back to it | Leave it alone unless it is your claim |
 
 **Hard rule:** NEVER pick up an unlabeled or plain `bug`/`enhancement` issue. Only work on issues explicitly selected by the owner (`P0`, `P1`, `urgent`, `priority:high`, `prioritized`, or `needs-rework`).
 
 ## Claims
-Teams: `masala`, `ginger`, `cardamom` (third team). Set `CWC_TEAM` or pass `--team` before the command.
+Teams: `masala`, `ginger`, `cardamom`, or a contributor's GitHub login. Set `CWC_TEAM` or pass `--team` before the command.
 
 ```bash
 python3 scripts/release_pipeline.py --team <team> plan-fixes

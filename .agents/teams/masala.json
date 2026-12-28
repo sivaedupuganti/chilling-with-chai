@@ -1,0 +1,58 @@
+{
+  "name": "Team Masala",
+  "contact": "sivaedupuganti",
+  "logins": ["sivakrishna99"],
+  "checks_prs": true,
+  "merges": true,
+  "agents": [
+    {
+      "id": "fix-issues",
+      "role": "issue-fixer",
+      "does": "Claims up to 3 prioritized issues, fixes them and opens PRs",
+      "runs": "Every 2 hours",
+      "max_gap_hours": 5
+    },
+    {
+      "id": "check-ready-pr",
+      "role": "goal-validator",
+      "does": "Checks a PR as soon as GitHub says it is ready",
+      "runs": "When a PR is ready",
+      "max_gap_hours": null
+    },
+    {
+      "id": "check-waiting-prs",
+      "role": "goal-validator",
+      "does": "Backup: checks and merges the PRs that still wait",
+      "runs": "Every hour",
+      "max_gap_hours": 3
+    },
+    {
+      "id": "live-site-check",
+      "role": "",
+      "does": "Plays every game on the live site and looks at the screens",
+      "runs": "Daily, 8:41 PM Pacific",
+      "max_gap_hours": 30
+    },
+    {
+      "id": "product-review",
+      "role": "product-manager",
+      "does": "Sorts suggestions, writes clear issues and recommends an order to Admin",
+      "runs": "Wednesdays, 1:38 PM Pacific",
+      "max_gap_hours": 192
+    },
+    {
+      "id": "growth-review",
+      "role": "",
+      "does": "Reviews how groups find the games. Its instructions are private",
+      "runs": "Mondays, 10:23 AM Pacific",
+      "max_gap_hours": 192
+    },
+    {
+      "id": "trend-scout",
+      "role": "",
+      "does": "Looks for group games worth learning from. Its instructions are private",
+      "runs": "Thursdays, 11:12 AM Pacific",
+      "max_gap_hours": 192
+    }
+  ]
+}

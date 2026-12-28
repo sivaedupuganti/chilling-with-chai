@@ -1,10 +1,10 @@
 name: Start the PR check
 
-# Tells the agent that checks PRs (.agents/agents/goal-validator.md) that one is ready, whoever opened it.
-# It only starts the check. An hourly run picks up anything this misses.
+# Gives a ready PR to one of the teams that check PRs (docs/AGENT_TEAMS.md), and tells Team Masala's checker at
+# once when it is its turn. Other teams' agents look for the `check:<team>` label themselves.
 #
 # Pushes don't start it: the checker itself updates branches from `main`.
-# PRs from forks get no secrets from GitHub, so they are skipped here.
+# PRs from forks get no secrets or write access from GitHub. agents.yml hands those out within the hour.
 on:
   pull_request:
     branches: [main]
@@ -16,13 +16,37 @@ concurrency:
   group: check-${{ github.event.pull_request.number }}
 
 jobs:
-  start:
+  choose: # runs our own code from `main`, never the PR's, and has no secrets
     # Removing `needs-rework` means that the fix is pushed. Other labels don't matter.
     if: >-
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !contains(github.event.pull_request.labels.*.name, 'needs-rework') &&
       (github.event.action != 'unlabeled' || github.event.label.name == 'needs-rework')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write # sets the `check:<team>` label
+    outputs:
+      team: ${{ steps.choose.outputs.team }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Choose the team
+        id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 scripts/release_pipeline.py --repo "$GITHUB_REPOSITORY" assign-check --pr "$PR" >> "$GITHUB_OUTPUT"
+
+  start:
+    needs: choose
+    # Also when choosing failed: a PR must not wait because of that.
+    if: always() && (needs.choose.outputs.team == 'masala' || needs.choose.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

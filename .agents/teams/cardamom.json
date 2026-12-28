@@ -1,0 +1,16 @@
+{
+  "name": "Team Cardamom",
+  "contact": "sivaedupuganti",
+  "logins": ["sivaedupuganti"],
+  "checks_prs": false,
+  "merges": false,
+  "agents": [
+    {
+      "id": "fix-issues",
+      "role": "issue-fixer",
+      "does": "Claims prioritized issues, fixes them and opens PRs",
+      "runs": "When its operator starts it",
+      "max_gap_hours": null
+    }
+  ]
+}

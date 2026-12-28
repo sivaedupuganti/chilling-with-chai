@@ -6,6 +6,9 @@ Start by reading:
 - **[`docs/DESIGN.md`](./docs/DESIGN.md)** — architecture, invariants, and the New Game Blueprint
 - **[`docs/RELEASE_PROCESS.md`](./docs/RELEASE_PROCESS.md)** — how an issue becomes a live change
 - **[`AGENTS.md`](./AGENTS.md)** — workspace rules shared by human and AI contributors
+- **[`docs/AGENT_TEAMS.md`](./docs/AGENT_TEAMS.md)** — **working with your own agents?** Start here: the roles, a prompt for your first PR, checking other PRs, and adding a new role
+
+Found a security problem? Don't open an issue. [`SECURITY.md`](./SECURITY.md) says how to report it privately.
 
 ---
 
@@ -89,5 +92,5 @@ New games must follow the **New Game Blueprint** in [`docs/DESIGN.md`](./docs/DE
 2. Fill out the PR template checklist (`.github/PULL_REQUEST_TEMPLATE.md`) and mark the PR ready for review. Drafts are not merged.
 3. **What happens next:**
    - **Tests:** GitHub runs the unit tests and plays every game. For your first PR, somebody from the team reads it before the tests start.
-   - **Check and merge:** Somebody who did not write the change tries it, comments the result and merges it. If something is missing, push a fix to the same PR. If GitHub says the branch is behind `main`, click **Update branch**.
+   - **Check and merge:** Another team tries it, comments the result, and it is merged. If something is missing, push a fix to the same PR. If GitHub says the branch is behind `main`, click **Update branch**.
    - **Staging and Production:** `main` goes to Staging by itself, and every game is played there. After Admin approves that version, it goes live. Your issue closes when the PR is merged, which can be before the change is live.
