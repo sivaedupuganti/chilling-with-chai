@@ -626,19 +626,52 @@ BOT_BLUFF_LINES = [
     "A penguin wearing sunglasses",
     "Forgetting why I opened the fridge",
 ]
+BOT_IMPOSTER_CLUES = [
+    "CLASSIC",
+    "FAMILIAR",
+    "POPULAR",
+    "EVERYDAY",
+    "VIBRANT",
+    "COZY",
+    "BRIGHT",
+    "BOLD",
+]
 
 
-def add_bot_players(room: Dict, count: int = 2) -> List[Dict]:
+def add_bot_players(room: Dict, count: int = 2, max_players: Optional[int] = None) -> List[Dict]:
+    if max_players is None:
+        raw_max = room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or 40
+        cap = max(2, min(50, int(raw_max)))
+    else:
+        cap = max(2, int(max_players))
+    slots = max(0, cap - len(room["players"]))
+    target = min(max(0, int(count or 0)), slots)
+    if target <= 0:
+        return []
+
     added = []
     existing_names = {p["name"] for p in room["players"]}
-    for name in BOT_NAMES:
-        if len(added) >= count:
-            break
-        if name in existing_names:
-            continue
-        bot_id = f"bot-{name.lower().replace(' ', '-')}-{random.randint(100, 999)}"
+    existing_ids = {p["id"] for p in room["players"]}
+
+    def _next_bot_name() -> str:
+        for preset in BOT_NAMES:
+            if preset not in existing_names:
+                return preset
+        num = len(BOT_NAMES) + 1
+        while f"Bot {num}" in existing_names:
+            num += 1
+        return f"Bot {num}"
+
+    while len(added) < target:
+        name = _next_bot_name()
+        slug = name.lower().replace(" ", "-")
+        bot_id = f"bot-{slug}-{random.randint(100, 999)}"
+        while bot_id in existing_ids:
+            bot_id = f"bot-{slug}-{random.randint(100, 9999)}"
         bot = add_or_reconnect_player(room, bot_id, name)
         bot["isBot"] = True
+        existing_names.add(bot["name"])
+        existing_ids.add(bot["id"])
         added.append(bot)
     return added
 
@@ -693,6 +726,18 @@ def auto_play_bots_for_phase(room: Dict) -> None:
             for bot in bots:
                 if not bot.get("locked"):
                     submit_answer(room, bot["id"], str(random.randint(0, 100)))
+        elif template == "imposter":
+            imp = room.get("imposter") or {}
+            if imp.get("subPhase") == "clues":
+                clues = imp.get("clues") or {}
+                secret_norm = str(imp.get("secretWord") or "").strip().lower()
+                for i, bot in enumerate(bots):
+                    if bot["id"] in clues:
+                        continue
+                    word = BOT_IMPOSTER_CLUES[i % len(BOT_IMPOSTER_CLUES)]
+                    if word.lower() == secret_norm:
+                        word = BOT_IMPOSTER_CLUES[(i + 1) % len(BOT_IMPOSTER_CLUES)]
+                    imposter_submit_clue(room, bot["id"], word)
     elif room["phase"] == Phases.VOTING and template == "prompt-vote":
         entries = room.get("voteEntries") or []
         for bot in bots:
@@ -701,6 +746,18 @@ def auto_play_bots_for_phase(room: Dict) -> None:
             choices = [e for e in entries if e["playerId"] != bot["id"]]
             if choices:
                 submit_vote(room, bot["id"], random.choice(choices)["id"])
+    elif room["phase"] == Phases.VOTING and template == "imposter":
+        imp = room.get("imposter") or {}
+        if imp.get("subPhase") == "voting":
+            all_ids = [p["id"] for p in room["players"]]
+            for bot in bots:
+                if room["phase"] != Phases.VOTING or imp.get("subPhase") != "voting":
+                    break
+                if bot["id"] in (imp.get("votes") or {}):
+                    continue
+                targets = [pid for pid in all_ids if pid != bot["id"]]
+                if targets:
+                    imposter_cast_vote(room, bot["id"], random.choice(targets))
 
 
 def _start_round_timer(room: Dict) -> None:
@@ -1797,6 +1854,10 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         "gameTagline": room.get("gameTagline", ""),
         "gamePage": f"/games/{slug}" if (slug := resolve_seo_game_slug(room.get("gameId", ""))) else "/",
         "minPlayers": required_players(room),
+        "maxPlayers": max(
+            2,
+            min(50, int(room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or 40)),
+        ),
         "template": template,
         "theme": room.get("theme", "midnight"),
         "phase": room["phase"],

@@ -751,6 +751,28 @@ def trigger_pending_starshot_validations(room: Dict) -> None:
             trigger_starshot_live_validation(room, r["playerId"])
 
 
+def _expire_room_timer(room: Dict, now_ms: int) -> Optional[str]:
+    if not (room.get("roundEndsAt") and now_ms >= room["roundEndsAt"]):
+        return None
+    if room["phase"] == Phases.WRITING:
+        enter_reveal(room)
+        trigger_pending_starshot_validations(room)
+        auto_play_bots_for_phase(room)
+        if room["phase"] == Phases.FINISHED:
+            return "game_finished"
+        return "voting_started" if room["phase"] == Phases.VOTING else "reveal"
+    if room["phase"] == Phases.VOTING:
+        finalize_round_scores(room)
+        if room.get("template") == "imposter":
+            return (
+                "game_finished"
+                if room["phase"] == Phases.FINISHED
+                else ("reveal" if room["phase"] == Phases.REVEAL else "imp_vote")
+            )
+        return "game_finished" if room["phase"] == Phases.FINISHED else "scored"
+    return None
+
+
 def background_ticker() -> None:
     last_cleanup = time.time()
     last_rank_check = time.time()
@@ -761,18 +783,9 @@ def background_ticker() -> None:
         to_broadcast = []
         with state_lock:
             for room in list(rooms.values()):
-                if room.get("roundEndsAt") and now_ms >= room["roundEndsAt"]:
-                    if room["phase"] == Phases.WRITING:
-                        enter_reveal(room)
-                        trigger_pending_starshot_validations(room)
-                        to_broadcast.append((room, "reveal" if room["phase"] == Phases.REVEAL else "voting_started"))
-                    elif room["phase"] == Phases.VOTING:
-                        finalize_round_scores(room)
-                        if room.get("template") == "imposter":
-                            ev = "game_finished" if room["phase"] == Phases.FINISHED else ("reveal" if room["phase"] == Phases.REVEAL else "imp_vote")
-                            to_broadcast.append((room, ev))
-                        else:
-                            to_broadcast.append((room, "game_finished" if room["phase"] == Phases.FINISHED else "scored"))
+                ev = _expire_room_timer(room, now_ms)
+                if ev:
+                    to_broadcast.append((room, ev))
 
             if time.time() - last_cleanup > 600:
                 last_cleanup = time.time()
@@ -1017,13 +1030,26 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             return 200, {"ok": True}
 
         if action_type == "add_bots":
-            if not room.get("isPreview"):
-                return 403, {"type": "error", "message": "Simulated players are only available while testing in the design stage."}
-            added = add_bot_players(room, count=int(data.get("count") or 2))
+            if not (room.get("isPreview") or is_staging_env()):
+                return 403, {"type": "error", "message": "Simulated players are only available in Staging."}
+            if client_id != room["hostId"]:
+                return 403, {"type": "error", "message": "Only the host can add simulated players."}
+            raw_max = room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or DEFAULT_MAX_PLAYERS
+            max_players = max(2, min(MAX_PLAYERS_PER_ROOM, int(raw_max)))
+            remaining_slots = max_players - len(room["players"])
+            if remaining_slots <= 0:
+                return 409, {"type": "error", "message": f"This room is full ({max_players} players max)."}
+            try:
+                requested = int(data.get("count") or 2)
+            except (TypeError, ValueError):
+                requested = 2
+            requested = max(1, min(10, requested))
+            added = add_bot_players(room, count=min(requested, remaining_slots), max_players=max_players)
+            update_waiting(room)
             if room["phase"] in (Phases.WRITING, Phases.VOTING):
                 auto_play_bots_for_phase(room)
             broadcast_room(room, event="player_joined", payload={"name": f"{len(added)} bot(s)"})
-            return 200, {"ok": True, "room": room_view(room, client_id)}
+            return 200, {"ok": True, "addedCount": len(added), "room": room_view(room, client_id)}
 
         if action_type in ("start_game", "next_round"):
             if client_id != room["hostId"]:
@@ -1272,7 +1298,13 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
 
         if action_type == "imp_start_voting":
             if imposter_start_voting(room, client_id):
-                broadcast_room(room, event="voting_started")
+                auto_play_bots_for_phase(room)
+                ev = (
+                    "game_finished"
+                    if room["phase"] == Phases.FINISHED
+                    else ("reveal" if room["phase"] == Phases.REVEAL else "voting_started")
+                )
+                broadcast_room(room, event=ev)
                 return 200, {"ok": True}
             return 403, {"type": "error", "message": "Only the host can start voting."}
 
@@ -1308,10 +1340,13 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             if room["phase"] == Phases.WRITING:
                 enter_reveal(room)
                 trigger_pending_starshot_validations(room)
-                broadcast_room(
-                    room,
-                    event="voting_started" if room["phase"] == Phases.VOTING else "reveal",
+                auto_play_bots_for_phase(room)
+                ev = (
+                    "game_finished"
+                    if room["phase"] == Phases.FINISHED
+                    else ("voting_started" if room["phase"] == Phases.VOTING else "reveal")
                 )
+                broadcast_room(room, event=ev)
             elif room["phase"] == Phases.VOTING:
                 finalize_round_scores(room)
                 broadcast_room(
