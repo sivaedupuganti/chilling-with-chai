@@ -128,7 +128,7 @@ class TestBlueGreenDeployment(unittest.TestCase):
 
                 restored = app_mod.get_or_restore_room(code)
                 view = serialize_room_for_client(restored, "p1")
-                self.assertEqual(view["gameTitle"], "Same Answer")
+                self.assertEqual(view["gameTitle"], "Think Alike")
                 self.assertEqual(view["gamePage"], "/games/great-minds")
                 self.assertIn("largest" if old_mode == "herd" else "Pairs", view["gameTagline"])
                 self.assertEqual(view["groups"][0]["points"], expected)
@@ -153,7 +153,7 @@ class TestBlueGreenDeployment(unittest.TestCase):
         self.addCleanup(app_mod.rooms.pop, "OLDL", None)
 
         restored = app_mod.get_or_restore_room("OLDL")
-        self.assertEqual(restored["gameTitle"], "Same Answer")
+        self.assertEqual(restored["gameTitle"], "Think Alike")
         self.assertIn("1 point for each other player", restored["gameTagline"])
         self.assertEqual(restored["settings"]["greatMindsScoring"], "matches")
         self.assertEqual(restored["settings"]["timerSeconds"], 30)

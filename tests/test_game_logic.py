@@ -1,4 +1,4 @@
-"""Unit tests for Same Answer game logic."""
+"""Unit tests for Think Alike game logic."""
 
 import unittest
 

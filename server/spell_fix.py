@@ -1,4 +1,4 @@
-"""Auto spell-check and spelling-aware grouping for Same Answer (blank-slate).
+"""Auto spell-check and spelling-aware grouping for Think Alike (blank-slate).
 
 Fixes player typos and matches spelling variants automatically without wrongly
 merging distinct valid English words (e.g., HOUSE vs MOUSE, NIGHT vs LIGHT):
@@ -1516,7 +1516,7 @@ def fix_word_spelling(word: str, extra_known: Optional[Set[str]] = None) -> Tupl
 
 
 def fix_answer_spelling(raw_answer: str, extra_known: Optional[Set[str]] = None) -> Dict:
-    """Fix spelling for a Same Answer entry (single or multi-word).
+    """Fix spelling for a Think Alike entry (single or multi-word).
 
     Returns:
       {

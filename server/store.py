@@ -42,7 +42,7 @@ THEMES: Dict[str, Dict[str, str]] = {
 
 TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "most-likely", "mind-dial", "custom-code")
 
-SAME_ANSWER_TITLE = "Same Answer"
+SAME_ANSWER_TITLE = "Think Alike"
 SAME_ANSWER_TAGLINE = "Fill in the blank. Earn 1 point for each other player who matches your answer."
 
 CODE_RUSH_TITLES = {"english-codenames": "Code Rush", "telugu-codenames": "తెలుగు Code Rush"}
@@ -56,7 +56,7 @@ ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "sivakrishna@gmail.com").strip().low
 INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
     ("english-codenames", "code-rush", "code rush"),
     ("telugu-codenames", "telugu-code-rush", "తెలుగు code rush"),
-    ("great-minds", "same answer", "great minds", "greatminds"),
+    ("great-minds", "think alike", "same answer", "great minds", "greatminds"),
     ("starshot", "shooting stars", "shooting-stars"),
     ("melody-movie-maestro", "melody-maestro", "melody maestro", "melody movie maestro"),
     ("flag-quest", "flag quest", "flagquest"),

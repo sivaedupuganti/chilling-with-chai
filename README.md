@@ -8,7 +8,7 @@ Play live at **[chillinwithchai.fun](https://chillinwithchai.fun)**.
 - **Zero frontend build step**: Vanilla HTML, CSS, and JavaScript with an offline QR code generator, synthesized Web Audio SFX, and HTML5 Canvas gameplay.
 - **No player accounts required**: Open a game on the TV or laptop, scan the QR code (or type the 4-letter room code) on any phone, and play instantly.
 - **Built for big living-room parties**: Supports up to **40 players per game** (hard cap **50**) on the same shared Wi-Fi network without throttling or room caps.
-- **Auto spell-check built in**: Both **Same Answer** and **Shooting Stars** automatically fix typos and match spelling variants while protecting distinct valid words.
+- **Auto spell-check built in**: Both **Think Alike** and **Shooting Stars** automatically fix typos and match spelling variants while protecting distinct valid words.
 - **Releases run on GitHub, without downtime**: Every change to `main` is tried on Staging, the owner approves that version, and GitHub releases the same build with a Blue/Green switch. Per-room snapshots, silent SSE reconnects and a ~2-second rollback keep active games alive across updates.
 - **Owner Admin & Issue Triage**: Single owner-only dashboard on Production (`/admin`) with real-time analytics, GitHub issue priority triage (`P0`/`P1`/`prioritized`), and what is on Staging, waiting for approval or live.
 - **Built-in player feedback**: Tap **Help improve** in the top bar anytime mid-game to suggest features or report bugs straight to GitHub Issues — similar asks auto-upvote without interrupting your round.
@@ -23,7 +23,7 @@ All **11 published games** support **up to 40 simultaneous players** and are ran
 
 | Game | Mode | Players | Bank Size | Description |
 | --- | --- | :---: | :---: | --- |
-| **🧠 Same Answer** | Word Match (`blank-slate`) | 2–40 | **267** cue cards | Fill in the blank with one word. Earn **1 point for each other player who matches your answer**. Includes automatic spell-check, variant matching, and host merge/split controls. |
+| **🧠 Think Alike** | Word Match (`blank-slate`) | 2–40 | **267** cue cards | Fill in the blank with one word. Earn **1 point for each other player who matches your answer**. Includes automatic spell-check, variant matching, and host merge/split controls. |
 | **🌠 Shooting Stars** | Space-Launch Trivia (`starshot`) | 2–40 | **225** prompts | Think obscure! Type the rarest valid answer you know to blast your rocket farthest across 7 altitude tiers (`+10` to `+100 pts` / `1,000 km`), with auto spell-check and optional live Gemini fact-checking. |
 | **🎵 Melody Maestro** | Audio Movie Trivia (`trivia`) | 1–40 | **74** song clips | Listen to 15-second Hollywood, Bollywood, and Telugu movie song clips played on the host TV/laptop and guess the film fast on your phone, with speed and streak bonuses. |
 | **[🕵️ Code Rush](https://chillinwithchai.fun/games/code-rush)** | Team Word Grid (`codenames`) | 2–40 | **1,015** words (48 themes) | Classic 5×5 Red vs. Blue word association with a private Spymaster color key, Operatives board, and safe 2-per-game Spymaster clue hints. |
@@ -38,9 +38,9 @@ All **11 published games** support **up to 40 simultaneous players** and are ran
 >
 > On container startup, `server/store.py` automatically seeds all built-in games, syncs upgraded question/word decks, and enforces 40-player caps into the persistent `arcade.json` store without overwriting existing room stats or user data.
 
-### Same Answer Auto Spell-Check
+### Think Alike Auto Spell-Check
 
-Same Answer (`server/spell_fix.py`) automatically cleans up spelling during Reveal so minor typos can still match:
+Think Alike (`server/spell_fix.py`) automatically cleans up spelling during Reveal so minor typos can still match:
 
 - **Fixes typos & misspellings**: Missing/doubled/transposed/phonetic errors (`Choclate` + `Chocolat` → `CHOCOLATE`, `Strawbery` → `STRAWBERRY`, `Sandwhich` → `SANDWICH`, `Ice creem` → `ICE CREAM`).
 - **Matches standard variants**: US/UK spellings (`Color` / `Colour`, `Gray` / `Grey`, `Donut` / `Doughnut`), spacing/compounds (`Ice cream` / `Icecream`), accents (`Café` / `Cafe`), leading articles (`The Moon` / `Moon`), and regular plurals (`Cookie` / `Cookies`).
@@ -189,13 +189,13 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── auth.py                 # Owner-only Google Sign-In verification & signed HttpOnly admin sessions
 │   ├── game_logic.py           # Multi-template room state machine & viewer-scoped serialization
 │   ├── identity.py             # Keeps each browser's key private; rooms show players under a public id
-│   ├── spell_fix.py            # Same Answer offline spell-check, US/UK & OOV typo grouping engine
+│   ├── spell_fix.py            # Think Alike offline spell-check, US/UK & OOV typo grouping engine
 │   ├── room_persistence.py     # Per-room atomic JSON snapshots (/data/rooms/<CODE>.json) for handoff
 │   ├── store.py                # Atomic JSON persistence, analytics, daily ranking & seeding
 │   ├── github_feedback.py      # Direct GitHub Issues feedback, PR listing, issue priority labels & auto-upvoting
 │   ├── live_validator.py       # Optional Gemini live fact-checker with caching & offline fallback
 │   ├── security.py             # Shared-Wi-Fi rate limiter, abuse guard, kid-safe filter & origin checks
-│   ├── prompts.py              # 267 Same Answer cue cards
+│   ├── prompts.py              # 267 Think Alike cue cards
 │   ├── trivia_bank.py          # 555 kid-safe Trivia Showdown questions
 │   ├── flag_bank.py            # 155 world country flags for Flag Quest
 │   ├── melody_bank.py          # 74 verified Hollywood, Bollywood & Telugu movie song clips
