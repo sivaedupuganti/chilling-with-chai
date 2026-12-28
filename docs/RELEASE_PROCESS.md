@@ -65,7 +65,7 @@ Approving releases everything in the list. A newer version that passes on Stagin
 
 ## Commands
 
-Set your team once: `export CWC_TEAM=masala` (or `ginger`, `cardamom`).
+Say who you are once: `export CWC_TEAM=<your GitHub login>` and `export CWC_TEAM_NAME=<your team's name>`.
 
 ```bash
 python3 scripts/release_pipeline.py plan-fixes                  # what this team may pick up or has to fix

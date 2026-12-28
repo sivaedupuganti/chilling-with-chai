@@ -150,7 +150,7 @@ Staging runs on a dedicated Cloud Run service (`great-minds-staging`, backed by 
 ```bash
 python3 scripts/validate_gameplay.py --in-process      # Fast zero-socket multiplayer validation (all games)
 python3 scripts/validate_gameplay.py --local           # Full HTTP+SSE validation on ephemeral local server
-export CWC_TEAM=masala                                 # masala, ginger or cardamom
+export CWC_TEAM=your-github-login CWC_TEAM_NAME=Clove  # your account, and the team name to show
 python3 scripts/release_pipeline.py plan-fixes         # Issues this team may pick up
 python3 scripts/release_pipeline.py claim --issues 16  # Claim before starting work
 ```

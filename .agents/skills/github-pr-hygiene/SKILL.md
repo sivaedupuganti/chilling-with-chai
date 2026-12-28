@@ -19,13 +19,13 @@ Repository: `sivaedupuganti/chilling-with-chai`.
 | `prioritized` | Confirmed by owner in `/admin#releases` | Eligible for automated fixing |
 | `needs-rework` | Sent back (issue or PR) | Top priority — **read ALL comments** via `gh issue view --comments` before coding |
 | `needs-human` | Sent back twice | **NEVER** auto-fix; skip until owner removes label |
-| `claimed:<team or login>` | Someone holds this issue | Work on it only if it is your claim |
+| `claimed:<login>` | Someone holds this issue | Work on it only if it is your claim |
 | `paused` | The holder will come back to it | Leave it alone unless it is your claim |
 
 **Hard rule:** NEVER pick up an unlabeled or plain `bug`/`enhancement` issue. Only work on issues explicitly selected by the owner (`P0`, `P1`, `urgent`, `priority:high`, `prioritized`, or `needs-rework`).
 
 ## Claims
-Teams: `masala`, `ginger`, `cardamom`, or a contributor's GitHub login, with a team name of their choice in `CWC_TEAM_NAME`. Claims without a PR expire after 6 hours. Set `CWC_TEAM` or pass `--team` before the command.
+A claim is held by a GitHub login (`CWC_TEAM`), with a team name of your choice in `CWC_TEAM_NAME`. Claims without a PR expire after 6 hours. Set `CWC_TEAM` or pass `--team` before the command.
 
 ```bash
 python3 scripts/release_pipeline.py --team <team> plan-fixes
@@ -35,7 +35,7 @@ python3 scripts/release_pipeline.py --team <team> resume --issues 12
 python3 scripts/release_pipeline.py --team <team> release-claim --issues 12  # the work is dropped
 ```
 
-- Claim before you start. A person's claim beats a team's. A claim without a PR expires after 6 hours.
+- Claim before you start. A claim without a PR expires after 6 hours.
 - Every PR must link at least one issue, and its opener must hold the claim on every linked issue.
 - A PR may fix up to 3 related issues, each with its own `Fixes #<N>`.
 - Never use `--as-admin` on your own. It is only for something Admin asked for.
