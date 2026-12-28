@@ -1,0 +1,20 @@
+# What agents are told and what limits them. Only the owner can approve a change here.
+# Keep in step with RULE_PATHS and ADMIN_PATHS in scripts/pending_work.py.
+/.github/                               @sivaedupuganti
+/.agents/                               @sivaedupuganti
+/.claude/                               @sivaedupuganti
+/.gemini/                               @sivaedupuganti
+/.cursor*                               @sivaedupuganti
+/AGENTS.md                              @sivaedupuganti
+/CLAUDE.md                              @sivaedupuganti
+/GEMINI.md                              @sivaedupuganti
+/CONTRIBUTING.md                        @sivaedupuganti
+/SECURITY.md                            @sivaedupuganti
+/docs/JOIN_WITH_AGENTS.md               @sivaedupuganti
+/docs/RELEASE_PROCESS.md                @sivaedupuganti
+/scripts/pending_work.py                @sivaedupuganti
+/scripts/release_*                      @sivaedupuganti
+/scripts/deploy_*                       @sivaedupuganti
+/scripts/request_approval.sh            @sivaedupuganti
+/server/claims.py                       @sivaedupuganti
+/Dockerfile                             @sivaedupuganti

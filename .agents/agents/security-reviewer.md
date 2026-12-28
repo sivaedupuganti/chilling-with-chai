@@ -1,8 +1,9 @@
 ---
 name: security-reviewer
 description: >-
-  Twice a week, looks for security and privacy problems in what is on main, and reports them privately to Admin.
+  Run by Admin's agents only. Twice a week, looks for security and privacy problems in what is on main, and reports them privately to Admin.
 every_days: 3.5
+run_by: admin
 model: inherit
 skills:
   - arcade-game-architecture

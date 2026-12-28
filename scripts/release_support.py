@@ -142,6 +142,7 @@ LABEL_META: Dict[str, Tuple[str, str]] = {
     "needs-human": ("5319e7", "Rejected more than once, needs Admin review"),
     PAUSED_LABEL: ("c5def5", "Claimed, and the owner will come back to it"),
     PENDING_LABEL: ("bfd4f2", "The list of work that waits for somebody"),
+    "needs-admin": ("b60205", "Changes what agents follow: blocked until Admin merges it"),
 }
 
 

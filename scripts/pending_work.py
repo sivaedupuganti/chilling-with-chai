@@ -19,13 +19,18 @@ from server.claims import (PENDING_LABEL, WORKFLOW_LOGIN, WRITE_ASSOCIATIONS, is
 ROLES_DIR = support.REPO_ROOT / ".agents" / "agents"
 REWORK_LABEL = "needs-rework"
 NEEDS_HUMAN_LABEL = "needs-human"
+NEEDS_ADMIN_LABEL = "needs-admin"  # changes the rules that agents follow
 PRIORITY_LABELS = ("p0", "urgent", "p1", "priority:high", "prioritized")
 URGENT_LABELS = {"p0", "urgent"}
 REVIEW_WAIT = timedelta(hours=2)  # the longest our check leaves a ready PR to contributors' reviews and answers
-CLAIM_EXPIRES = timedelta(days=2)  # a claim without a PR after this long is freed
-# Admin merges changes to these, so that agents cannot loosen their own limits.
-ADMIN_PATHS = (".github/", ".agents/", "AGENTS.md", "SECURITY.md", "Dockerfile", "scripts/deploy_",
-               "scripts/request_approval.sh", "scripts/pending_work.py")
+CLAIM_EXPIRES = timedelta(hours=6)  # a claim without a PR after this long is freed
+# What agents are told and what limits them. A PR that changes any of it is blocked until Admin merges it.
+# .github/CODEOWNERS lists the same paths.
+RULE_PATHS = (".github/", ".agents/", ".claude/", ".gemini/", ".cursor", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
+              "CONTRIBUTING.md", "SECURITY.md", "docs/JOIN_WITH_AGENTS.md", "docs/RELEASE_PROCESS.md",
+              "scripts/pending_work.py", "scripts/release_", "server/claims.py")
+# Admin merges changes to these too, so that agents cannot loosen their own limits.
+ADMIN_PATHS = (*RULE_PATHS, "Dockerfile", "scripts/deploy_", "scripts/request_approval.sh")
 
 _REVIEW_RE = re.compile(r"\A<!-- review:(ok|findings):([0-9a-f]{40}) -->")
 _ANSWER_RE = re.compile(r"\A<!-- review-answered:([0-9a-f]{40}) -->")
@@ -64,23 +69,28 @@ def _clean(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def periodic_jobs(folder: Optional[Path] = None) -> Dict[str, float]:
-    """Role name -> how often it is due, in days. Adding such a role file adds the job to the page."""
-    jobs = {}
+def periodic_jobs(folder: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
+    """Role name -> how often it is due, and whether only Admin's agents run it.
+
+    Adding a role file with `every_days` adds the job to the page.
+    """
+    jobs: Dict[str, Dict[str, Any]] = {}
     for path in sorted((folder or ROLES_DIR).glob("*.md")):
         front = path.read_text(encoding="utf-8").split("---", 2)
         found = re.search(r"^every_days:\s*(\d+(?:\.\d+)?)\s*$", front[1] if len(front) == 3 else "", re.M)
         if found:
-            jobs[path.stem] = float(found.group(1))
+            admin = bool(re.search(r"^run_by:\s*admin\s*$", front[1], re.M))
+            jobs[path.stem] = {"days": float(found.group(1)), "admin": admin}
     return jobs
 
 
 def last_done(comments: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """The newest "done" mark of each job, from the comments under the page."""
     done: Dict[str, Dict[str, Any]] = {}
+    jobs = periodic_jobs()
     for comment in sorted(comments, key=lambda c: int(c["id"])):
         mark = _JOB_RE.match(str(comment.get("body") or ""))
-        if mark:
+        if mark and (_can_write(comment) or not jobs.get(mark.group(1), {}).get("admin")):
             done[mark.group(1)] = {"commit": mark.group(2), "by": _login(comment), "at": _time(comment["created_at"])}
     return done
 
@@ -96,6 +106,11 @@ def job_done(repo: str, job: str, commit: str, note: str) -> str:
         raise PipelineError(f"{job} is not a job. Jobs are the role files with `every_days`: {', '.join(periodic_jobs())}")
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise PipelineError("Give the full id of the commit on main that you reviewed")
+    if periodic_jobs()[job]["admin"]:
+        with support.ignore_missing():
+            permissions = (support.gh_api(f"repos/{repo}") or {}).get("permissions") or {}
+            if not permissions.get("push"):
+                raise PipelineError(f"Only Admin's agents run {job}")
     page = find_page(repo)
     if not page:
         raise PipelineError("There is no page of pending work yet. The Pending work workflow creates it")
@@ -188,21 +203,45 @@ def _is_ready(pr: Dict[str, Any]) -> bool:
     return not pr["isDraft"] and pr["baseRefName"] == "main" and REWORK_LABEL not in _labels(pr)
 
 
-def needs_admin(repo: str, pr: Dict[str, Any]) -> bool:
-    paths = ADMIN_PATHS if pr["sameRepo"] else (*ADMIN_PATHS, "scripts/")
+def _touches(repo: str, pr: Dict[str, Any], paths: Tuple[str, ...]) -> bool:
     files = support.gh_list(f"repos/{repo}/pulls/{pr['number']}/files")
     return any(str(f.get(key) or "").startswith(paths) for f in files for key in ("filename", "previous_filename"))
+
+
+def needs_admin(repo: str, pr: Dict[str, Any]) -> bool:
+    return _touches(repo, pr, ADMIN_PATHS if pr["sameRepo"] else (*ADMIN_PATHS, "scripts/"))
+
+
+def blocked_for_rules(repo: str, pr: Dict[str, Any]) -> bool:
+    """A PR from outside that changes what agents follow. No agent reviews, runs or merges it."""
+    return not pr["sameRepo"] and _touches(repo, pr, RULE_PATHS)
+
+
+def mark_rule_changes(repo: str, prs: Sequence[Dict[str, Any]]) -> List[str]:
+    """Block each PR that changes agents' rules with a label, so that everybody sees it at once."""
+    log = []
+    for pr in prs:
+        touches, marked = _touches(repo, pr, RULE_PATHS), NEEDS_ADMIN_LABEL in _labels(pr)
+        if touches and not marked:
+            support.add_labels(repo, pr["number"], [NEEDS_ADMIN_LABEL])
+            support.add_comment(repo, pr["number"], "Blocked: this changes what agents are told or what limits them. Only Admin can merge it.")
+            log.append(f"Blocked #{pr['number']}")
+        elif marked and not touches:
+            support.remove_label(repo, pr["number"], NEEDS_ADMIN_LABEL)
+    return log
 
 
 def plan_checks(repo: str) -> List[Dict[str, Any]]:
     """For our own checker: the PRs to check now, and the ones that passed and wait for a merge."""
     plan = []
     for pr in filter(_is_ready, _open_prs(repo)):
+        if blocked_for_rules(repo, pr):
+            continue
         marks = read_marks(pr, support.list_comments(repo, pr["number"]))
         if marks["check"] == "pass":
             action = "admin-merges" if needs_admin(repo, pr) else "merge"
         elif check_may_start(repo, pr, marks):
-            action = "check"
+            action = "check" if pr["sameRepo"] else "read-only"
         else:
             continue
         plan.append({"number": pr["number"], "action": action, "commit": pr["headSha"], "title": pr["title"],
@@ -259,7 +298,7 @@ def start_checks(repo: str) -> List[int]:
 
 
 def free_stale_claims(repo: str, issues: Sequence[Dict[str, Any]], prs: Sequence[Dict[str, Any]]) -> List[str]:
-    """Release each claim that is 2 days old and has no open PR."""
+    """Release each claim that is 6 hours old and has no open PR."""
     with_pr = {n for pr in prs for n in linked_issue_numbers(pr["headRefName"], pr["title"], pr["body"])}
     log = []
     for issue in issues:
@@ -270,7 +309,7 @@ def free_stale_claims(repo: str, issues: Sequence[Dict[str, Any]], prs: Sequence
         claims = support._active_claim_comments(repo, number)
         if not claims or _now() - _time(claims[-1]["created_at"]) < CLAIM_EXPIRES:
             continue  # a tag or assignee set by hand has no claim comment, and stays
-        ok, message = support.release_claim(repo, number, "", as_admin=True, reason="No PR after 2 days, so it is free again.")
+        ok, message = support.release_claim(repo, number, "", as_admin=True, reason="No PR after 6 hours, so it is free again.")
         if ok:
             issue["labels"] = [{"name": n} for n in label_names(issue.get("labels")) if not n.startswith("claimed:") and n != "paused"]
             issue["assignees"] = []
@@ -319,6 +358,9 @@ def render_page(repo: str, issues: List[Dict[str, Any]], prs: List[Dict[str, Any
     for pr in prs:
         if pr["isDraft"] or pr["baseRefName"] != "main":
             continue
+        if blocked_for_rules(repo, pr):
+            admin.append(_issue_line(pr, ": blocked, it changes what agents follow"))
+            continue
         marks = read_marks(pr, support.list_comments(repo, pr["number"]))
         line = _issue_line(pr, f", at `{pr['headSha'][:7]}`")
         if REWORK_LABEL in _labels(pr) or marks["check"] == "rework":
@@ -332,11 +374,11 @@ def render_page(repo: str, issues: List[Dict[str, Any]], prs: List[Dict[str, Any
             fix.append(line + ": answer the review's findings")
 
     jobs = []
-    for job, days in periodic_jobs().items():
+    for job, spec in periodic_jobs().items():
         last = done.get(job)
-        if not last or _now() - last["at"] >= timedelta(days=days):
+        if not last or _now() - last["at"] >= timedelta(days=spec["days"]):
             when = f"last done {last['at']:%b %d} by {last['by']}, up to `{last['commit'][:7]}`" if last else "never done"
-            jobs.append(f"- `{job}`, due every {days:g} days: {when}")
+            (admin if spec["admin"] else jobs).append(f"- `{job}`, due every {spec['days']:g} days: {when}")
     for run in _waiting_releases(repo):
         admin.append(f"- A version waits for your approval: [{_clean(run.get('display_title'))}]({run.get('html_url')})")
 
@@ -361,7 +403,8 @@ def render_page(repo: str, issues: List[Dict[str, Any]], prs: List[Dict[str, Any
 def update_page(repo: str) -> List[str]:
     """What the Pending work workflow does: free stale claims, then rewrite the page."""
     issues, prs = support.list_open_issues(repo), _open_prs(repo)
-    log = free_stale_claims(repo, issues, prs)
+    log = [*mark_rule_changes(repo, prs), *free_stale_claims(repo, issues, prs)]
+    prs = _open_prs(repo)
     page = find_page(repo)
     done = last_done(support.list_comments(repo, page)) if page else {}
     body = render_page(repo, issues, prs, done)

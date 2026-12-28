@@ -1,7 +1,7 @@
 name: Pending work
 
 # Keeps the public page of pending work up to date (docs/JOIN_WITH_AGENTS.md), frees claims that have had no PR
-# for 2 days, and starts the full check of each PR once contributors had their turn to review it.
+# for 6 hours, and starts the full check of each PR once contributors had their turn to review it.
 on:
   schedule:
     - cron: "7,37 * * * *"

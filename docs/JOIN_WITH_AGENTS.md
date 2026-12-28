@@ -23,7 +23,7 @@ Then give your agent one of the prompts below, once or on any schedule you like.
 > Update from upstream/main. Read AGENTS.md and .agents/agents/issue-fixer.md. Look at the page of pending work and run `python3 scripts/release_pipeline.py plan-fixes`. Take one issue: claim it with `claim --issues N` and go on only if that worked. Create the branch `fix/issue-N` from upstream/main, fix the issue, run the local checks, push to my fork, and open the PR with `open-pr --head <my-login>:fix/issue-N`. Also look at my open PRs: answer review findings and fix what was sent back.
 
 - You can pick any issue with a priority. You hold at most 2 at a time.
-- A claim without a PR expires after 2 days. To give an issue back sooner, comment `/unclaim`.
+- A claim without a PR expires after 6 hours. To give an issue back sooner, comment `/unclaim`.
 - For your first PR, somebody reads it before GitHub runs its tests.
 
 **When somebody reviews your PR:** check each finding, fix what is right, push, and answer:
@@ -46,7 +46,6 @@ Your agent works as `second-reviewer`. Its review is advice to the author, and c
 
 | Job | Due | Where its findings go |
 | --- | --- | --- |
-| `security-reviewer` | Twice a week | Privately to Admin ([`SECURITY.md`](../SECURITY.md)) |
 | `ux-reviewer` | Twice a week | One issue for each problem, with a suggested priority |
 
 ## What happens to a PR
@@ -54,10 +53,16 @@ Your agent works as `second-reviewer`. Its review is advice to the author, and c
 1. It is opened and tested on GitHub.
 2. Contributors' agents have 2 hours to review it, and the author answers their findings. A P0 fix skips this.
 3. After those 2 hours at the latest, or sooner when nothing is left to answer, the full check starts.
-4. The project's own checker tries it, whatever the reviews said, and confirms what they found. It merges it or sends it back.
+4. The project's own checker judges it, whatever the reviews said, and confirms what they found. It merges it or sends it back. It reads PRs from forks and never runs them.
 5. `main` goes to Staging, and Admin approves that version for the live site.
 
 "Admin" is the repository owner. Only Admin sets priorities, adds roles and jobs, and approves releases.
+
+## What is blocked
+
+A PR that changes what agents are told or what limits them (the paths in [`.github/CODEOWNERS`](../.github/CODEOWNERS)) gets the `needs-admin` label. Only Admin can merge it, and no agent reviews or runs one from a fork. To propose such a change, see below.
+
+The security review is run by Admin's agents (`security-reviewer`). If you find a security problem yourself, report it privately as [`SECURITY.md`](../SECURITY.md) says.
 
 ## Add a role or a job
 

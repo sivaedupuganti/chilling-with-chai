@@ -484,7 +484,7 @@ def cmd_plan_checks(args: argparse.Namespace) -> int:
     if not plan:
         print("No PRs are ready for the full check.")
     for item in plan:
-        fork = ", from outside: read the whole diff before you run it" if item["fromFork"] else ""
+        fork = ", from outside: read it, never run it" if item["fromFork"] else ""
         print(f"  #{item['number']:<4} [{item['action']}] {item['title']} (by {item['author']}, {item['commit']}{fork})")
     return 0
 

@@ -29,6 +29,8 @@ class FakeGitHub(FakeServices):
             return [{"filename": f} for f in self.files.get(int(match.group(1)), ["public/app.js"])]
         if re.fullmatch(r"commits/[0-9a-f]{40}", clean):
             return {"commit": {"committer": {"date": NOW.isoformat()}}}
+        if path == f"repos/{REPO}":
+            return {"permissions": {"push": self.login in (MAINTAINER, BOT)}}
         if clean.startswith("actions/"):
             return {"workflow_runs": []}
         if clean == "issues" and method == "POST":
@@ -169,22 +171,54 @@ class TestPage(PendingCase):
         self.assertIn("answer the review", self.section("PRs to fix, by their authors"))
 
     def test_a_job_is_due_until_somebody_does_it(self):
-        self.assertIn("`security-reviewer`, due every 3.5 days: never done", self.section("Jobs that are due"))
-        self.assertEqual(self.run_as("dev-b", "job-done", "--job", "security-reviewer", "--commit", SHA_A)[0], 0)
-        self.assertNotIn("security-reviewer", self.section("Jobs that are due"))
+        self.assertIn("`ux-reviewer`, due every 3.5 days: never done", self.section("Jobs that are due"))
+        self.assertEqual(self.run_as("dev-b", "job-done", "--job", "ux-reviewer", "--commit", SHA_A)[0], 0)
+        self.assertNotIn("ux-reviewer", self.section("Jobs that are due"))
         self.later(days=4)
         self.assertIn("by dev-b", self.section("Jobs that are due"))
         self.assertEqual(self.run_as("dev-b", "job-done", "--job", "goal-validator", "--commit", SHA_A)[0], 1)
 
-    def test_a_claim_without_a_pr_is_freed_after_two_days(self):
+    def test_only_admins_agents_can_close_the_security_review(self):
+        self.page()
+        done = ("job-done", "--job", "security-reviewer", "--commit", SHA_A)
+        self.assertEqual(self.run_as("dev-b", *done)[0], 1)
+        self.svc.login = "dev-b"  # a mark written by hand does not count either
+        support.add_comment(REPO, PAGE, f"<!-- job-done:security-reviewer:{SHA_A} -->")
+        self.assertIn("security-reviewer", self.section("Waiting on Admin"))
+        self.assertNotIn("security-reviewer", self.section("Jobs that are due"))
+        self.assertEqual(self.run_as(MAINTAINER, *done)[0], 0)
+        self.assertNotIn("security-reviewer", self.section("Waiting on Admin"))
+
+    def test_rule_changes_are_blocked_and_outside_code_is_only_read(self):
+        self.svc.issues = {1: make_issue(1, "P0", "claimed:dev-a")}
+        self.svc.prs = {9: make_pr(9, body="Fixes #1", author="dev-a")}
+        self.svc.files[9] = [".agents/agents/goal-validator.md"]
+        self.page()
+        self.assertIn("needs-admin", self.labels(9))
+        outside = lambda raw, repo: {**real(raw, repo), "sameRepo": False}
+        with patch.object(support, "normalize_pr", outside):
+            self.assertEqual(self.plan(), [])
+            self.assertIn("blocked", self.section("Waiting on Admin"))
+            self.assertNotIn("#9 ", self.section("PRs that need a review"))
+            self.svc.files[9] = ["public/app.js"]
+            self.assertEqual(self.plan(), [(9, "read-only")])
+        self.page()
+        self.assertNotIn("needs-admin", self.labels(9))
+
+    def test_codeowners_covers_every_blocked_path(self):
+        owned = [line.split()[0].lstrip("/").rstrip("*") for line in
+                 (REPO_DIR / ".github" / "CODEOWNERS").read_text(encoding="utf-8").splitlines() if line.startswith("/")]
+        self.assertEqual(sorted(owned), sorted(pending_work.ADMIN_PATHS))
+
+    def test_a_claim_without_a_pr_is_freed_after_six_hours(self):
         self.svc.issues = {1: make_issue(1, "P1"), 2: make_issue(2, "P1"), 3: make_issue(3, "P1", "claimed:dev-c")}
         for number, owner in ((1, "masala"), (2, "ginger")):
             self.assertEqual(self.cli("claim", "--issues", str(number), team=owner)[0], 0)
         self.svc.prs = {9: make_pr(9, body="Fixes #2")}
-        self.later(days=1)
+        self.later(hours=5)
         self.page()
         self.assertEqual(self.labels(1), ["P1", "claimed:masala"])
-        self.later(days=2)
+        self.later(hours=2)
         self.page()
         self.assertEqual((self.labels(1), self.labels(2)), (["P1"], ["P1", "claimed:ginger"]))
         self.assertEqual(self.labels(3), ["P1", "claimed:dev-c"])  # set by hand, without a claim comment
@@ -214,7 +248,7 @@ class TestContributors(PendingCase):
 
     def test_the_jobs_and_their_guide_agree(self):
         jobs = pending_work.periodic_jobs()
-        self.assertEqual(jobs, {"security-reviewer": 3.5, "ux-reviewer": 3.5})
+        self.assertEqual(jobs, {"security-reviewer": {"days": 3.5, "admin": True}, "ux-reviewer": {"days": 3.5, "admin": False}})
         guide = (REPO_DIR / "docs" / "JOIN_WITH_AGENTS.md").read_text(encoding="utf-8")
         for role in (REPO_DIR / ".agents" / "agents").glob("*.md"):
             self.assertIn(f"`{role.stem}`", guide)

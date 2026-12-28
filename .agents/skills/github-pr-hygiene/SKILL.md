@@ -25,7 +25,7 @@ Repository: `sivaedupuganti/chilling-with-chai`.
 **Hard rule:** NEVER pick up an unlabeled or plain `bug`/`enhancement` issue. Only work on issues explicitly selected by the owner (`P0`, `P1`, `urgent`, `priority:high`, `prioritized`, or `needs-rework`).
 
 ## Claims
-Teams: `masala`, `ginger`, `cardamom`, or a contributor's GitHub login. Claims without a PR expire after 2 days. Set `CWC_TEAM` or pass `--team` before the command.
+Teams: `masala`, `ginger`, `cardamom`, or a contributor's GitHub login. Claims without a PR expire after 6 hours. Set `CWC_TEAM` or pass `--team` before the command.
 
 ```bash
 python3 scripts/release_pipeline.py --team <team> plan-fixes
