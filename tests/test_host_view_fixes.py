@@ -51,26 +51,24 @@ class TestHostViewFixesIssue49(unittest.TestCase):
         # Copy Join Link remains the primary invite action
         self.assertIn('id="btn-copy-link"', self.js)
 
-    def test_clear_host_game_switcher_above_fold_and_in_settings(self):
-        """Host lobby exposes a high-contrast Switch Game pill in the QR header and clear Try Another Game button."""
-        self.assertIn('class="qr-card-header"', self.js)
-        self.assertIn('class="btn-switch-game-pill" data-open-switch-game="true"', self.js)
-        self.assertIn('class="btn btn-switch-game-lobby" data-open-switch-game="true"', self.js)
-        self.assertIn("no QR re-scan needed", self.js)
-        # High-contrast styles in both light and dark mode
+    def test_host_game_switcher_stays_visible_outside_settings(self):
+        host = self.js.split("function renderHostLobby(", 1)[1].split("function renderTeamLobby(", 1)[0]
+        heading = host.index('class="host-lobby-heading"')
+        switcher = host.index('class="btn-switch-game-pill" data-open-switch-game="true"')
+        invite = host.index('class="host-lobby-invite panel-card"')
+        settings = host.index('id="host-lobby-settings"')
+        self.assertLess(heading, switcher)
+        self.assertLess(switcher, invite)
+        self.assertLess(invite, settings)
+        self.assertEqual(host.count('data-open-switch-game="true"'), 1)
+        self.assertIn("no QR re-scan needed", self.html)
         self.assertIn(".btn-switch-game-pill", self.css)
-        self.assertIn(".btn-switch-game-lobby", self.css)
         self.assertIn('html[data-theme="dark"] .btn-switch-game-pill', self.css)
-        self.assertIn('html[data-theme="dark"] .btn-switch-game-lobby', self.css)
 
-    def test_switch_game_is_a_separate_panel_from_settings(self):
-        """Issue #53: Try Another Game sits in its own panel, not among the current game's settings."""
-        settings = self.js.index('<div class="lobby-settings-actions">')
-        panel = self.js.index('<div class="panel-card switch-game-panel">')
-        button = self.js.index('class="btn btn-switch-game-lobby"')
-        self.assertLess(settings, panel)
-        self.assertLess(panel, button)
-        self.assertNotIn("switch-game", self.js[settings:panel].replace('class="panel-card switch-game-panel"', ""))
+    def test_host_lobby_defaults_to_closed_settings_and_restores_them_on_updates(self):
+        self.assertIn('<details id="host-lobby-settings" class="host-lobby-details panel-card">', self.js)
+        self.assertIn('querySelectorAll("details[id][open]")', self.js)
+        self.assertIn("details.open = true", self.js)
 
     def test_mobile_share_actions_avoid_orphan_grid_slot(self):
         """On mobile <= 640px, Copy Join Link spans full width for a balanced layout."""

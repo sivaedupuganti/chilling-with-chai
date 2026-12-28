@@ -56,6 +56,67 @@
     overflow-x: clip;
   }
 
+  .view-root:has(> .host-lobby) {
+    justify-content: flex-start;
+    padding-top: 8px;
+  }
+
+  .host-lobby {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+
+  .host-lobby > :not(.host-lobby-invite),
+  .host-lobby-invite {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .host-lobby .panel-card {
+    padding: 8px;
+  }
+
+  .host-lobby .host-lobby-details {
+    padding: 0;
+  }
+
+  .host-lobby-invite {
+    flex-direction: row;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .host-lobby-qr {
+    flex: 0 0 min(98px, 35%);
+  }
+
+  .host-lobby-invite-info {
+    align-self: stretch;
+    align-content: center;
+    justify-items: start;
+  }
+
+  .host-lobby-players {
+    max-height: 6.9rem;
+  }
+
+  .host-lobby-start {
+    position: fixed;
+    z-index: 20;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: 6px max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .host-lobby-start .btn {
+    min-height: 44px;
+    padding-block: 8px;
+  }
+
   /* Use minmax(0, 1fr) so long URLs/buttons never expand grid tracks past 100vw */
   .lobby-grid {
     grid-template-columns: minmax(0, 1fr);

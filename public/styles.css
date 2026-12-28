@@ -1151,6 +1151,186 @@ html[data-theme="dark"] .tint-indigo {
 /* =========================================================
    Lobby Layout
    ========================================================= */
+.host-lobby {
+  display: grid;
+  grid-template-columns: minmax(220px, 340px) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.host-lobby > :not(.host-lobby-invite) {
+  grid-column: 2;
+}
+
+.host-lobby-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.host-lobby-heading h1 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(1.12rem, 3vw, 1.8rem);
+  line-height: 1.2;
+}
+
+.host-lobby-heading .btn-switch-game-pill {
+  flex: none;
+  min-height: 36px;
+}
+
+.host-lobby .panel-card {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  gap: 8px;
+}
+
+.host-lobby-invite {
+  grid-column: 1;
+  grid-row: 1 / span 5;
+  align-items: center;
+  text-align: center;
+}
+
+.host-lobby-qr {
+  width: min(100%, 264px);
+}
+
+.host-lobby-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.host-lobby-invite-info {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.host-lobby-code {
+  font-family: var(--font-display);
+  letter-spacing: 0.12em;
+  font-size: clamp(1.8rem, 5vw, 2.8rem);
+  line-height: 1;
+}
+
+.host-lobby-roster-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.host-lobby-roster-head h2 {
+  font-size: 1rem;
+}
+
+.host-lobby-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 48%), 1fr));
+  gap: 5px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 7.5rem;
+  overflow-y: auto;
+}
+
+.host-lobby-player {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-inset);
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.host-lobby-player .avatar-dot {
+  width: 20px;
+  height: 20px;
+  font-size: 0.61rem;
+}
+
+.host-lobby-player-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-lobby-player .kick-btn {
+  width: 27px;
+  height: 27px;
+}
+
+.host-lobby-join {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.host-lobby-join .text-input {
+  flex: 1;
+  padding: 7px 9px;
+}
+
+.host-lobby-join button {
+  flex: none;
+}
+
+.host-lobby .host-lobby-details {
+  display: block;
+  padding: 0;
+}
+
+.host-lobby-details summary {
+  padding: 8px 12px;
+  min-height: 36px;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.host-lobby-details summary span {
+  font-weight: 500;
+}
+
+.host-lobby-details-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+
+.host-lobby-details-body .seg-buttons {
+  flex-wrap: wrap;
+}
+
+.host-lobby-start button {
+  width: 100%;
+}
+
+.host-lobby-start p {
+  margin: 4px 0 0;
+  text-align: center;
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
 .lobby-grid {
   display: grid;
   grid-template-columns: minmax(280px, 360px) 1fr;
@@ -2321,13 +2501,6 @@ html[data-theme="dark"] .winner-recap-preview {
   font-size: 0.9rem;
 }
 
-.lobby-settings-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-}
-
 .btn-switch-game-pill {
   display: inline-flex;
   align-items: center;
@@ -2354,72 +2527,14 @@ html[data-theme="dark"] .winner-recap-preview {
   outline: none;
 }
 
-.btn-switch-game-lobby {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 11px 16px;
-  border-radius: var(--radius-md);
-  font-size: 0.92rem;
-  font-weight: 700;
-  background: var(--primary-soft);
-  color: var(--primary);
-  border: 1.5px solid var(--primary-border);
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.btn-switch-game-lobby:hover,
-.btn-switch-game-lobby:focus-visible {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #ffffff;
-  outline: none;
-}
-
-/* Host lobby: switching games is its own panel, separate from the current game's settings */
-.panel-card.switch-game-panel {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-}
-
-.switch-game-panel > div {
-  flex: 1 1 220px;
-}
-
-.switch-game-panel h2 {
-  margin-bottom: 4px;
-}
-
-.switch-game-hint {
-  margin: 0;
-  font-size: 0.86rem;
-  line-height: 1.4;
-  color: var(--text-muted);
-}
-
-@media (max-width: 640px) {
-  .switch-game-panel .btn-switch-game-lobby {
-    width: 100%;
-  }
-}
-
-html[data-theme="dark"] .btn-switch-game-pill,
-html[data-theme="dark"] .btn-switch-game-lobby {
+html[data-theme="dark"] .btn-switch-game-pill {
   background: rgba(129, 140, 248, 0.18);
   border-color: rgba(129, 140, 248, 0.48);
   color: #e0e7ff;
 }
 
 html[data-theme="dark"] .btn-switch-game-pill:hover,
-html[data-theme="dark"] .btn-switch-game-pill:focus-visible,
-html[data-theme="dark"] .btn-switch-game-lobby:hover,
-html[data-theme="dark"] .btn-switch-game-lobby:focus-visible {
+html[data-theme="dark"] .btn-switch-game-pill:focus-visible {
   background: #4f46e5;
   border-color: #818cf8;
   color: #ffffff;
