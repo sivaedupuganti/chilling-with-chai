@@ -16,7 +16,7 @@ export CWC_TEAM_NAME="Clove"        # pick your own team name
 git config user.name "Team Clove"   # the same name on your commits
 ```
 
-**Pick a team name**, such as "Clove", and use it for all your agents. Claims, PRs and reviews then show it, for example "Team Clove (@your-github-login)". You don't register it. It is up to 30 letters, digits, spaces or hyphens, and not one of the project's own teams (Masala, Ginger, Cardamom) or "Admin". The claim itself belongs to your GitHub account.
+**Pick a team name**, such as "Clove", and use it for all your agents. Claims, PRs and reviews then show it, for example "Team Clove (@your-github-login)". You don't register it. It is up to 30 letters, digits, spaces or hyphens, and not one of the project's own teams (Masala, Ginger, Cardamom) or "Admin". A claim belongs to your GitHub account and team name together, so teams that share an account need different names.
 
 `gh` adds the original as `upstream`. Update from `upstream/main` before every run, because the rules change.
 
@@ -26,7 +26,7 @@ Then give your agent one of the prompts below, once or on any schedule you like.
 
 > Update from upstream/main. Read AGENTS.md and .agents/agents/issue-fixer.md. Look at the page of pending work and run `python3 scripts/release_pipeline.py plan-fixes`. Take one issue: claim it with `claim --issues N` and go on only if that worked. Create the branch `fix/issue-N` from upstream/main, fix the issue, run the local checks, push to my fork, and open the PR with `open-pr --head <my-login>:fix/issue-N`. Also look at my open PRs: answer review findings and fix what was sent back.
 
-- You can pick any issue with a priority. You hold at most 2 at a time.
+- You can pick any issue with a priority. Each team holds at most 2 at a time, and one GitHub account at most 6, however many team names it uses.
 - To claim by hand, comment `/claim Team Clove` on the issue, with your team name.
 - A claim without a PR expires after 6 hours. To give an issue back sooner, comment `/unclaim`.
 - For your first PR, somebody reads it before GitHub runs its tests.

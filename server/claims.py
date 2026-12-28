@@ -23,6 +23,8 @@ _TEAM_NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 -]{0,28}[A-Za-z0-9])?")
 # GitHub author_association values that mean "can push to this repository".
 WRITE_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 MAX_ISSUES_PER_PR = 3
+# Open issues one contributor account may hold, however many team names it uses.
+MAX_CLAIMS_PER_ACCOUNT = 6
 # Comments posted by a workflow of this repository. Only GitHub can post under this name.
 WORKFLOW_LOGIN = "github-actions[bot]"
 
