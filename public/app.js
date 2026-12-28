@@ -410,6 +410,12 @@ function bindGlobalEvents() {
       openSwitchGameModal();
       return;
     }
+    const nextBtn = e.target.closest?.("[data-next-game]");
+    if (nextBtn) {
+      nextBtn.disabled = true;
+      submitSwitchGame(nextBtn.getAttribute("data-next-game"), nextBtn);
+      return;
+    }
     const pickBtn = e.target.closest?.("[data-switch-game-id]");
     if (pickBtn) {
       const gameId = pickBtn.getAttribute("data-switch-game-id");

@@ -254,17 +254,11 @@ function renderCodenamesPlay(room) {
            <strong>${cn.winner === "red" ? "🔴 Red Team Wins!" : "🔵 Blue Team Wins!"}</strong>
            <span>${cn.winReason === "assassin" ? " — The other team hit the Assassin card ☠️!" : isTelugu ? " — Found all their Telugu words!" : " — Found all their words!"}</span>
          </div>
-         <div class="cn-win-btns">
-           ${
-             room.isHost
-               ? `<button id="cn-new-board" class="btn btn-gold btn-sm">New Board →</button>
-                  <button id="cn-back-lobby" class="btn btn-ghost btn-sm">Teams Lobby</button>
-                  <button type="button" class="btn btn-teal btn-sm" data-open-switch-game="true">🔄 Try Another Game</button>`
-               : `<span class="pill pill-round">Waiting for host...</span>`
-           }
-         </div>
        </div>
-       ${renderAfterGame(room)}`
+       ${renderAfterGame(room, {
+         playAgain: `<button id="cn-new-board" class="btn btn-gold btn-lg">Play Again</button>`,
+         extra: `<button id="cn-back-lobby" class="btn btn-ghost btn-sm">Teams Lobby</button>`,
+       })}`
     : canSeeKey
     ? `<div class="cn-role-banner cn-banner-spymaster">
          <strong>🔑 SPYMASTER KEY VIEW</strong>

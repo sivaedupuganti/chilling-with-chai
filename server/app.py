@@ -622,7 +622,27 @@ def _maybe_record_game_completed(room: Dict) -> None:
 
 def room_view(room: Dict, viewer_id: str) -> Dict:
     """The room as this browser may see it. Everything sent to a browser goes through here."""
-    return hide_keys(room, serialize_room_for_client(room, viewer_id), viewer_id)
+    view = serialize_room_for_client(room, viewer_id)
+    if room["phase"] == Phases.FINISHED and viewer_id == room["hostId"]:
+        view["nextGame"] = suggest_next_game(room)
+    return hide_keys(room, view, viewer_id)
+
+
+def suggest_next_game(room: Dict) -> Optional[Dict]:
+    """One game the people in the room can play next, preferably one they haven't just played."""
+    players = len(room.get("players") or [])
+    current = str(room.get("gameId") or "")
+    fits = [
+        g for g in store.list_public_games()
+        if g["id"] != current
+        and g["template"] != "bubble-pop"
+        # Don't offer a Telugu word game to a room that wasn't playing in Telugu.
+        and (current.startswith("telugu-") or not g["id"].startswith("telugu-"))
+        and int(g.get("minPlayers") or 2) <= players <= int(g.get("maxPlayers") or 40)
+    ]
+    recent = set(room.get("recentGames") or [])
+    pick = next((g for g in fits if g["id"] not in recent), fits[0] if fits else None)
+    return {"id": pick["id"], "title": pick["title"], "icon": pick["icon"]} if pick else None
 
 
 # What still works while a game waits for more players.
