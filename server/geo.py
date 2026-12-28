@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import mmap
 import os
+import re
 import struct
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -134,6 +135,8 @@ def lookup(ip: str) -> Tuple[str, str, str]:
         record = database.get(address.packed) if database else None
         if not isinstance(record, dict):
             return UNKNOWN
-        return tuple(str(record.get(key) or "").replace("|", " ").strip()[:60] for key in ("country_code", "state1", "city"))  # type: ignore[return-value]
+        country, region, city = (str(record.get(key) or "").replace("|", " ").strip() for key in ("country_code", "state1", "city"))
+        city = re.sub(r"\s*\(.*$", "", city)  # "London (Shadwell)" names a neighbourhood: keep the city only
+        return country[:60], region[:60], city[:60]
     except Exception:  # a lookup must never get in the way of a visit or a game
         return UNKNOWN

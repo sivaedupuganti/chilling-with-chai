@@ -43,7 +43,7 @@ def _table(days: Dict, wanted: Iterable[str], depth: int) -> List[Dict]:
 
     shown: Dict[Tuple[str, ...], Dict[str, int]] = {}
     for place, total in totals.items():
-        if depth > 1 and place[-1] and busiest[place] < MIN_DEVICES:
+        if depth > 1 and any(place[1:]) and busiest[place] < MIN_DEVICES:
             place = (place[0],) + ("Other",) * (depth - 1)
         row = shown.setdefault(place, dict.fromkeys(COUNTS, 0))
         for name in COUNTS:

@@ -50,6 +50,12 @@ class LookupTests(unittest.TestCase):
                 for ip in ("200.1.1.1", "10.0.0.1", "127.0.0.1", "", "nonsense"):
                     self.assertEqual(geo.lookup(ip), geo.UNKNOWN)
 
+    def test_a_neighbourhood_is_counted_as_its_city(self):
+        with tempfile.TemporaryDirectory() as folder:
+            write_database(folder, {"country_code": "GB", "city": "London (Shadwell)"})
+            with mock.patch.dict(os.environ, {"GEO_DATA_DIR": folder}):
+                self.assertEqual(geo.lookup(PUBLIC_IP), ("GB", "", "London"))
+
     def test_missing_or_broken_database_is_unknown(self):
         with tempfile.TemporaryDirectory() as folder:
             with mock.patch.dict(os.environ, {"GEO_DATA_DIR": folder}):
@@ -79,6 +85,11 @@ class TotalsTests(unittest.TestCase):
             places.add(days, day, ("US", "Ohio", "Home"), "", visits=1, devices=1)
         tables = places.report(days, keys)["periods"]["7d"]
         self.assertEqual([r["city"] for r in tables["cities"]], ["Other"])
+
+    def test_a_small_city_without_a_region_is_hidden(self):
+        days = {}
+        places.add(days, "2026-12-01", ("US", "", "Tiny"), "", devices=1)
+        self.assertNotIn("Tiny", json.dumps(places.report(days, ["2026-12-01"])))
 
     def test_unknown_and_old_days(self):
         days = {"2026-01-01": {"US||": {"visits": 1}}}
@@ -145,6 +156,11 @@ class ServerTests(unittest.TestCase):
         self._post("/api/track", {"event": "visit", "visitorId": "robot-visitor-1"}, agent="HeadlessChrome/1")
         self.assertNotIn("dailyPlaces", store_module.store.data.get("growthAnalytics", {}))
 
+    def test_health_checkers_are_left_out_and_a_cubot_phone_is_not(self):
+        for agent in ("", "GoogleHC/1.0", "kube-probe/1.30", "Go-http-client/1.1", "Googlebot/2.1", "WhatsApp/2.2"):
+            self.assertTrue(app._AUTOMATED_AGENT.search(agent), agent)
+        self.assertFalse(app._AUTOMATED_AGENT.search("Mozilla/5.0 (Linux; Android 13; CUBOT P80) Chrome/120"))
+
     def test_a_ban_is_logged_without_the_address(self):
         output = io.StringIO()
         guard = AbuseGuard()
@@ -157,7 +173,7 @@ class ServerTests(unittest.TestCase):
     def test_privacy_page_says_what_is_counted(self):
         with urllib.request.urlopen(self.base + "/privacy", timeout=10) as response:
             page = response.read().decode()
-        for words in ("What we count", "for 30 days", "db-ip.com"):
+        for words in ("What we count", "for 30 days", "for 90 days", "vote you cast", "db-ip.com"):
             self.assertIn(words, page)
 
 

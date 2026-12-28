@@ -15,6 +15,7 @@ import socket
 import sys
 import threading
 import time
+import traceback
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -601,7 +602,10 @@ def get_base_url(host_header: Optional[str], forwarded_proto: Optional[str] = No
     return f"{proto}://{host}"
 
 
-_AUTOMATED_AGENT = re.compile(r"bot\b|crawl|spider|headless|lighthouse|python-|curl/", re.I)
+_AUTOMATED_AGENT = re.compile(
+    r"^$|(?<!cu)bot\b|crawl|spider|headless|lighthouse|python-|curl/|go-http-client|googlehc|kube-probe|cloud-scheduler|^whatsapp/",
+    re.I,
+)
 
 
 def _counts_toward_analytics(room: Dict) -> bool:
@@ -2505,6 +2509,13 @@ class ArcadeHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
     daemon_threads = True
     allow_reuse_address = True
+
+    def handle_error(self, request, client_address):
+        """The default report of a failed request names the peer. The logs never hold an address."""
+        error = sys.exc_info()[1]
+        if not isinstance(error, ConnectionError):
+            print(f"[server] request failed: {type(error).__name__}", file=sys.stderr, flush=True)
+            traceback.print_exc()
 
 
 def run_server():
