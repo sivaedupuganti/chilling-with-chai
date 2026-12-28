@@ -370,7 +370,7 @@ function updateTopbar() {
     const themeBtn = document.getElementById("btn-theme");
     if (inRoom) {
       actions.insertBefore(muteBtn, themeBtn);
-      actions.insertBefore(ingameFeedback, leaveBtn.parentElement);
+      actions.append(ingameFeedback);
     } else {
       actions.insertBefore(ingameFeedback, rulesBtn);
       actions.insertBefore(themeBtn, muteBtn);

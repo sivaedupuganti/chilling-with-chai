@@ -307,10 +307,10 @@ function renderRulesModal() {
 
 let leaveModalOpener = null;
 
-function openLeaveModal() {
+function openLeaveModal(opener) {
   const modal = document.getElementById("leave-modal");
   if (!state.room || !modal) return;
-  leaveModalOpener = document.activeElement;
+  leaveModalOpener = opener;
   updateLeaveModal();
   modal.classList.remove("hidden");
   document.getElementById("btn-stay")?.focus();

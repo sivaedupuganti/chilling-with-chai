@@ -358,9 +358,9 @@ function bindGlobalEvents() {
     if (e.relatedTarget && !isInRoomMenu(e.relatedTarget)) closeRoomMenu();
   });
 
-  document.getElementById("btn-home")?.addEventListener("click", () => {
+  document.getElementById("btn-home")?.addEventListener("click", (event) => {
     if (state.room) {
-      openLeaveModal();
+      openLeaveModal(event.currentTarget);
       return;
     }
     stopBubbleGame();
@@ -489,9 +489,9 @@ function bindGlobalEvents() {
     updateTopbar();
   });
 
-  document.getElementById("btn-leave")?.addEventListener("click", () => {
-    closeRoomMenu(true);
-    openLeaveModal();
+  document.getElementById("btn-leave")?.addEventListener("click", (event) => {
+    closeRoomMenu();
+    openLeaveModal(event.currentTarget);
   });
   document.querySelectorAll("[data-close-leave]").forEach((el) => el.addEventListener("click", closeLeaveModal));
   document.getElementById("btn-confirm-leave")?.addEventListener("click", async () => {

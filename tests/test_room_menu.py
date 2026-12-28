@@ -17,9 +17,16 @@ class TestRoomMenu(unittest.TestCase):
         actions = header.split('<div id="room-menu-actions"', 1)[1].split('<div id="connection-status"', 1)[0]
         self.assertCountEqual(
             re.findall(r'<button\b[^>]*\bid="([^"]+)"', actions),
-            ["btn-edit-name", "btn-rules", "btn-mute", "btn-theme", "btn-ingame-feedback", "btn-leave"],
+            ["btn-edit-name", "btn-rules", "btn-mute", "btn-theme", "btn-ingame-feedback"],
         )
         self.assertRegex(header, r'id="connection-status"[^>]+role="status"')
+
+    def test_leave_button_is_labeled_and_precedes_the_room_menu(self):
+        header = INDEX_HTML.split('<header id="topbar"', 1)[1].split("</header>", 1)[0]
+        leave_button = re.search(r'<button\b[^>]*\bid="btn-leave"[^>]*>Leave</button>', header)
+        self.assertIsNotNone(leave_button)
+        self.assertIn('aria-label="Leave room"', leave_button[0])
+        self.assertLess(leave_button.start(), header.index('id="btn-room-menu"'))
 
 
 if __name__ == "__main__":
