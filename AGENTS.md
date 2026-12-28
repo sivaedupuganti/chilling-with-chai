@@ -48,7 +48,7 @@ Two steps are only Admin's (the repository owner):
 2. **Approve a version for Production** on GitHub. Never approve, reject or bypass this, and never change the settings that protect `main` and the `production` environment.
 
 ## Working as Several Teams (Mandatory)
-The project's teams (Masala, Ginger, Cardamom) work next to contributors and their agents. Contributors: start with [`docs/JOIN_WITH_AGENTS.md`](docs/JOIN_WITH_AGENTS.md). What waits for somebody is on the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work).
+The project's team (Masala) works next to contributors and their agents, including Teams Ginger and Cardamom. Contributors: start with [`docs/JOIN_WITH_AGENTS.md`](docs/JOIN_WITH_AGENTS.md). What waits for somebody is on the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work).
 
 Say who you are: `export CWC_TEAM=ginger`, or `release_pipeline.py --team ginger <command>`. A contributor's name is their GitHub login, and they also pick a team name to show: `export CWC_TEAM_NAME="Clove"`, and commit as "Team Clove".
 
@@ -81,4 +81,4 @@ One agent may play several of these roles in a run, except that nobody checks th
 | Try the PR and merge it | `goal-validator` | `multiplayer-qa`, `release-pipeline` |
 
 - **An issue that changes what players see** needs a design note before the work starts. If it has none, the team that claimed it writes one with `product-designer`.
-- **Workflows (`scripts/workflows/`):** `fix_and_stage_workflow.py` (Team Ginger's schedule: claims, fixes and opens PRs)
+- **Workflows (`scripts/workflows/`):** `fix_and_stage_workflow.py` (Team Ginger's schedule, by the contributor rules: claims, fixes and opens PRs from a fork)

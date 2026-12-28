@@ -291,7 +291,8 @@ class TestContributors(PendingCase):
 
     def test_team_names_that_may_not_be_used(self):
         self.assertEqual(claims.team_name("  night   owls "), "Team Night owls")
-        for bad in ("", "Masala", "Team ginger", "Admin team", "@someone", "a`b", "x" * 31, "Team <b>"):
+        self.assertEqual(claims.team_name("ginger"), "Team Ginger")
+        for bad in ("", "Masala", "Team masala", "Admin team", "@someone", "a`b", "x" * 31, "Team <b>"):
             self.assertEqual(claims.team_name(bad), "", bad)
         self.svc.issues = {3: make_issue(3, "P1")}
         self.assertEqual(self.run_as("dev-a", "--team-name", "Masala", "claim", "--issues", "3")[0], 1)

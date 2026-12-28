@@ -2,14 +2,17 @@
 
 Run via `run_workflow(ScriptPath="/Users/sivaedupuganti/agyexplore/GreatMinds/scripts/workflows/fix_and_stage_workflow.py", Args={...})`.
 
-It ends at open PRs. An agent from another team checks and merges them, `main` goes to Staging by
-itself, and the owner approves each version for Production (docs/RELEASE_PROCESS.md).
+It works by the contributor rules (docs/JOIN_WITH_AGENTS.md): `gh` is signed in as the contributor, claims
+are made with `/claim`, branches are pushed to that account's fork and PRs are opened from it. It ends at open
+PRs. The project's checker judges and merges them, `main` goes to Staging by itself, and the owner approves
+each version for Production (docs/RELEASE_PROCESS.md).
 `issue-triager` ONLY chooses amongst issues the owner prioritized, and every chosen issue is claimed
 for this team before any work starts.
 
 Optional Args:
-  team (str, default "ginger"):        Team running this workflow (ginger, masala or cardamom)
-  max_parallel (int, default 3):       Max owner-prioritized issues to fix concurrently
+  login (str, default "dobbybud"):     GitHub account that `gh` is signed in as
+  team_name (str, default "Ginger"):   Team name shown on claims, PRs and commits
+  max_parallel (int, default 2):       Max owner-prioritized issues to fix concurrently (a team holds at most 2)
   issues (str, default ""):            Optional explicit comma-separated issue numbers
   repo (str):                          GitHub repo slug (default: sivaedupuganti/chilling-with-chai)
 """
@@ -18,11 +21,32 @@ import json
 import subprocess
 from pathlib import Path
 
-max_parallel = int(args.get("max_parallel", 3) or 3)
-team = str(args.get("team", "ginger") or "ginger").strip().lower()
+max_parallel = min(int(args.get("max_parallel", 2) or 2), 2)
+login = str(args.get("login", "dobbybud") or "dobbybud").strip().lower()
+team_name = str(args.get("team_name", "Ginger") or "Ginger").strip()
 explicit_issues = str(args.get("issues", "") or "").strip()
 repo = str(args.get("repo", "sivaedupuganti/chilling-with-chai") or "sivaedupuganti/chilling-with-chai")
-pipeline_cmd = ["python3", "scripts/release_pipeline.py", "--repo", repo, "--team", team]
+pipeline_cmd = ["python3", "scripts/release_pipeline.py", "--repo", repo, "--team", login, "--team-name", team_name]
+commit_as = f"git -c user.name='Team {team_name}' commit"
+
+
+def remote_for(slug: str) -> str:
+    """The git remote of this clone that points at `slug`, or an empty string."""
+    for line in subprocess.check_output(["git", "remote", "-v"], text=True).splitlines():
+        name, url = line.split()[:2]
+        path = url.lower().removesuffix(".git")
+        if path.endswith((f"/{slug}".lower(), f":{slug}".lower())):
+            return name
+    return ""
+
+
+signed_in = subprocess.check_output(["gh", "api", "user", "-q", ".login"], text=True).strip().lower()
+if signed_in != login:
+    raise SystemExit(f"gh is signed in as {signed_in}, not {login}. Sign in as {login} and run again.")
+base = remote_for(repo)
+fork = remote_for(f"{login}/{repo.split('/')[-1]}")
+if not base or not fork:
+    raise SystemExit(f"This clone needs remotes for {repo} and for your fork. Run: gh repo fork {repo} --remote")
 
 
 def load_agent_persona(name: str) -> str:
@@ -89,7 +113,7 @@ else:
 
         triager_prompt = (
             f"{load_agent_persona('issue-triager')}\n\n"
-            f"You work for team `{team}`. Candidate issues (your own claims and unclaimed owner-prioritized issues; strictly choose ONLY from this list, up to {max_parallel}):\n"
+            f"You work for Team {team_name}. Candidate issues (your own claims and unclaimed owner-prioritized issues; strictly choose ONLY from this list, up to {max_parallel}):\n"
             f"{json.dumps(candidate_issues, indent=2)}\n\n"
             f"Inspect each candidate's full description/comments via `gh issue view`, predict touched files, "
             f"select up to {max_parallel} highest-priority conflict-free issues, and return the selection via `finish`."
@@ -120,8 +144,6 @@ else:
             log(f"Claim #{num}: {(claim.stdout + claim.stderr).strip()}")
             if claim.returncode != 0:
                 continue
-            if item.get("paused"):
-                subprocess.run(pipeline_cmd + ["resume", "--issues", num], check=True)
             claimed_issues.append(item)
         selected_issues = claimed_issues
 
@@ -184,7 +206,7 @@ else:
                 rework_note = (
                     f"IMPORTANT: PR #{item['fixPr']} for this issue is already open but cannot be merged yet. Read its "
                     f"comments (`gh pr view {item['fixPr']} --repo {repo} --comments`), check out its branch `{branch}`, merge "
-                    f"`origin/main` if it conflicts, and fix the cause. In Turn 2 push to that same branch, remove the PR's `needs-rework` label if it has one, and return PR "
+                    f"`{base}/main` if it conflicts, and fix the cause. In Turn 2 push to that same branch on `{fork}`, answer on the PR, and return PR "
                     f"#{item['fixPr']}. Do NOT open a new PR.\n"
                 )
 
@@ -204,10 +226,10 @@ else:
                     + rework_note
                     + "\nSteps:\n"
                     + f"1. Read full issue & comments (`gh issue view {num} --repo {repo} --comments`).\n"
-                    + f"2. `git fetch origin main` and create `{branch}` cleanly off `origin/main` (use `{branch}-r2` if remote branch exists from a rejected PR; if it holds your team's own unfinished work without a PR, continue on it).\n"
+                    + f"2. `git fetch {base} main` and create `{branch}` cleanly off `{base}/main` (use `{branch}-r2` if `{fork}` has that branch from a rejected PR; if it holds your team's own unfinished work without a PR, continue on it).\n"
                     + "3. Implement minimal clean fix + unit tests.\n"
                     + "4. Pass the local checks: `STAGING_URL=\"\" python3 -m unittest discover -s tests -q`, `python3 scripts/validate_gameplay.py --in-process`.\n"
-                    + f"5. Commit locally (`Fixes #{num}`) and return `filesChanged` + concise `diffSummary` (including `git diff --stat origin/main...HEAD` and key logic changes) via `finish`."
+                    + f"5. Commit locally with `{commit_as}` (`Fixes #{num}`) and return `filesChanged` + concise `diffSummary` (including `git diff --stat {base}/main...HEAD` and key logic changes) via `finish`."
                 )
                 t1 = await fixer(t1_prompt, turn1_schema)
                 if t1.get("status") != "ready_for_review" or not t1.get("checksPassed"):
@@ -242,8 +264,8 @@ else:
                 if review.get("approved"):
                     t2_prompt = (
                         f"Turn 2 — Peer review APPROVED ({review.get('notes', 'ok')}).\n"
-                        f"Push branch `{t1.get('branch', branch)}` to `origin` and open a PR that is ready for review (not a draft) via "
-                        f"`python3 scripts/release_pipeline.py --team {team} open-pr --head {t1.get('branch', branch)} --title '...' --body-file <file>` "
+                        f"Push branch `{t1.get('branch', branch)}` to `{fork}` and open a PR that is ready for review (not a draft) via "
+                        f"`python3 scripts/release_pipeline.py --team {login} --team-name '{team_name}' open-pr --head {login}:{t1.get('branch', branch)} --title '...' --body-file <file>` "
                         f"with `Fixes #{num}` in the body. Return PR number, URL, and summary via `finish`."
                     )
                 else:
@@ -252,7 +274,8 @@ else:
                         f"Turn 2 — Peer review requested fixes before opening the PR:\n{must_fix_lines}\n"
                         f"Notes: {review.get('notes', '')}\n\n"
                         f"Apply every requested fix, re-run the local checks (`unittest` + `validate_gameplay.py --in-process`), "
-                        f"commit, push `{t1.get('branch', branch)}` to `origin`, and open the PR ready for review, not as a draft (`Fixes #{num}`). "
+                        f"commit with `{commit_as}`, push `{t1.get('branch', branch)}` to `{fork}`, and open the PR ready for review, not as a draft (`Fixes #{num}`), "
+                        f"with `python3 scripts/release_pipeline.py --team {login} --team-name '{team_name}' open-pr --head {login}:{t1.get('branch', branch)}`. "
                         f"Return PR number, URL, and summary via `finish`."
                     )
                 return await fixer(rework_note + t2_prompt, turn2_schema)

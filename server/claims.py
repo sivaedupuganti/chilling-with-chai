@@ -43,7 +43,7 @@ def team_name(raw: str) -> str:
     name = " ".join(str(raw or "").split())
     if name.lower().startswith("team "):
         name = name[5:]
-    reserved = {*TEAMS, "admin"}
+    reserved = {"masala", "admin"}  # Ginger and Cardamom work as contributors and keep their names
     if not _TEAM_NAME_RE.fullmatch(name) or reserved & set(re.split(r"[ -]+", name.lower())):
         return ""
     return f"Team {name[0].upper()}{name[1:]}"
