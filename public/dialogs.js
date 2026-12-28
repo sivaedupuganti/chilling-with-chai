@@ -390,6 +390,7 @@ async function submitSwitchGame(gameId, btnEl) {
     if (!ok) {
       showToast(data?.message || data?.error || "Could not switch game.", true);
       listEl?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+      if (btnEl) btnEl.disabled = false;
       return;
     }
     closeSwitchGameModal();
@@ -398,6 +399,7 @@ async function submitSwitchGame(gameId, btnEl) {
     }
   } catch {
     showToast("Connection hiccup — could not switch game.", true);
+    if (btnEl) btnEl.disabled = false;
     listEl?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
   }
 }

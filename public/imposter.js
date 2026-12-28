@@ -402,6 +402,18 @@ function renderImposterPlay(room) {
         <div class="imp-result-badge">${crewWon ? "🎉 CREW WINS!" : imp.winReason === "imposter_stole_win" ? "😱 IMPOSTER STOLE THE WIN!" : "🕵️ IMPOSTER WINS!"}</div>
         <h2>${esc(reasonMap[imp.winReason] || "Round Complete!")}</h2>
 
+        ${
+          isFinished && (room.winners || []).length
+            ? `<div class="imp-match-winner">🏆 Match Champion: <strong>${esc(room.winners.map((w) => w.name).join(" & "))}</strong> (${room.winners[0].score} pts)</div>`
+            : ""
+        }
+
+        ${
+          isFinished
+            ? renderAfterGame(room, { playAgain: `<button id="imp-reset-btn" class="btn btn-gold btn-lg">Play Again</button>` })
+            : ""
+        }
+
         <div class="imp-reveal-grid">
           <div class="imp-reveal-box">
             <div class="imp-reveal-label">Secret Word</div>
@@ -437,23 +449,18 @@ function renderImposterPlay(room) {
         }
 
         ${
-          isFinished && (room.winners || []).length
-            ? `<div class="imp-match-winner">🏆 Match Champion: <strong>${esc(room.winners.map((w) => w.name).join(" & "))}</strong> (${room.winners[0].score} pts)</div>`
-            : ""
+          isFinished
+            ? ""
+            : `<div class="imp-result-actions">
+                 ${
+                   room.isHost
+                     ? `<button id="imp-next-round-btn" class="btn btn-gold btn-lg">Next Round →</button>
+                        <button id="imp-reset-btn" class="btn btn-ghost">Back to Lobby</button>`
+                     : `<div class="imp-wait-note">Waiting for Host to start the next round…</div>`
+                 }
+               </div>`
         }
-
-        <div class="imp-result-actions">
-          ${
-            room.isHost
-              ? isFinished
-                ? `<button id="imp-reset-btn" class="btn btn-gold btn-lg">Play Again →</button>`
-                : `<button id="imp-next-round-btn" class="btn btn-gold btn-lg">Next Round →</button>
-                   <button id="imp-reset-btn" class="btn btn-ghost">Back to Lobby</button>`
-              : `<div class="imp-wait-note">Waiting for Host to start the next round…</div>`
-          }
-        </div>
       </div>
-      ${isFinished ? renderAfterGame(room) : ""}
 
       <div class="panel-card">
         <h3>Scoreboard</h3>

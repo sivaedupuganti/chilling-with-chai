@@ -2028,8 +2028,78 @@ html[data-theme="dark"] .btn-sms:hover {
   gap: 12px;
 }
 
-.winner-share-actions .btn-whatsapp {
-  flex: 1 1 100%;
+.after-share {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.more-share summary,
+.all-scores summary {
+  cursor: pointer;
+  padding: 8px;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.all-scores {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.play-next {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.top-scores {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 6px 14px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+}
+
+.top-scores li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.top-scores span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* What's next has to be on the first screen of a phone. */
+@media (max-width: 600px) {
+  .finished-stack {
+    gap: 10px;
+  }
+
+  .finished-stack .victory-card {
+    gap: 4px;
+    padding: 12px 14px;
+  }
+
+  .finished-stack .crown {
+    font-size: 2.2rem;
+  }
+
+  .finished-stack .winner-title {
+    font-size: 1.6rem;
+  }
+
+  .finished-stack .victory-stat {
+    font-size: 0.85rem;
+  }
 }
 
 .after-game {
