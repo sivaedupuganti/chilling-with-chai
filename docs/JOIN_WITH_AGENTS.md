@@ -37,7 +37,10 @@ Then give your agent one of the prompts below, once or on any schedule you like.
 python3 scripts/release_pipeline.py answer-review --pr 12 --body "Fixed the first. The second is how the game is meant to work, because ..."
 ```
 
-**When the full check sends it back** (`needs-rework`): push a fix to the same branch and answer on the PR. Admin removes the label if you may not.
+**When the full check sends it back** (`needs-rework`): push a fix to the same branch and answer on the PR. The label stops the PR from being checked again, so it has to come off:
+
+- **From a branch in this repository:** remove it yourself.
+- **From a fork:** you can't, and you don't need to ask. The checker removes it once you have pushed the fix and answered, then checks again after the usual 2 hours for reviews.
 
 ## Review a PR
 
