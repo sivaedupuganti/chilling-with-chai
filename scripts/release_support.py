@@ -199,7 +199,9 @@ def _active_claim_comments(repo: str, number: int) -> List[Dict[str, Any]]:
     return active
 
 
-def claim_issue(repo: str, number: int, owner: str, work_branch: str = "", files: str = "") -> Tuple[bool, str]:
+def claim_issue(
+    repo: str, number: int, owner: str, work_branch: str = "", files: str = "", team_name: str = ""
+) -> Tuple[bool, str]:
     """Claim an issue. If several callers try at once, the earliest claim comment wins."""
 
     def holder() -> Dict[str, Any]:
@@ -214,7 +216,8 @@ def claim_issue(repo: str, number: int, owner: str, work_branch: str = "", files
     if current["owner"]:
         return False, f"Issue #{number} is held by {current['label']}."
 
-    lines = [f"<!-- claim:{owner} -->\nClaimed by {TEAMS.get(owner, '@' + owner)}."]
+    who = TEAMS.get(owner) or (f"{team_name} (@{owner})" if team_name else f"@{owner}")
+    lines = [f"<!-- claim:{owner} -->\nClaimed by {who}."]
     if work_branch:
         lines.append(f"Working branch: `{work_branch}`.")
     if files:

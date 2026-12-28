@@ -41,7 +41,7 @@ Open `http://localhost:3000` (or the LAN URL printed in your terminal to test on
 
 1. **Issue selection:** Look for open issues labeled `P0`, `P1`, `urgent`, `priority:high`, `prioritized`, or `needs-rework` (avoid issues labeled `needs-human`, which are paused for owner review).
 2. **Read all comments first:** Issues labeled `needs-rework` were sent back with exact feedback — every comment is a mandatory requirement.
-3. **Claim it before you start:** Comment `/claim` on the issue. It gets a `claimed:<your-name>` tag, and nobody else will work on it. You can hold 2 at a time, and a claim without a PR expires after 6 hours. Comment `/unclaim` to give one back. Issues that already have a `claimed:` tag or an assignee are taken.
+3. **Claim it before you start:** Pick a team name and comment `/claim Team <name>` on the issue. It gets a `claimed:<your-name>` tag, and nobody else will work on it. You can hold 2 at a time, and a claim without a PR expires after 6 hours. Comment `/unclaim` to give one back. Issues that already have a `claimed:` tag or an assignee are taken.
 4. **Create an independent branch from `origin/main`:**
    ```bash
    git fetch origin main
