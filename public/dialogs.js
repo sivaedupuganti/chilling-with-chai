@@ -114,7 +114,7 @@ const GAME_RULES_CATALOG = [
     match: (id, tpl) => id === "great-minds" || id === "word-blitz" || tpl === "blank-slate",
     icon: "🧠",
     badgeClass: "badge-card",
-    title: "Same Answer",
+    title: "Think Alike",
     summary: `Fill in the blank. ${MATCH_POINTS_RULE}`,
     details: ["Write one word in secret. Small typos can still match."],
     host: [

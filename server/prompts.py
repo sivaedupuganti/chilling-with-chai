@@ -1,4 +1,4 @@
-"""Curated fill-in-the-blank cue cards for Same Answer."""
+"""Curated fill-in-the-blank cue cards for Think Alike."""
 
 import random
 import time

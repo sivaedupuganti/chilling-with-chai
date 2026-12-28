@@ -646,7 +646,7 @@ def verify_postflight(client: ArcadeClient, report: ValidationReport, verbose: b
 
 
 # ---------------------------------------------------------------------------
-# 1. Same Answer (blank-slate)
+# 1. Think Alike (blank-slate)
 # ---------------------------------------------------------------------------
 
 
@@ -665,7 +665,7 @@ def validate_great_minds(client: ArcadeClient, report: ValidationReport, timeout
             st_prev, prev = client.get_json(f"/api/room/preview?code={code}")
             require(st_prev == 200 and prev.get("exists") is True and prev.get("playerCount") == 4, f"preview mismatch: {prev}")
             sess.connect_sse([p1, p2, p3, p4, tv])
-            require(sess.state(p2)["gameTitle"] == "Same Answer", "The lobby should show the new game name")
+            require(sess.state(p2)["gameTitle"] == "Think Alike", "The lobby should show the new game name")
             require(sess.state(p2)["settings"].get("greatMindsScoring") == "matches", "Match points must be the default")
             st_nh, _ = sess.act(p2, "start_game")
             require(st_nh == 403, f"Non-host start_game should be 403, got {st_nh}")
