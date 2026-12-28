@@ -133,12 +133,17 @@ function captureViewState(root) {
   const active = root.contains(document.activeElement) && document.activeElement.id ? document.activeElement : null;
   const selection = active && "selectionStart" in active ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
   const page = [window.scrollX, window.scrollY];
+  const disclosures = [...root.querySelectorAll("details[id][open]")].map((el) => el.id);
   // Scrolled boxes have no ids, so remember each one by its class and position among those.
   const boxes = [...root.querySelectorAll("[class]")]
     .filter((el) => el.scrollTop || el.scrollLeft)
     .map((el) => [el, el.className, [...root.getElementsByClassName(el.className)].indexOf(el), el.scrollTop, el.scrollLeft]);
 
   return () => {
+    for (const id of disclosures) {
+      const details = document.getElementById(id);
+      if (details) details.open = true;
+    }
     for (const [old, value] of fields) {
       const el = document.getElementById(old.id);
       // The room has a newer value, for example the clue as it was just accepted.
@@ -323,6 +328,35 @@ function bindGlobalEvents() {
   const rulesModal = document.getElementById("rules-modal");
   const renameModal = document.getElementById("rename-modal");
   const renameInput = document.getElementById("rename-input");
+  const menuBtn = document.getElementById("btn-room-menu");
+  const menuActions = document.getElementById("room-menu-actions");
+
+  function closeRoomMenu(restoreFocus = false) {
+    if (menuBtn?.getAttribute("aria-expanded") !== "true") return false;
+    menuBtn.setAttribute("aria-expanded", "false");
+    if (restoreFocus) menuBtn.focus();
+    return true;
+  }
+
+  function closeMenuModal(modal) {
+    if (!modal || modal.classList.contains("hidden")) return;
+    modal.classList.add("hidden");
+    if (state.room) menuBtn?.focus();
+  }
+
+  function isInRoomMenu(target) {
+    return menuBtn?.contains(target) || menuActions?.contains(target);
+  }
+
+  menuBtn?.addEventListener("click", () => {
+    if (!closeRoomMenu()) menuBtn.setAttribute("aria-expanded", "true");
+  });
+  document.addEventListener("click", (e) => {
+    if (!isInRoomMenu(e.target)) closeRoomMenu();
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.relatedTarget && !isInRoomMenu(e.relatedTarget)) closeRoomMenu();
+  });
 
   document.getElementById("btn-home")?.addEventListener("click", () => {
     if (state.room) {
@@ -364,23 +398,27 @@ function bindGlobalEvents() {
     render();
   });
   document.getElementById("btn-ingame-feedback")?.addEventListener("click", () => {
+    closeRoomMenu(true);
     window.ChaiFeedback?.openDrawer();
   });
 
   document.getElementById("btn-rules")?.addEventListener("click", () => {
+    const fromMenu = closeRoomMenu(true);
     renderRulesModal();
     rulesModal?.classList.remove("hidden");
+    if (fromMenu) rulesModal?.querySelector("button[data-close-modal]")?.focus();
   });
-  rulesModal?.querySelectorAll("[data-close-modal]").forEach((el) => el.addEventListener("click", () => rulesModal.classList.add("hidden")));
+  rulesModal?.querySelectorAll("[data-close-modal]").forEach((el) => el.addEventListener("click", () => closeMenuModal(rulesModal)));
 
   document.getElementById("btn-edit-name")?.addEventListener("click", () => {
     const me = getMe();
     if (!me || !renameModal || !renameInput) return;
+    closeRoomMenu(true);
     renameInput.value = me.name;
     renameModal.classList.remove("hidden");
     setTimeout(() => { renameInput.focus(); renameInput.select(); }, 20);
   });
-  renameModal?.querySelectorAll("[data-close-rename]").forEach((el) => el.addEventListener("click", () => renameModal.classList.add("hidden")));
+  renameModal?.querySelectorAll("[data-close-rename]").forEach((el) => el.addEventListener("click", () => closeMenuModal(renameModal)));
   document.getElementById("rename-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const newName = (renameInput?.value || "").trim();
@@ -388,7 +426,7 @@ function bindGlobalEvents() {
     const res = await sendAction({ type: "rename_player", name: newName });
     if (res && res.ok) {
       saveSession({ lastName: newName });
-      renameModal?.classList.add("hidden");
+      closeMenuModal(renameModal);
       showToast(`Renamed to ${newName}`);
     }
   });
@@ -403,6 +441,12 @@ function bindGlobalEvents() {
     if (openBtn) {
       e.preventDefault();
       openSwitchGameModal();
+      return;
+    }
+    const nextBtn = e.target.closest?.("[data-next-game]");
+    if (nextBtn) {
+      nextBtn.disabled = true;
+      submitSwitchGame(nextBtn.getAttribute("data-next-game"), nextBtn);
       return;
     }
     const pickBtn = e.target.closest?.("[data-switch-game-id]");
@@ -445,7 +489,10 @@ function bindGlobalEvents() {
     updateTopbar();
   });
 
-  document.getElementById("btn-leave")?.addEventListener("click", openLeaveModal);
+  document.getElementById("btn-leave")?.addEventListener("click", () => {
+    closeRoomMenu(true);
+    openLeaveModal();
+  });
   document.querySelectorAll("[data-close-leave]").forEach((el) => el.addEventListener("click", closeLeaveModal));
   document.getElementById("btn-confirm-leave")?.addEventListener("click", async () => {
     closeLeaveModal();
@@ -455,8 +502,12 @@ function bindGlobalEvents() {
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      rulesModal?.classList.add("hidden");
-      renameModal?.classList.add("hidden");
+      if (closeRoomMenu(true)) {
+        e.preventDefault();
+        return;
+      }
+      closeMenuModal(rulesModal);
+      closeMenuModal(renameModal);
       closeSwitchGameModal();
       closeLeaveModal();
     }

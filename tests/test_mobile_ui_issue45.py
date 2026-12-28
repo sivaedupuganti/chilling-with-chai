@@ -10,8 +10,9 @@ class TestMobileUiIssue45(unittest.TestCase):
         self.styles_css = CSS
 
     def test_lobby_grid_distinguishes_host_and_player(self):
+        self.assertIn('class="host-lobby"', self.app_js)
         self.assertIn(
-            'class="lobby-grid ${room.isHost ? "lobby-grid--host" : "lobby-grid--player"}"',
+            'class="lobby-grid lobby-grid--player"',
             self.app_js,
         )
 
@@ -36,7 +37,7 @@ class TestMobileUiIssue45(unittest.TestCase):
 
     def test_codenames_lobby_prevents_horizontal_overflow_on_mobile(self):
         self.assertIn(
-            'class="cn-lobby ${room.isHost ? "cn-lobby--host" : "cn-lobby--player"}"',
+            'class="cn-lobby cn-lobby--player"',
             self.app_js,
         )
         self.assertIn(".cn-lobby-top > *", self.styles_css)

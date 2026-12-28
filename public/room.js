@@ -118,17 +118,136 @@ function renderWaitingForPlayers(room) {
   `;
 }
 
-function renderLobby(room) {
+function lobbyPlayerRequirement(room) {
+  const missing = (room.minPlayers || 2) - room.players.length;
+  return missing > 0 ? `Need ${missing} more ${missing === 1 ? "player" : "players"}` : "";
+}
+
+function renderHostLobby(room, { startId, startProblem, settingsLabel, settings, teams, teamsLabel = "Teams" }) {
   const me = getMe();
   const joinUrl = buildJoinUrl(room.code);
   const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 200) : "";
-  const minPlayers = room.minPlayers || 2;
-  const canStart = room.players.length >= minPlayers;
-  const startBlockReason =
-    minPlayers === 1 ? "Join as a player to start" : `Need at least ${minPlayers} players (${room.players.length}/${minPlayers})`;
-  const scoring = getGreatMindsScoring(room);
-  const isTriviaModeSwitch = room.template === "trivia" && Boolean(room.settings?.allowModeSwitch);
-  const isTeamBlitz = room.template === "trivia" && Boolean(room.settings?.lightningMode);
+  const savedName = (loadSession().lastName || "").trim();
+  return `
+    <section class="host-lobby">
+      <div class="host-lobby-heading">
+        <h1><span aria-hidden="true">${esc(room.gameIcon || "🎮")}</span> ${esc(room.gameTitle || "Arcade Game")}</h1>
+        <button type="button" class="btn-switch-game-pill" data-open-switch-game="true">Switch Game</button>
+      </div>
+      <section class="host-lobby-invite panel-card" aria-label="Invite players">
+        <div class="host-lobby-qr">${qrSvg}</div>
+        <div class="host-lobby-invite-info">
+          <span>Room code</span>
+          <strong class="host-lobby-code">${esc(room.code)}</strong>
+          ${renderShareLinkBlock(room, { compact: true })}
+        </div>
+      </section>
+      <div class="host-lobby-roster panel-card">
+        <div class="host-lobby-roster-head">
+          <h2>Players (${room.players.length})</h2>
+          ${room.isPreview && startId === "btn-start-game" ? '<button id="btn-add-bots" type="button" class="btn btn-ghost btn-sm">Simulate Players</button>' : ""}
+        </div>
+        ${room.players.length ? `
+          <ul id="host-lobby-players" class="host-lobby-players" aria-label="Players in the room" tabindex="0">
+            ${room.players.map((p) => `
+              <li class="host-lobby-player">
+                <span class="avatar-dot" aria-hidden="true" style="background:${esc(p.color)}">${esc(initials(p.name))}</span>
+                <span class="host-lobby-player-name" title="${esc(p.name)}">${esc(p.name)}${p.id === state.clientId ? " (You)" : ""}${p.connected ? "" : " (reconnecting)"}</span>
+                ${p.id !== state.clientId ? `<button type="button" class="kick-btn" data-kick-id="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">✕</button>` : ""}
+              </li>`).join("")}
+          </ul>` : ""}
+        ${!me ? `
+          <form id="host-join-form" class="host-lobby-join">
+            <input id="host-join-name" class="text-input" aria-label="Your name" placeholder="Your name" maxlength="18" value="${esc(savedName)}" required>
+            <button type="submit" class="btn btn-teal btn-sm">Join as a player</button>
+          </form>` : ""}
+      </div>
+      ${teams ? `
+        <details id="host-lobby-teams" class="host-lobby-details panel-card">
+          <summary id="host-lobby-teams-summary">${esc(teamsLabel)}</summary>
+          <div class="host-lobby-details-body">${teams}</div>
+        </details>` : ""}
+      ${settings ? `
+        <details id="host-lobby-settings" class="host-lobby-details panel-card">
+          <summary id="host-lobby-settings-summary">Settings<span>: ${esc(settingsLabel)}</span></summary>
+          <div class="host-lobby-details-body">${settings}</div>
+        </details>` : ""}
+      <div class="host-lobby-start">
+        <button type="button" id="${startId}" class="btn btn-gold btn-lg" ${startProblem ? 'disabled aria-describedby="host-lobby-start-reason"' : ""}>Start Game →</button>
+        ${startProblem ? `<p id="host-lobby-start-reason">${esc(startProblem)}</p>` : ""}
+      </div>
+    </section>
+  `;
+}
+
+function renderTeamLobby(room, me) {
+  const teamIds = getTriviaTeamIds(room);
+  const renderTeamCol = (team) => {
+    const m = TEAM_META[team];
+    const players = room.players.filter((p) => p.team === team);
+    const nextTeam = teamIds[(teamIds.indexOf(team) + 1) % teamIds.length];
+    const nextMeta = TEAM_META[nextTeam];
+    const isMyTeam = me && me.team === team;
+    return `
+      <div class="${m.tint}" style="background:var(--tint-bg);border:1.5px solid var(--tint-border);border-radius:14px;padding:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <strong style="color:var(--tint-ink);font-size:0.9rem;">${m.icon} ${m.label} Team (${players.length})</strong>
+          ${
+            me
+              ? `<button class="btn btn-sm" data-trivia-team="${team}" style="background:${isMyTeam ? "var(--tint-solid)" : "var(--surface)"};color:${isMyTeam ? "#fff" : "var(--tint-ink)"};border:1px solid var(--tint-border);padding:4px 10px;font-size:0.75rem;" ${isMyTeam ? "disabled" : ""}>${isMyTeam ? "Your Team ✓" : `Join ${m.label}`}</button>`
+              : ""
+          }
+        </div>
+        ${
+          players.length === 0
+            ? `<div style="font-size:0.8rem;color:var(--text-muted);padding:6px 0;">No players yet</div>`
+            : `<div style="display:flex;flex-direction:column;gap:6px;">
+                ${players
+                  .map(
+                    (p) => `
+                  <div style="display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:6px 8px;">
+                    <div class="avatar-dot" style="width:26px;height:26px;font-size:0.68rem;background:${esc(p.color)}">${esc(initials(p.name))}</div>
+                    <span style="flex:1;font-size:0.84rem;font-weight:700;color:var(--ink);">${esc(p.name)}${
+                      room.settings?.scribeMode && p.teamRole === "scribe"
+                        ? `<span class="tint-pill tint-violet" style="display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:0.66rem;font-weight:800;margin-left:6px;">📝 SCRIBE</span>`
+                        : ""
+                    }${p.connected ? "" : " (reconnecting)"}</span>
+                    ${
+                      room.settings?.scribeMode && p.teamRole !== "scribe" && (room.isHost || (me && me.team === p.team))
+                        ? `<button class="btn btn-ghost btn-sm" data-trivia-scribe="${esc(p.id)}" title="Make team Scribe" style="padding:2px 7px;font-size:0.7rem;">Make Scribe</button>`
+                        : ""
+                    }
+                    ${
+                      room.isHost
+                        ? `<button class="btn btn-ghost btn-sm" data-trivia-team="${nextTeam}" data-trivia-player="${esc(p.id)}" title="Move to ${nextMeta.label} Team" style="padding:2px 7px;font-size:0.72rem;">⇄ ${nextMeta.label}</button>`
+                        : ""
+                    }
+                    ${
+                      room.isHost && p.id !== state.clientId
+                        ? `<button class="kick-btn" data-kick-id="${esc(p.id)}" title="Remove">✕</button>`
+                        : ""
+                    }
+                  </div>
+                `
+                  )
+                  .join("")}
+              </div>`
+        }
+      </div>
+    `;
+  };
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;">
+      <span style="font-size:0.8rem;color:var(--text-muted);">Players are auto-balanced across ${teamIds.length} teams — tap <strong>Join</strong> on any team to switch.</span>
+      ${room.isHost && room.players.length >= 2 ? `<button id="trivia-shuffle-btn" class="btn btn-ghost btn-sm">⇄ Shuffle Teams</button>` : ""}
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:10px;">
+      ${teamIds.map(renderTeamCol).join("")}
+    </div>
+  `;
+}
+
+function renderLobbySettings(room, scoring, isTriviaModeSwitch, isTeamBlitz) {
   const timerOptions = isTeamBlitz
     ? [
         { v: 30, label: "30s" },
@@ -150,265 +269,196 @@ function renderLobby(room) {
         { v: 45, label: "45s" },
         { v: 60, label: "60s" },
       ];
-
   return `
-    <section class="lobby-grid ${room.isHost ? "lobby-grid--host" : "lobby-grid--player"}">
+    <p>${scoring ? "Fill in the blank with a word you think others will choose." : esc(room.gameTagline)}</p>
+    ${scoring ? `
+      <div class="seg-group">
+        <span class="field-label">Scoring Rule</span>
+        <div class="seg-buttons" role="group" aria-label="Scoring rule">
+          ${Object.entries(GREAT_MINDS_SCORING).map(([value, option]) => `
+            <button type="button" class="seg-btn ${scoring === option ? "active" : ""}" aria-pressed="${scoring === option}" data-great-minds-scoring="${value}">${option.label}</button>
+          `).join("")}
+        </div>
+        <p>${scoring.description}</p>
+      </div>` : ""}
+    ${renderTriviaModifierPills(room)}
+    <div class="settings-row">
+      ${
+        isTriviaModeSwitch
+          ? `<div class="seg-group">
+               <span class="field-label">Play Mode</span>
+               <div class="seg-buttons">
+                 <button class="seg-btn ${!room.settings.teamMode ? "active" : ""}" data-trivia-play-mode="solo">🏃 Solo Sprint</button>
+                 <button class="seg-btn ${room.settings.teamMode ? "active" : ""}" data-trivia-play-mode="team">⚡ Team Blitz</button>
+               </div>
+             </div>`
+          : ""
+      }
+      ${
+        isTeamBlitz
+          ? `<div class="seg-group">
+               <span class="field-label">Teams</span>
+               <div class="seg-buttons">
+                 ${[2, 3, 4]
+                   .map(
+                     (val) => `<button class="seg-btn ${(room.settings.teamCount || 2) === val ? "active" : ""}" data-trivia-team-count="${val}">${val}</button>`
+                   )
+                   .join("")}
+               </div>
+             </div>
+             <div class="seg-group">
+               <span class="field-label">Rounds per Team</span>
+               <div class="seg-buttons">
+                 ${[1, 2, 3, 4, 5]
+                   .map(
+                     (val) => `<button class="seg-btn ${(room.settings.roundsPerTeam || 2) === val ? "active" : ""}" data-trivia-rounds-per-team="${val}">${val}</button>`
+                   )
+                   .join("")}
+               </div>
+             </div>`
+          : room.template === "most-likely"
+          ? renderMostLikelyRounds(room)
+          : room.template === "mind-dial"
+          ? renderMindDialSettings(room)
+          : `<div class="seg-group">
+               <span class="field-label">${
+                 room.template === "bubble-pop"
+                   ? "Words to Win"
+                   : room.template === "starshot"
+                   ? "Points to Win (×10 km)"
+                   : "Points to Win"
+               }</span>
+               <div class="seg-buttons">
+                 ${(room.template === "starshot" ? [250, 350, 500, 700] : [10, 15, 25, 35])
+                   .map(
+                     (val) => `<button class="seg-btn ${room.settings.targetScore === val ? "active" : ""}" data-target-score="${val}">${val}</button>`
+                   )
+                   .join("")}
+               </div>
+             </div>`
+      }
+      <div class="seg-group">
+        <span class="field-label">${isTeamBlitz ? "Turn Duration" : "Round Timer"}</span>
+        <div class="seg-buttons">
+          ${timerOptions
+            .map(
+              (opt) => `<button class="seg-btn ${room.settings.timerSeconds === opt.v ? "active" : ""}" data-timer-sec="${opt.v}">${opt.label}</button>`
+            )
+            .join("")}
+        </div>
+      </div>
+      ${
+        (room.themePacks || []).length
+          ? `<div class="seg-group">
+               <span class="field-label">Theme</span>
+               <div class="seg-buttons seg-buttons-wrap">
+                 ${room.themePacks
+                   .map(
+                     (pack) => `<button class="seg-btn ${(room.settings.themePack || "classic") === pack.id ? "active" : ""}" data-theme-pack="${esc(pack.id)}">${esc(pack.label)}</button>`
+                   )
+                   .join("")}
+               </div>
+             </div>`
+          : ""
+      }
+      ${
+        room.template === "starshot"
+          ? `<div class="seg-group">
+               <span class="field-label">Live Fact-Check (New Answers)</span>
+               <div class="seg-buttons">
+                 <button class="seg-btn ${room.settings.liveValidation !== false ? "active" : ""}" data-live-val="true">🛰️ On</button>
+                 <button class="seg-btn ${room.settings.liveValidation === false ? "active" : ""}" data-live-val="false">Off</button>
+               </div>
+             </div>`
+          : ""
+      }
+    </div>
+    ${renderHostGuide(findGameRules(room), "👑 As the host, you're in charge")}
+  `;
+}
+
+function lobbySettingsLabel(room, scoring, isTriviaModeSwitch) {
+  const s = room.settings;
+  const timer = s.timerSeconds ? `${s.timerSeconds}s timer` : "timer off";
+  const theme = room.themePacks?.find((pack) => pack.id === (s.themePack || "classic"))?.label;
+  const summary = scoring?.label || (
+    isTriviaModeSwitch ? (s.teamMode ? "Team Blitz" : "Solo Sprint") :
+    room.template === "mind-dial" ? (s.teamMode ? "2 teams" : "Free-for-All") :
+    theme || (s.roundCount ? `${s.roundCount} rounds` :
+    s.targetScore ? `${s.targetScore} points to win` : "")
+  );
+  return [timer, summary].filter(Boolean).join(", ");
+}
+
+function renderLobby(room) {
+  const me = getMe();
+  const scoring = getGreatMindsScoring(room);
+  const isTrivia = room.template === "trivia";
+  const isTriviaModeSwitch = isTrivia && Boolean(room.settings?.allowModeSwitch);
+  const isTeamBlitz = isTrivia && Boolean(room.settings?.lightningMode);
+  const hasTeams = (isTrivia || room.template === "mind-dial") && room.settings?.teamMode;
+
+  if (room.isHost) {
+    const mindDialTeamsMissing = room.template === "mind-dial" && hasTeams &&
+      getTriviaTeamIds(room).some((team) => room.players.filter((p) => p.team === team).length < 2);
+    return renderHostLobby(room, {
+      startId: "btn-start-game",
+      startProblem: lobbyPlayerRequirement(room) || (mindDialTeamsMissing ? "Each team needs 2 players" : ""),
+      settingsLabel: lobbySettingsLabel(room, scoring, isTriviaModeSwitch),
+      settings: renderLobbySettings(room, scoring, isTriviaModeSwitch, isTeamBlitz),
+      teams: hasTeams && room.players.length ? renderTeamLobby(room, me) : "",
+    });
+  }
+
+  const joinUrl = buildJoinUrl(room.code);
+  const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 200) : "";
+  return `
+    <section class="lobby-grid lobby-grid--player">
       <div class="qr-card">
         <div class="qr-card-header">
           <div class="qr-game-badge">${esc(room.gameIcon || "🎮")} ${esc(room.gameTitle || "Arcade Game")}</div>
-          ${
-            room.isHost
-              ? `<button type="button" class="btn-switch-game-pill" data-open-switch-game="true" title="Switch to another game without re-scanning">⇄ Switch Game</button>`
-              : ""
-          }
         </div>
         <div class="qr-box">${qrSvg}</div>
         <div class="qr-label">Scan QR or enter room code</div>
         <div class="room-code-huge" aria-label="Room code ${esc(room.code)}">${esc(room.code)}</div>
         ${renderShareLinkBlock(room)}
       </div>
-
       <div class="lobby-main">
         <div class="panel-card">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
             <h2>Players (${room.players.length})</h2>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               ${me ? `<div class="host-playing-badge">✓ Playing as <strong>${esc(me.name)}</strong></div>` : ""}
-              ${room.isPreview ? `<button id="btn-add-bots" class="btn btn-ghost btn-sm">🤖 + Simulate Players</button>` : ""}
+              ${room.isPreview ? '<button id="btn-add-bots" class="btn btn-ghost btn-sm">🤖 + Simulate Players</button>' : ""}
             </div>
           </div>
           ${!me ? renderHostJoinCta(me, "Enter your name to join this game right here as a player.") : ""}
-          ${
-            (room.template === "trivia" || room.template === "mind-dial") && room.settings?.teamMode
-              ? (() => {
-                  const teamIds = getTriviaTeamIds(room);
-                  const renderTeamCol = (team) => {
-                    const m = TEAM_META[team];
-                    const players = room.players.filter((p) => p.team === team);
-                    const nextTeam = teamIds[(teamIds.indexOf(team) + 1) % teamIds.length];
-                    const nextMeta = TEAM_META[nextTeam];
-                    const isMyTeam = me && me.team === team;
-                    return `
-                      <div class="${m.tint}" style="background:var(--tint-bg);border:1.5px solid var(--tint-border);border-radius:14px;padding:12px;">
-                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-                          <strong style="color:var(--tint-ink);font-size:0.9rem;">${m.icon} ${m.label} Team (${players.length})</strong>
-                          ${
-                            me
-                              ? `<button class="btn btn-sm" data-trivia-team="${team}" style="background:${isMyTeam ? "var(--tint-solid)" : "var(--surface)"};color:${isMyTeam ? "#fff" : "var(--tint-ink)"};border:1px solid var(--tint-border);padding:4px 10px;font-size:0.75rem;" ${isMyTeam ? "disabled" : ""}>${isMyTeam ? "Your Team ✓" : `Join ${m.label}`}</button>`
-                              : ""
-                          }
-                        </div>
-                        ${
-                          players.length === 0
-                            ? `<div style="font-size:0.8rem;color:var(--text-muted);padding:6px 0;">No players yet</div>`
-                            : `<div style="display:flex;flex-direction:column;gap:6px;">
-                                ${players
-                                  .map(
-                                    (p) => `
-                                  <div style="display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:6px 8px;">
-                                    <div class="avatar-dot" style="width:26px;height:26px;font-size:0.68rem;background:${esc(p.color)}">${esc(initials(p.name))}</div>
-                                    <span style="flex:1;font-size:0.84rem;font-weight:700;color:var(--ink);">${esc(p.name)}${
-                                      room.settings?.scribeMode && p.teamRole === "scribe"
-                                        ? `<span class="tint-pill tint-violet" style="display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:0.66rem;font-weight:800;margin-left:6px;">📝 SCRIBE</span>`
-                                        : ""
-                                    }${p.connected ? "" : " (reconnecting)"}</span>
-                                    ${
-                                      room.settings?.scribeMode && p.teamRole !== "scribe" && (room.isHost || (me && me.team === p.team))
-                                        ? `<button class="btn btn-ghost btn-sm" data-trivia-scribe="${esc(p.id)}" title="Make team Scribe" style="padding:2px 7px;font-size:0.7rem;">Make Scribe</button>`
-                                        : ""
-                                    }
-                                    ${
-                                      room.isHost
-                                        ? `<button class="btn btn-ghost btn-sm" data-trivia-team="${nextTeam}" data-trivia-player="${esc(p.id)}" title="Move to ${nextMeta.label} Team" style="padding:2px 7px;font-size:0.72rem;">⇄ ${nextMeta.label}</button>`
-                                        : ""
-                                    }
-                                    ${
-                                      room.isHost && p.id !== state.clientId
-                                        ? `<button class="kick-btn" data-kick-id="${esc(p.id)}" title="Remove">✕</button>`
-                                        : ""
-                                    }
-                                  </div>
-                                `
-                                  )
-                                  .join("")}
-                              </div>`
-                        }
-                      </div>
-                    `;
-                  };
-                  return `
-                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;">
-                      <span style="font-size:0.8rem;color:var(--text-muted);">Players are auto-balanced across ${teamIds.length} teams — tap <strong>Join</strong> on any team to switch.</span>
-                      ${room.isHost && room.players.length >= 2 ? `<button id="trivia-shuffle-btn" class="btn btn-ghost btn-sm">⇄ Shuffle Teams</button>` : ""}
-                    </div>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:10px;">
-                      ${teamIds.map(renderTeamCol).join("")}
-                    </div>
-                  `;
-                })()
-              : room.players.length === 0
-              ? `<p>Waiting for players to scan the QR code or enter <strong>${esc(room.code)}</strong>...</p>`
-              : `<div class="player-grid">
-                  ${room.players
-                    .map(
-                      (p) => `
-                    <div class="player-chip ${p.connected ? "" : "disconnected"}">
-                      <div class="avatar-dot" style="background:${esc(p.color)}">${esc(initials(p.name))}</div>
-                      <div class="player-meta">
-                        <div class="player-name">${esc(p.name)}</div>
-                        <div class="player-sub">${p.connected ? "Ready" : "Reconnecting..."}</div>
-                      </div>
-                      ${
-                        room.isHost && p.id !== state.clientId
-                          ? `<button class="kick-btn" data-kick-id="${esc(p.id)}" title="Remove">✕</button>`
-                          : ""
-                      }
-                    </div>
-                  `
-                    )
-                    .join("")}
-                </div>`
-          }
+          ${hasTeams ? renderTeamLobby(room, me) : room.players.length ? `
+            <div class="player-grid">
+              ${room.players.map((p) => `
+                <div class="player-chip ${p.connected ? "" : "disconnected"}">
+                  <div class="avatar-dot" style="background:${esc(p.color)}">${esc(initials(p.name))}</div>
+                  <div class="player-meta">
+                    <div class="player-name">${esc(p.name)}</div>
+                    <div class="player-sub">${p.connected ? "Ready" : "Reconnecting..."}</div>
+                  </div>
+                </div>`).join("")}
+            </div>` : `<p>Waiting for players to scan the QR code or enter <strong>${esc(room.code)}</strong>...</p>`}
         </div>
-
-        ${
-          room.isHost
-            ? `<div class="panel-card">
-                 <h2>${esc(room.gameTitle)} Settings</h2>
-                 <p>${scoring ? "Fill in the blank with a word you think others will choose." : esc(room.gameTagline)}</p>
-                 ${scoring ? `
-                   <div class="seg-group">
-                     <span class="field-label">Scoring Rule</span>
-                     <div class="seg-buttons" role="group" aria-label="Scoring rule">
-                       ${Object.entries(GREAT_MINDS_SCORING).map(([value, option]) => `
-                         <button type="button" class="seg-btn ${scoring === option ? "active" : ""}" aria-pressed="${scoring === option}" data-great-minds-scoring="${value}">${option.label}</button>
-                       `).join("")}
-                     </div>
-                     <p>${scoring.description}</p>
-                   </div>` : ""}
-                 ${renderTriviaModifierPills(room)}
-                 <div class="settings-row">
-                   ${
-                     isTriviaModeSwitch
-                       ? `<div class="seg-group">
-                            <span class="field-label">Play Mode</span>
-                            <div class="seg-buttons">
-                              <button class="seg-btn ${!room.settings.teamMode ? "active" : ""}" data-trivia-play-mode="solo">🏃 Solo Sprint</button>
-                              <button class="seg-btn ${room.settings.teamMode ? "active" : ""}" data-trivia-play-mode="team">⚡ Team Blitz</button>
-                            </div>
-                          </div>`
-                       : ""
-                   }
-                   ${
-                     isTeamBlitz
-                       ? `<div class="seg-group">
-                            <span class="field-label">Teams</span>
-                            <div class="seg-buttons">
-                              ${[2, 3, 4]
-                                .map(
-                                  (val) => `<button class="seg-btn ${(room.settings.teamCount || 2) === val ? "active" : ""}" data-trivia-team-count="${val}">${val}</button>`
-                                )
-                                .join("")}
-                            </div>
-                          </div>
-                          <div class="seg-group">
-                            <span class="field-label">Rounds per Team</span>
-                            <div class="seg-buttons">
-                              ${[1, 2, 3, 4, 5]
-                                .map(
-                                  (val) => `<button class="seg-btn ${(room.settings.roundsPerTeam || 2) === val ? "active" : ""}" data-trivia-rounds-per-team="${val}">${val}</button>`
-                                )
-                                .join("")}
-                            </div>
-                          </div>`
-                       : room.template === "most-likely"
-                       ? renderMostLikelyRounds(room)
-                       : room.template === "mind-dial"
-                       ? renderMindDialSettings(room)
-                       : `<div class="seg-group">
-                            <span class="field-label">${
-                              room.template === "bubble-pop"
-                                ? "Words to Win"
-                                : room.template === "starshot"
-                                ? "Points to Win (×10 km)"
-                                : "Points to Win"
-                            }</span>
-                            <div class="seg-buttons">
-                              ${(room.template === "starshot" ? [250, 350, 500, 700] : [10, 15, 25, 35])
-                                .map(
-                                  (val) => `<button class="seg-btn ${room.settings.targetScore === val ? "active" : ""}" data-target-score="${val}">${val}</button>`
-                                )
-                                .join("")}
-                            </div>
-                          </div>`
-                   }
-                   <div class="seg-group">
-                     <span class="field-label">${isTeamBlitz ? "Turn Duration" : "Round Timer"}</span>
-                     <div class="seg-buttons">
-                       ${timerOptions
-                         .map(
-                           (opt) => `<button class="seg-btn ${room.settings.timerSeconds === opt.v ? "active" : ""}" data-timer-sec="${opt.v}">${opt.label}</button>`
-                         )
-                         .join("")}
-                     </div>
-                   </div>
-                   ${
-                     (room.themePacks || []).length
-                       ? `<div class="seg-group">
-                            <span class="field-label">Theme</span>
-                            <div class="seg-buttons seg-buttons-wrap">
-                              ${room.themePacks
-                                .map(
-                                  (pack) => `<button class="seg-btn ${(room.settings.themePack || "classic") === pack.id ? "active" : ""}" data-theme-pack="${esc(pack.id)}">${esc(pack.label)}</button>`
-                                )
-                                .join("")}
-                            </div>
-                          </div>`
-                       : ""
-                   }
-                   ${
-                     room.template === "starshot"
-                       ? `<div class="seg-group">
-                            <span class="field-label">Live Fact-Check (New Answers)</span>
-                            <div class="seg-buttons">
-                              <button class="seg-btn ${room.settings.liveValidation !== false ? "active" : ""}" data-live-val="true">🛰️ On</button>
-                              <button class="seg-btn ${room.settings.liveValidation === false ? "active" : ""}" data-live-val="false">Off</button>
-                            </div>
-                          </div>`
-                       : ""
-                   }
-                 </div>
-                 ${renderHostGuide(findGameRules(room), "👑 As the host, you're in charge")}
-                 <div class="lobby-settings-actions">
-                   <button id="btn-start-game" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"}>
-                     ${canStart ? "Start Game →" : startBlockReason}
-                   </button>
-                 </div>
-               </div>
-               <div class="panel-card switch-game-panel">
-                 <div>
-                   <h2>Try Another Game</h2>
-                   <p class="switch-game-hint">Everyone stays in room <strong>${esc(room.code)}</strong> — no QR re-scan needed.</p>
-                 </div>
-                 <button type="button" class="btn btn-switch-game-lobby" data-open-switch-game="true">
-                   <span aria-hidden="true">🔄</span> Choose a Game
-                 </button>
-               </div>`
-            : `<div class="panel-card lobby-waiting-card">
-                 <div class="lobby-waiting-head">
-                   <span class="lobby-waiting-icon" aria-hidden="true">${esc(room.gameIcon || "🎮")}</span>
-                   <div>
-                     <h2>${esc(room.gameTitle)}</h2>
-                     <p>${scoring ? `<strong>${scoring.label}:</strong> ${scoring.description}` : esc(room.gameTagline)}</p>
-                   </div>
-                 </div>
-                 ${renderTriviaModifierPills(room)}
-                 <div class="lobby-waiting-status">
-                   <span class="join-link-live-dot" aria-hidden="true"></span>
-                   <span>You're in! Waiting for the host to start the game…</span>
-                 </div>
-               </div>`
-        }
+        <div class="panel-card lobby-waiting-card">
+          <div class="lobby-waiting-head">
+            <span class="lobby-waiting-icon" aria-hidden="true">${esc(room.gameIcon || "🎮")}</span>
+            <div>
+              <h2>${esc(room.gameTitle)}</h2>
+              <p>${scoring ? `<strong>${scoring.label}:</strong> ${scoring.description}` : esc(room.gameTagline)}</p>
+            </div>
+          </div>
+          ${renderTriviaModifierPills(room)}
+          <div class="lobby-waiting-status">
+            <span class="join-link-live-dot" aria-hidden="true"></span>
+            <span>You're in! Waiting for the host to start the game…</span>
+          </div>
+        </div>
       </div>
     </section>
   `;
@@ -944,116 +994,6 @@ function bindRoomEvents(phase) {
   if (phase === "finished") {
     const finishedRoom = state.room;
     bindAfterGameEvents(finishedRoom);
-    const canvas = document.getElementById("winner-card-canvas");
-    if (canvas && finishedRoom) {
-      drawWinnerCardCanvas(canvas, finishedRoom);
-    }
-
-    const copyRecapText = async () => {
-      const recap = buildWinnerRecapText(finishedRoom);
-      let copied = false;
-      try {
-        await navigator.clipboard.writeText(recap);
-        copied = true;
-      } catch {
-        try {
-          const ta = document.createElement("textarea");
-          ta.value = recap;
-          ta.style.position = "fixed";
-          ta.style.opacity = "0";
-          document.body.appendChild(ta);
-          ta.select();
-          copied = document.execCommand("copy");
-          document.body.removeChild(ta);
-        } catch {}
-      }
-      return copied;
-    };
-
-    const downloadCardPng = async () => {
-      if (!canvas) return false;
-      const safeSlug = String(finishedRoom?.gameId || "game").replace(/[^a-z0-9-]+/gi, "-");
-      const filename = `chilling-with-chai-${safeSlug}-winner.png`;
-      const blob = await exportWinnerCardBlob(canvas);
-      const link = document.createElement("a");
-      if (blob) {
-        const objUrl = URL.createObjectURL(blob);
-        link.href = objUrl;
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
-        return true;
-      }
-      try {
-        link.href = canvas.toDataURL("image/png");
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-
-    document.getElementById("btn-share-result")?.addEventListener("click", async () => {
-      trackShareEvent("winner_card_share", "post_game", finishedRoom);
-      const recap = buildWinnerRecapText(finishedRoom);
-      const title = `${finishedRoom?.gameTitle || "Chilling with Chai"} — Winner!`;
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        try {
-          const blob = await exportWinnerCardBlob(canvas);
-          if (blob && typeof File === "function") {
-            const file = new File([blob], "chilling-with-chai-winner.png", { type: "image/png" });
-            if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
-              await navigator.share({ title, text: recap, files: [file] });
-              return;
-            }
-          }
-          await navigator.share({ title, text: recap });
-          return;
-        } catch (err) {
-          if (err && err.name === "AbortError") return;
-        }
-      }
-      const saved = await downloadCardPng();
-      const copied = await copyRecapText();
-      if (saved && copied) {
-        showToast("Winner card saved & recap copied — ready to share!");
-      } else if (copied) {
-        showToast("Winner recap copied — ready to share!");
-      } else if (saved) {
-        showToast("Winner card PNG downloaded!");
-      }
-    });
-
-    document.getElementById("btn-copy-recap")?.addEventListener("click", async () => {
-      trackShareEvent("winner_recap_copy", "post_game", finishedRoom);
-      const copied = await copyRecapText();
-      const btn = document.getElementById("btn-copy-recap");
-      if (copied && btn) {
-        const orig = "📋 Copy Recap";
-        btn.textContent = "✓ Recap Copied!";
-        setTimeout(() => {
-          const cur = document.getElementById("btn-copy-recap");
-          if (cur) cur.textContent = orig;
-        }, 2200);
-      }
-      showToast(copied ? "Winner recap copied — paste into WhatsApp or SMS!" : "Could not copy recap.");
-    });
-
-    document.getElementById("btn-download-card")?.addEventListener("click", async () => {
-      trackShareEvent("winner_card_download", "post_game", finishedRoom);
-      const saved = await downloadCardPng();
-      showToast(saved ? "Winner card PNG saved!" : "Could not export winner card.");
-    });
-
-    document.getElementById("btn-replay-confetti")?.addEventListener("click", () => {
-      launchConfetti(140);
-      window.soundFX.win();
-    });
     document.getElementById("btn-play-again")?.addEventListener("click", () => sendAction({ type: "reset_game" }));
   }
 }

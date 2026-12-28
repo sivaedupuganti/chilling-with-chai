@@ -118,19 +118,6 @@ html[data-theme="dark"] .topbar {
   background: rgba(15, 23, 42, 0.84);
 }
 
-html[data-theme="dark"] .icon-btn-leave {
-  background: rgba(244, 63, 94, 0.26);
-  border-color: var(--coral);
-  color: #ffe4e6;
-}
-
-html[data-theme="dark"] .icon-btn-leave:hover,
-html[data-theme="dark"] .icon-btn-leave:focus-visible {
-  background: var(--coral-deep);
-  border-color: var(--coral);
-  color: #ffffff;
-}
-
 html[data-theme="dark"] .brand-mark {
   background: #1e293b;
   color: #f8fafc;
@@ -340,6 +327,158 @@ body {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.topbar-actions,
+.room-menu-leave {
+  display: contents;
+}
+
+.topbar-action-label {
+  display: none;
+}
+
+.topbar--room {
+  --room-bar-inset: clamp(10px, 3vw, 32px);
+  --room-menu-offset: 6px;
+  gap: 8px;
+  padding: max(5px, env(safe-area-inset-top)) var(--room-bar-inset) 5px;
+}
+
+.topbar--room .topbar-left {
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.topbar--room .brand-btn,
+.topbar--room .pill-code {
+  flex: none;
+}
+
+.topbar--room .brand-btn {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.topbar--room .brand-mini {
+  display: none;
+}
+
+.topbar--room .pill {
+  padding-inline: 8px;
+  letter-spacing: 0;
+}
+
+.topbar--room .pill-round {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 360px) {
+  .topbar--room .pill-round {
+    padding-inline: 6px;
+    font-size: 0.75rem;
+  }
+}
+
+#btn-room-menu {
+  width: 44px;
+  height: 44px;
+  font-size: 1.25rem;
+}
+
+.topbar--room:has(.connection-status:not(.hidden)) {
+  --room-menu-offset: 52px;
+}
+
+.topbar--room .topbar-actions {
+  display: none;
+  position: absolute;
+  inset-inline-end: var(--room-bar-inset);
+  top: calc(100% + var(--room-menu-offset));
+  width: min(248px, calc(100vw - 2 * var(--room-bar-inset)));
+  max-height: calc(100dvh - 64px - var(--room-menu-offset));
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.topbar--room #btn-room-menu[aria-expanded="true"] + .topbar-actions {
+  display: block;
+}
+
+.topbar--room .topbar-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.875rem var(--font-body);
+  text-align: start;
+  box-shadow: none;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.topbar--room .topbar-actions button:hover,
+.topbar--room .topbar-actions button:focus-visible {
+  background: var(--surface-inset);
+}
+
+.topbar--room .topbar-actions button:focus-visible,
+.topbar--room #btn-room-menu:focus-visible,
+.topbar--room .brand-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.topbar--room .topbar-action-icon {
+  flex: 0 0 1.25em;
+  font-size: 1rem;
+  text-align: center;
+}
+
+.topbar--room .topbar-action-label {
+  display: inline;
+}
+
+#my-name-label {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.topbar--room .room-menu-leave {
+  display: block;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+}
+
+.topbar--room .room-menu-leave button {
+  color: var(--coral-deep);
+}
+
+html[data-theme="dark"] .topbar--room .room-menu-leave button {
+  color: var(--coral);
 }
 
 /* Hangs below the topbar, so the screen does not move when the connection drops. */
@@ -595,67 +734,6 @@ html[data-theme="dark"] .tint-indigo {
 
 .icon-btn:active {
   transform: scale(0.95);
-}
-
-.icon-btn-leave {
-  background: var(--coral-soft);
-  border: 1.5px solid var(--coral);
-  color: var(--coral-deep);
-  font-size: 1.05rem;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.icon-btn-leave:hover,
-.icon-btn-leave:focus-visible {
-  background: var(--coral);
-  border-color: var(--coral-deep);
-  color: #ffffff;
-}
-
-.icon-btn-leave:focus-visible {
-  box-shadow: 0 0 0 3px var(--coral-border);
-}
-
-.name-pill {
-  appearance: none;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-  min-height: 38px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 180px;
-  box-shadow: var(--shadow-xs);
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.name-pill:hover,
-.name-pill:focus-visible {
-  background: var(--surface-inset);
-  border-color: var(--border-strong);
-  outline: none;
-}
-
-.name-pill:focus-visible {
-  box-shadow: 0 0 0 3px var(--primary-border);
-}
-
-.name-pill-icon {
-  color: var(--text-muted);
-  font-size: 0.85rem;
-}
-
-#my-name-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .nav-pill {
@@ -1073,6 +1151,186 @@ html[data-theme="dark"] .tint-indigo {
 /* =========================================================
    Lobby Layout
    ========================================================= */
+.host-lobby {
+  display: grid;
+  grid-template-columns: minmax(220px, 340px) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.host-lobby > :not(.host-lobby-invite) {
+  grid-column: 2;
+}
+
+.host-lobby-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.host-lobby-heading h1 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(1.12rem, 3vw, 1.8rem);
+  line-height: 1.2;
+}
+
+.host-lobby-heading .btn-switch-game-pill {
+  flex: none;
+  min-height: 36px;
+}
+
+.host-lobby .panel-card {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  gap: 8px;
+}
+
+.host-lobby-invite {
+  grid-column: 1;
+  grid-row: 1 / span 5;
+  align-items: center;
+  text-align: center;
+}
+
+.host-lobby-qr {
+  width: min(100%, 264px);
+}
+
+.host-lobby-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.host-lobby-invite-info {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.host-lobby-code {
+  font-family: var(--font-display);
+  letter-spacing: 0.12em;
+  font-size: clamp(1.8rem, 5vw, 2.8rem);
+  line-height: 1;
+}
+
+.host-lobby-roster-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.host-lobby-roster-head h2 {
+  font-size: 1rem;
+}
+
+.host-lobby-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 48%), 1fr));
+  gap: 5px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 7.5rem;
+  overflow-y: auto;
+}
+
+.host-lobby-player {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-inset);
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.host-lobby-player .avatar-dot {
+  width: 20px;
+  height: 20px;
+  font-size: 0.61rem;
+}
+
+.host-lobby-player-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-lobby-player .kick-btn {
+  width: 27px;
+  height: 27px;
+}
+
+.host-lobby-join {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.host-lobby-join .text-input {
+  flex: 1;
+  padding: 7px 9px;
+}
+
+.host-lobby-join button {
+  flex: none;
+}
+
+.host-lobby .host-lobby-details {
+  display: block;
+  padding: 0;
+}
+
+.host-lobby-details summary {
+  padding: 8px 12px;
+  min-height: 36px;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.host-lobby-details summary span {
+  font-weight: 500;
+}
+
+.host-lobby-details-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+
+.host-lobby-details-body .seg-buttons {
+  flex-wrap: wrap;
+}
+
+.host-lobby-start button {
+  width: 100%;
+}
+
+.host-lobby-start p {
+  margin: 4px 0 0;
+  text-align: center;
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
 .lobby-grid {
   display: grid;
   grid-template-columns: minmax(280px, 360px) 1fr;
@@ -1950,8 +2208,78 @@ html[data-theme="dark"] .btn-sms:hover {
   gap: 12px;
 }
 
-.winner-share-actions .btn-whatsapp {
-  flex: 1 1 100%;
+.after-share {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.more-share summary,
+.all-scores summary {
+  cursor: pointer;
+  padding: 8px;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.all-scores {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.play-next {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.top-scores {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 6px 14px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+}
+
+.top-scores li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.top-scores span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* What's next has to be on the first screen of a phone. */
+@media (max-width: 600px) {
+  .finished-stack {
+    gap: 10px;
+  }
+
+  .finished-stack .victory-card {
+    gap: 4px;
+    padding: 12px 14px;
+  }
+
+  .finished-stack .crown {
+    font-size: 2.2rem;
+  }
+
+  .finished-stack .winner-title {
+    font-size: 1.6rem;
+  }
+
+  .finished-stack .victory-stat {
+    font-size: 0.85rem;
+  }
 }
 
 .after-game {
@@ -2173,13 +2501,6 @@ html[data-theme="dark"] .winner-recap-preview {
   font-size: 0.9rem;
 }
 
-.lobby-settings-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-}
-
 .btn-switch-game-pill {
   display: inline-flex;
   align-items: center;
@@ -2206,72 +2527,14 @@ html[data-theme="dark"] .winner-recap-preview {
   outline: none;
 }
 
-.btn-switch-game-lobby {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 11px 16px;
-  border-radius: var(--radius-md);
-  font-size: 0.92rem;
-  font-weight: 700;
-  background: var(--primary-soft);
-  color: var(--primary);
-  border: 1.5px solid var(--primary-border);
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.btn-switch-game-lobby:hover,
-.btn-switch-game-lobby:focus-visible {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #ffffff;
-  outline: none;
-}
-
-/* Host lobby: switching games is its own panel, separate from the current game's settings */
-.panel-card.switch-game-panel {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-}
-
-.switch-game-panel > div {
-  flex: 1 1 220px;
-}
-
-.switch-game-panel h2 {
-  margin-bottom: 4px;
-}
-
-.switch-game-hint {
-  margin: 0;
-  font-size: 0.86rem;
-  line-height: 1.4;
-  color: var(--text-muted);
-}
-
-@media (max-width: 640px) {
-  .switch-game-panel .btn-switch-game-lobby {
-    width: 100%;
-  }
-}
-
-html[data-theme="dark"] .btn-switch-game-pill,
-html[data-theme="dark"] .btn-switch-game-lobby {
+html[data-theme="dark"] .btn-switch-game-pill {
   background: rgba(129, 140, 248, 0.18);
   border-color: rgba(129, 140, 248, 0.48);
   color: #e0e7ff;
 }
 
 html[data-theme="dark"] .btn-switch-game-pill:hover,
-html[data-theme="dark"] .btn-switch-game-pill:focus-visible,
-html[data-theme="dark"] .btn-switch-game-lobby:hover,
-html[data-theme="dark"] .btn-switch-game-lobby:focus-visible {
+html[data-theme="dark"] .btn-switch-game-pill:focus-visible {
   background: #4f46e5;
   border-color: #818cf8;
   color: #ffffff;

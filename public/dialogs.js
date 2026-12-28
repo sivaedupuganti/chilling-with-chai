@@ -263,7 +263,7 @@ function renderRulesModal() {
       </div>
     </div>`;
 
-  const tipHtml = `<p class="rule-tip"><strong>Have an idea or spotted a bug?</strong> Tap <strong>Help improve</strong> in the top bar anytime mid-game — similar asks get upvoted automatically without interrupting your round.</p>`;
+  const tipHtml = `<p class="rule-tip"><strong>Have an idea or spotted a bug?</strong> Open the room menu and choose <strong>Help improve</strong> anytime mid-game — similar asks get upvoted automatically without interrupting your round.</p>`;
 
   if (activeEntry) {
     if (titleEl) titleEl.textContent = `How to Play — ${activeTitle}`;
@@ -390,6 +390,7 @@ async function submitSwitchGame(gameId, btnEl) {
     if (!ok) {
       showToast(data?.message || data?.error || "Could not switch game.", true);
       listEl?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+      if (btnEl) btnEl.disabled = false;
       return;
     }
     closeSwitchGameModal();
@@ -398,6 +399,7 @@ async function submitSwitchGame(gameId, btnEl) {
     }
   } catch {
     showToast("Connection hiccup — could not switch game.", true);
+    if (btnEl) btnEl.disabled = false;
     listEl?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
   }
 }

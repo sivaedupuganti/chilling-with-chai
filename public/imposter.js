@@ -13,12 +13,94 @@ function renderImposterLobby(room) {
   const impHint = settings.imposterHint !== false;
   const timerSec = Number(settings.timerSeconds ?? 120);
   const votingTimerSec = Math.max(30, Number(settings.votingTimerSeconds ?? 45));
+
+  const settingsMarkup = `
+    <div class="imp-settings-grid">
+      <div class="imp-setting-block">
+        <div class="imp-setting-label">Word Pack</div>
+        <div class="imp-pack-grid">
+          ${packs
+            .map(
+              (pk) => `
+            <button class="imp-pack-chip ${selectedPack === pk.id ? "is-active" : ""}" data-imp-pack="${esc(pk.id)}" ${room.isHost ? "" : "disabled"}>
+              <span>${esc(pk.icon)} ${esc(pk.name)}</span>
+              <span class="imp-pack-count">${pk.count}</span>
+            </button>`
+            )
+            .join("")}
+        </div>
+      </div>
+
+      <div class="imp-setting-row-2">
+        <div class="imp-setting-block">
+          <div class="imp-setting-label">Imposters</div>
+          <div class="imp-seg-row">
+            <button class="imp-seg-btn ${impCount === 1 ? "is-active" : ""}" data-imp-count="1" ${room.isHost ? "" : "disabled"}>1 Imposter</button>
+            <button class="imp-seg-btn ${impCount === 2 ? "is-active" : ""}" data-imp-count="2" ${room.isHost ? "" : "disabled"}>2 Imposters (4+)</button>
+          </div>
+        </div>
+
+        <div class="imp-setting-block">
+          <div class="imp-setting-label">Category Hint for Imposter</div>
+          <div class="imp-seg-row">
+            <button class="imp-seg-btn ${impHint ? "is-active" : ""}" data-imp-hint="true" ${room.isHost ? "" : "disabled"}>💡 Hint On</button>
+            <button class="imp-seg-btn ${!impHint ? "is-active" : ""}" data-imp-hint="false" ${room.isHost ? "" : "disabled"}>🙈 No Hint</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="imp-setting-row-2">
+        <div class="imp-setting-block">
+          <div class="imp-setting-label">Discussion Timer</div>
+          <div class="imp-seg-row">
+            ${[
+              { val: 0, label: "No Timer" },
+              { val: 60, label: "60s" },
+              { val: 90, label: "90s" },
+              { val: 120, label: "2 min" },
+              { val: 180, label: "3 min" },
+            ]
+              .map(
+                (t) => `
+              <button class="imp-seg-btn ${timerSec === t.val ? "is-active" : ""}" data-imp-timer="${t.val}" ${room.isHost ? "" : "disabled"}>${t.label}</button>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <div class="imp-setting-block">
+          <div class="imp-setting-label">Voting Timer (min 30s)</div>
+          <div class="imp-seg-row">
+            ${[
+              { val: 30, label: "30s" },
+              { val: 45, label: "45s" },
+              { val: 60, label: "60s" },
+              { val: 90, label: "90s" },
+              { val: 120, label: "2 min" },
+            ]
+              .map(
+                (t) => `
+              <button class="imp-seg-btn ${votingTimerSec === t.val ? "is-active" : ""}" data-imp-vote-timer="${t.val}" ${room.isHost ? "" : "disabled"}>${t.label}</button>`
+              )
+              .join("")}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  if (room.isHost) {
+    const pack = packs.find((p) => p.id === selectedPack)?.name;
+    const settingsLabel = [pack, `${impCount} ${impCount === 1 ? "imposter" : "imposters"}`].filter(Boolean).join(", ");
+    return renderHostLobby(room, {
+      startId: "imp-start-btn",
+      startProblem: room.isPreview ? "" : lobbyPlayerRequirement(room),
+      settingsLabel,
+      settings: settingsMarkup,
+    });
+  }
+
   const joinUrl = buildJoinUrl(room.code);
   const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 170) : "";
-  const hasMinPlayers = room.players.length >= 3;
-  const canStart = hasMinPlayers || room.isPreview;
-  const startBlockReason = !hasMinPlayers ? `Need at least 3 players (${room.players.length}/3)` : "";
-
   return `
     <section class="imp-lobby">
       <div class="imp-lobby-top">
@@ -39,78 +121,7 @@ function renderImposterLobby(room) {
             </div>
           </div>
 
-          <div class="imp-settings-grid">
-            <div class="imp-setting-block">
-              <div class="imp-setting-label">Word Pack</div>
-              <div class="imp-pack-grid">
-                ${packs
-                  .map(
-                    (pk) => `
-                  <button class="imp-pack-chip ${selectedPack === pk.id ? "is-active" : ""}" data-imp-pack="${esc(pk.id)}" ${room.isHost ? "" : "disabled"}>
-                    <span>${esc(pk.icon)} ${esc(pk.name)}</span>
-                    <span class="imp-pack-count">${pk.count}</span>
-                  </button>`
-                  )
-                  .join("")}
-              </div>
-            </div>
-
-            <div class="imp-setting-row-2">
-              <div class="imp-setting-block">
-                <div class="imp-setting-label">Imposters</div>
-                <div class="imp-seg-row">
-                  <button class="imp-seg-btn ${impCount === 1 ? "is-active" : ""}" data-imp-count="1" ${room.isHost ? "" : "disabled"}>1 Imposter</button>
-                  <button class="imp-seg-btn ${impCount === 2 ? "is-active" : ""}" data-imp-count="2" ${room.isHost ? "" : "disabled"}>2 Imposters (4+)</button>
-                </div>
-              </div>
-
-              <div class="imp-setting-block">
-                <div class="imp-setting-label">Category Hint for Imposter</div>
-                <div class="imp-seg-row">
-                  <button class="imp-seg-btn ${impHint ? "is-active" : ""}" data-imp-hint="true" ${room.isHost ? "" : "disabled"}>💡 Hint On</button>
-                  <button class="imp-seg-btn ${!impHint ? "is-active" : ""}" data-imp-hint="false" ${room.isHost ? "" : "disabled"}>🙈 No Hint</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="imp-setting-row-2">
-              <div class="imp-setting-block">
-                <div class="imp-setting-label">Discussion Timer</div>
-                <div class="imp-seg-row">
-                  ${[
-                    { val: 0, label: "No Timer" },
-                    { val: 60, label: "60s" },
-                    { val: 90, label: "90s" },
-                    { val: 120, label: "2 min" },
-                    { val: 180, label: "3 min" },
-                  ]
-                    .map(
-                      (t) => `
-                    <button class="imp-seg-btn ${timerSec === t.val ? "is-active" : ""}" data-imp-timer="${t.val}" ${room.isHost ? "" : "disabled"}>${t.label}</button>`
-                    )
-                    .join("")}
-                </div>
-              </div>
-
-              <div class="imp-setting-block">
-                <div class="imp-setting-label">Voting Timer (min 30s)</div>
-                <div class="imp-seg-row">
-                  ${[
-                    { val: 30, label: "30s" },
-                    { val: 45, label: "45s" },
-                    { val: 60, label: "60s" },
-                    { val: 90, label: "90s" },
-                    { val: 120, label: "2 min" },
-                  ]
-                    .map(
-                      (t) => `
-                    <button class="imp-seg-btn ${votingTimerSec === t.val ? "is-active" : ""}" data-imp-vote-timer="${t.val}" ${room.isHost ? "" : "disabled"}>${t.label}</button>`
-                    )
-                    .join("")}
-                </div>
-              </div>
-            </div>
-          </div>
+          ${settingsMarkup}
 
           ${renderHostJoinCta(
             me,
@@ -118,13 +129,7 @@ function renderImposterLobby(room) {
           )}
 
           <div class="imp-lobby-actions">
-            ${
-              room.isHost
-                ? `<button id="imp-start-btn" class="btn btn-gold btn-lg" ${canStart ? "" : "disabled"} title="${esc(startBlockReason || "Start Imposter Word")}">
-                     ${canStart ? "Start Round →" : esc(startBlockReason)}
-                   </button>`
-                : `<div class="imp-wait-note">Waiting for Host to start the round… (${room.players.length} joined)</div>`
-            }
+            <div class="imp-wait-note">Waiting for Host to start the round… (${room.players.length} joined)</div>
           </div>
         </div>
       </div>
@@ -146,11 +151,6 @@ function renderImposterLobby(room) {
                     <div class="player-name">${esc(p.name)}${p.id === state.clientId ? " (You)" : ""}</div>
                     <div class="player-sub">${p.score || 0} pts</div>
                   </div>
-                  ${
-                    room.isHost && p.id !== state.clientId
-                      ? `<button class="kick-btn" data-kick-id="${esc(p.id)}" title="Remove">✕</button>`
-                      : ""
-                  }
                 </div>`
                   )
                   .join("")
@@ -402,6 +402,18 @@ function renderImposterPlay(room) {
         <div class="imp-result-badge">${crewWon ? "🎉 CREW WINS!" : imp.winReason === "imposter_stole_win" ? "😱 IMPOSTER STOLE THE WIN!" : "🕵️ IMPOSTER WINS!"}</div>
         <h2>${esc(reasonMap[imp.winReason] || "Round Complete!")}</h2>
 
+        ${
+          isFinished && (room.winners || []).length
+            ? `<div class="imp-match-winner">🏆 Match Champion: <strong>${esc(room.winners.map((w) => w.name).join(" & "))}</strong> (${room.winners[0].score} pts)</div>`
+            : ""
+        }
+
+        ${
+          isFinished
+            ? renderAfterGame(room, { playAgain: `<button id="imp-reset-btn" class="btn btn-gold btn-lg">Play Again</button>` })
+            : ""
+        }
+
         <div class="imp-reveal-grid">
           <div class="imp-reveal-box">
             <div class="imp-reveal-label">Secret Word</div>
@@ -437,23 +449,18 @@ function renderImposterPlay(room) {
         }
 
         ${
-          isFinished && (room.winners || []).length
-            ? `<div class="imp-match-winner">🏆 Match Champion: <strong>${esc(room.winners.map((w) => w.name).join(" & "))}</strong> (${room.winners[0].score} pts)</div>`
-            : ""
+          isFinished
+            ? ""
+            : `<div class="imp-result-actions">
+                 ${
+                   room.isHost
+                     ? `<button id="imp-next-round-btn" class="btn btn-gold btn-lg">Next Round →</button>
+                        <button id="imp-reset-btn" class="btn btn-ghost">Back to Lobby</button>`
+                     : `<div class="imp-wait-note">Waiting for Host to start the next round…</div>`
+                 }
+               </div>`
         }
-
-        <div class="imp-result-actions">
-          ${
-            room.isHost
-              ? isFinished
-                ? `<button id="imp-reset-btn" class="btn btn-gold btn-lg">Play Again →</button>`
-                : `<button id="imp-next-round-btn" class="btn btn-gold btn-lg">Next Round →</button>
-                   <button id="imp-reset-btn" class="btn btn-ghost">Back to Lobby</button>`
-              : `<div class="imp-wait-note">Waiting for Host to start the next round…</div>`
-          }
-        </div>
       </div>
-      ${isFinished ? renderAfterGame(room) : ""}
 
       <div class="panel-card">
         <h3>Scoreboard</h3>

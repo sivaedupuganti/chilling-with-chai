@@ -124,12 +124,17 @@ function buildInviteMessage(room) {
   return `We're playing ${gameName} on Chilling with Chai! Tap to join our room ${code} on your phone — free, no app needed: ${joinUrl}`;
 }
 
-function renderShareLinkBlock(room) {
+function renderShareLinkBlock(room, { compact = false } = {}) {
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  if (compact) {
+    return canShare
+      ? '<button id="btn-share-link" type="button" class="btn btn-teal btn-sm">Share</button>'
+      : '<button type="button" class="btn btn-teal btn-sm" data-copy-join-link="true" aria-label="Share by copying join link">Share</button>';
+  }
   const joinUrl = buildJoinUrl(room.code);
   const shortUrl = displayJoinUrl(joinUrl);
   const inviteText = buildInviteMessage(room);
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(inviteText)}`;
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   return `
     <div class="share-link-box">
       <div class="share-link-label">Invite friends &amp; family in 1 tap</div>

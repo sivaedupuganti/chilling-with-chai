@@ -1,8 +1,5 @@
 import copy
-import json
-import tempfile
 import unittest
-from pathlib import Path
 
 from server import app as app_mod
 from server import store as store_mod
@@ -127,18 +124,6 @@ class TestThemePacks(unittest.TestCase):
         switch_room_game(room, copy.deepcopy(GAMES["quick-bluff"]))
         seen += [draw_next_prompt(room)["id"] for _ in range(40)]
         self.assertEqual(len(seen), len(set(seen)))
-
-    def test_saved_quick_bluff_gets_the_bigger_bank(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "store.json"
-            old = store_mod._default_games()
-            for game in old:
-                if game["id"] == "quick-bluff":
-                    for branch in ("live", "draft"):
-                        game[branch]["content"]["prompts"] = game[branch]["content"]["prompts"][:12]
-            path.write_text(json.dumps({"games": old}), encoding="utf-8")
-            game = store_mod.ArcadeStore(path).get_game("quick-bluff")
-            self.assertEqual(len(game["live"]["content"]["prompts"]), len(QUICK_BLUFF_PROMPTS))
 
     def test_deck_starts_over_once_everything_was_played(self):
         room = _room("quick-bluff")

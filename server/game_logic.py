@@ -1538,6 +1538,9 @@ def reset_game(room: Dict) -> None:
 def switch_room_game(room: Dict, game_config: Dict) -> None:
     """Switch a room to another game while keeping host and seated players intact."""
     _drop_left_players(room)
+    # What this room played lately, so the next suggestion is something else.
+    previous = room.get("gameId")
+    room["recentGames"] = ([g for g in room.get("recentGames", []) if g != previous] + [previous])[-3:]
     fresh = create_room(room["code"], room["hostId"], game_config=game_config)
     game_keys = (
         "gameId",
