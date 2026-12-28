@@ -50,7 +50,7 @@ Two steps are only Admin's (the repository owner):
 ## Working as Several Teams (Mandatory)
 Team Masala, Team Ginger and any later team (Team Cardamom) work next to human contributors. Say who you are: `export CWC_TEAM=ginger`, or `release_pipeline.py --team ginger <command>`.
 
-1. **Claim first.** Run `release_pipeline.py claim --issues N` before changing anything. Never work on an issue someone else holds (`claimed:*` tag or assignee). A person's claim beats a team's.
+1. **Claim first.** Run `release_pipeline.py claim --issues N` before changing anything, and work on the branch `fix/issue-N` (`fix/issue-N-r2` if that one was rejected). Never work on an issue someone else holds (`claimed:*` tag or assignee). A person's claim beats a team's.
 2. **Every PR is for issues you claimed**, also for docs, scripts and reverts. Write `Fixes #N` for each, up to 3 related ones. File and claim an issue first if there is none.
 3. **Keep your claim when you stop.** Use `pause`; you come back to it first. Use `release-claim` only when the work is dropped.
 4. **Never merge your own PR.** Another agent checks and merges it (`.agents/agents/goal-validator.md`). If it comes back with `needs-rework`, push a fix to the same PR and remove the label.
