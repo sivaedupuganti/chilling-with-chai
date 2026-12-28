@@ -370,7 +370,7 @@ function updateTopbar() {
     const themeBtn = document.getElementById("btn-theme");
     if (inRoom) {
       actions.insertBefore(muteBtn, themeBtn);
-      actions.insertBefore(ingameFeedback, leaveBtn.parentElement);
+      actions.append(ingameFeedback);
     } else {
       actions.insertBefore(ingameFeedback, rulesBtn);
       actions.insertBefore(themeBtn, muteBtn);
@@ -391,28 +391,35 @@ function updateTopbar() {
     navReleases?.classList.add("hidden");
     navFeedback?.classList.add("hidden");
     ingameFeedback?.classList.remove("hidden");
-    if (state.room.round > 0) {
-      roundPill.classList.remove("hidden");
-      if (state.room.template === "trivia" && state.room.settings?.lightningMode) {
+    const { round, template, settings } = state.room;
+    const hasRound = round > 0;
+    roundPill.classList.toggle("hidden", !hasRound);
+    if (hasRound) {
+      let label = `Round ${round}`;
+      let compact = label;
+      if (template === "trivia" && settings?.lightningMode) {
         const activeTeams =
           state.room.lightningActiveTeams && state.room.lightningActiveTeams.length
             ? state.room.lightningActiveTeams
             : getTriviaTeamIds(state.room);
-        const rpt = Math.max(1, Math.min(5, Number(state.room.settings.roundsPerTeam || 2)));
+        const rpt = Math.max(1, Math.min(5, Number(settings.roundsPerTeam || 2)));
         const totalTurns = Math.max(1, activeTeams.length * rpt);
-        const cycleRound = Math.min(rpt, Math.ceil(state.room.round / Math.max(1, activeTeams.length)));
-        roundPill.textContent = `Round ${cycleRound}/${rpt} · Turn ${state.room.round}/${totalTurns}`;
-      } else if (state.room.template === "most-likely") {
-        roundPill.textContent = `Round ${state.room.round} of ${Math.max(state.room.round, state.room.settings.roundCount || 10)}`;
-      } else if (state.room.template === "mind-dial") {
-        roundPill.textContent = `Round ${state.room.round} of ${Math.max(state.room.round, state.room.settings.roundCount || 8)}`;
-      } else {
-        const target = state.room.settings.targetScore;
-        roundPill.textContent = `Round ${state.room.round}${target ? ` · Goal ${target}` : ""}`;
+        const cycleRound = Math.min(rpt, Math.ceil(round / Math.max(1, activeTeams.length)));
+        const cycle = `${cycleRound}/${rpt}`;
+        const turn = `Turn ${round}/${totalTurns}`;
+        label = `Round ${cycle} · ${turn}`;
+        compact = `R${cycle} ${turn}`;
+      } else if (template === "most-likely" || template === "mind-dial") {
+        const count = Math.max(round, settings.roundCount || (template === "most-likely" ? 10 : 8));
+        label += ` of ${count}`;
+        compact += `/${count}`;
+      } else if (settings.targetScore) {
+        label += ` · Goal ${settings.targetScore}`;
+        compact = `R${round} · Goal ${settings.targetScore}`;
       }
-      roundPill.title = roundPill.textContent;
-    } else {
-      roundPill.classList.add("hidden");
+      roundPill.querySelector(".round-label-full").textContent = label;
+      roundPill.querySelector(".round-label-compact").textContent = compact;
+      roundPill.title = label;
     }
     const me = getMe();
     if (me) {

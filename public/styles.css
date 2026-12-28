@@ -329,8 +329,7 @@ body {
   flex-wrap: wrap;
 }
 
-.topbar-actions,
-.room-menu-leave {
+.topbar-actions {
   display: contents;
 }
 
@@ -349,6 +348,12 @@ body {
   gap: 6px;
   min-width: 0;
   flex-wrap: nowrap;
+}
+
+.topbar--room .topbar-right {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 6px;
 }
 
 .topbar--room .brand-btn,
@@ -379,11 +384,49 @@ body {
   white-space: nowrap;
 }
 
+.round-label-compact {
+  display: none;
+}
+
+@media (max-width: 440px) {
+  /* Leave already opens the same dialog as the brand button during a round. */
+  .topbar--room:has(.pill-round:not(.hidden)) .brand-btn {
+    display: none;
+  }
+
+  .topbar--room .round-label-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .topbar--room .round-label-compact {
+    display: inline;
+  }
+}
+
 @media (max-width: 360px) {
   .topbar--room .pill-round {
     padding-inline: 6px;
     font-size: 0.75rem;
   }
+
+  .topbar--room:has(.pill-round:not(.hidden)) .room-leave-btn {
+    padding-inline: 4px;
+  }
+}
+
+.topbar--room .room-leave-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 9px;
+  color: var(--coral-deep);
+}
+
+html[data-theme="dark"] .topbar--room .room-leave-btn {
+  color: var(--coral);
 }
 
 #btn-room-menu {
@@ -442,6 +485,7 @@ body {
 
 .topbar--room .topbar-actions button:focus-visible,
 .topbar--room #btn-room-menu:focus-visible,
+.topbar--room .room-leave-btn:focus-visible,
 .topbar--room .brand-btn:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: -2px;
@@ -464,21 +508,6 @@ body {
   text-overflow: ellipsis;
   color: var(--ink-soft);
   white-space: nowrap;
-}
-
-.topbar--room .room-menu-leave {
-  display: block;
-  margin-top: 5px;
-  padding-top: 5px;
-  border-top: 1px solid var(--border);
-}
-
-.topbar--room .room-menu-leave button {
-  color: var(--coral-deep);
-}
-
-html[data-theme="dark"] .topbar--room .room-menu-leave button {
-  color: var(--coral);
 }
 
 /* Hangs below the topbar, so the screen does not move when the connection drops. */
