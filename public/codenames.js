@@ -439,6 +439,7 @@ function bindCodenamesEvents(room) {
     bindShareLinkEvents(room);
   }
   bindHostJoinForm();
+  if (typeof bindSimulatePlayersButton === "function") bindSimulatePlayersButton();
   document.querySelectorAll("[data-kick-id]").forEach((btn) => {
     btn.addEventListener("click", () => {
       sendAction({ type: "kick_player", playerId: btn.dataset.kickId });

@@ -121,11 +121,41 @@ function lobbyPlayerRequirement(room) {
   return missing > 0 ? `Need ${missing} more ${missing === 1 ? "player" : "players"}` : "";
 }
 
+function canSimulatePlayers(room) {
+  return Boolean(room?.isHost && (room.isPreview || state.serverInfo?.isStaging));
+}
+
+function bindSimulatePlayersButton() {
+  const btn = document.getElementById("btn-add-bots");
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const res = await sendAction({ type: "add_bots", count: 2 });
+      if (res?.ok) {
+        const n = Number(res.addedCount || 0);
+        if (n > 0) {
+          showToast(`Added ${n} simulated ${n === 1 ? "player" : "players"}`);
+        }
+      }
+    } finally {
+      if (btn.isConnected) {
+        const maxPlayers = Math.max(2, Number(state.room?.maxPlayers || 40));
+        btn.disabled = (state.room?.players?.length || 0) >= maxPlayers;
+      }
+    }
+  });
+}
+
 function renderHostLobby(room, { startId, startProblem, settingsLabel, settings, teams, teamsLabel = "Teams" }) {
   const me = getMe();
   const joinUrl = buildJoinUrl(room.code);
   const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 200) : "";
   const savedName = (loadSession().lastName || "").trim();
+  const showSim = canSimulatePlayers(room);
+  const maxPlayers = Math.max(2, Number(room.maxPlayers || 40));
+  const roomFull = (room.players || []).length >= maxPlayers;
   return `
     <section class="host-lobby">
       <div class="host-lobby-heading">
@@ -143,7 +173,7 @@ function renderHostLobby(room, { startId, startProblem, settingsLabel, settings,
       <div class="host-lobby-roster panel-card">
         <div class="host-lobby-roster-head">
           <h2>Players (${room.players.length})</h2>
-          ${room.isPreview && startId === "btn-start-game" ? '<button id="btn-add-bots" type="button" class="btn btn-ghost btn-sm">Simulate Players</button>' : ""}
+          ${showSim ? `<button id="btn-add-bots" type="button" class="btn btn-ghost btn-sm"${roomFull ? " disabled" : ""}>Simulate Players</button>` : ""}
         </div>
         ${room.players.length ? `
           <ul id="host-lobby-players" class="host-lobby-players" aria-label="Players in the room" tabindex="0">
@@ -414,7 +444,6 @@ function renderLobby(room) {
             <h2>Players (${room.players.length})</h2>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               ${me ? `<div class="host-playing-badge">✓ Playing as <strong>${esc(me.name)}</strong></div>` : ""}
-              ${room.isPreview ? '<button id="btn-add-bots" class="btn btn-ghost btn-sm">🤖 + Simulate Players</button>' : ""}
             </div>
           </div>
           ${!me ? renderHostJoinCta(me, "Enter your name to join this game right here as a player.") : ""}
@@ -868,10 +897,7 @@ function bindRoomEvents(phase) {
         sendAction({ type: "update_settings", liveValidation: btn.dataset.liveVal === "true" })
       );
     });
-    document.getElementById("btn-add-bots")?.addEventListener("click", async () => {
-      await sendAction({ type: "add_bots", count: 2 });
-      showToast("Added simulated bot players!");
-    });
+    bindSimulatePlayersButton();
     document.getElementById("btn-start-game")?.addEventListener("click", () => {
       window.soundFX.init();
       primeHostAudio(state.room);
