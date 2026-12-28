@@ -614,6 +614,10 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
   gap: 16px;
 }
 
+.admin-two-col > .admin-panel {
+  min-width: 0;
+}
+
 .admin-fb-list {
   display: flex;
   flex-direction: column;
@@ -1548,6 +1552,32 @@ html[data-theme="dark"] .admin-health-pill.is-pending {
   .admin-funnel-arrow {
     display: none;
   }
+  .admin-seg-btn {
+    min-height: 44px;
+    padding: 8px 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .admin-party-daily > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}
+
+.admin-seg-btn:focus-visible,
+.admin-party-daily > summary:focus-visible,
+.admin-table.admin-sortable th[data-gf-sort]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+html[data-theme="dark"] .admin-seg-btn:focus-visible,
+html[data-theme="dark"] .admin-party-daily > summary:focus-visible,
+html[data-theme="dark"] .admin-table.admin-sortable th[data-gf-sort]:focus-visible {
+  outline-color: var(--primary);
 }
 
 /* --- Per-Game Funnel, Drop-off, Party Size & Game Switches --- */

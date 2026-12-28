@@ -252,7 +252,7 @@ def get_or_restore_room(code: str) -> Optional[Dict]:
     room = rooms.get(clean)
     if room is not None:
         return room
-    restored = room_snapshots.load_room(clean)
+    restored = room_snapshots.load_room(clean, on_expired=_maybe_record_room_dropoff)
     if restored is not None:
         # A room handed off from the previous release can still carry its old display name.
         if title := CODE_RUSH_TITLES.get(restored.get("gameId")):
@@ -684,7 +684,7 @@ def _maybe_record_game_replay(room: Dict) -> None:
     gid = str(room.get("gameId") or "").strip()
     if not gid or room.get("_gameFunnelReplayed"):
         return
-    if room.get("_gameFunnelCompleted") or room.get("_gameEverCompleted") or int(room.get("round") or 0) >= 1:
+    if room.get("_gameFunnelCompleted"):
         room["_gameFunnelReplayed"] = True
         session_day = _parse_utc_day(str(room.get("_gameSessionDay") or ""))
         store.record_game_funnel_delta(gid, replays=1, today=session_day)
@@ -897,22 +897,33 @@ def cleanup_idle_rooms(now_ms: Optional[int] = None) -> int:
     """Record drop-off phases for idle rooms and evict stale rooms & snapshots."""
     now = int(time.time() * 1000) if now_ms is None else int(now_ms)
     evicted = 0
+    evicted_codes: List[str] = []
     with state_lock:
-        for code in list(rooms.keys()):
-            room = rooms.get(code)
-            if not room or subscribers.get(code):
-                continue
-            idle_ms = now - int(room.get("updatedAt") or room.get("createdAt") or now)
-            if idle_ms > ROOM_EVICT_AGE_MS:
-                _maybe_record_room_dropoff(room)
-                rooms.pop(code, None)
-                subscribers.pop(code, None)
-                room_snapshots.mark_deleted(code)
-                evicted += 1
-            elif idle_ms > ROOM_IDLE_DROPOFF_MS:
-                if _maybe_record_room_dropoff(room):
-                    room_snapshots.mark_dirty(code)
-    room_snapshots.cleanup_expired_files(now_ms=now, on_expired=_maybe_record_room_dropoff)
+        with store.batch_save():
+            for code in list(rooms.keys()):
+                room = rooms.get(code)
+                if not room or subscribers.get(code):
+                    continue
+                idle_ms = now - int(room.get("updatedAt") or room.get("createdAt") or now)
+                if idle_ms > ROOM_EVICT_AGE_MS:
+                    _maybe_record_room_dropoff(room)
+                    rooms.pop(code, None)
+                    subscribers.pop(code, None)
+                    room_snapshots.mark_deleted(code)
+                    evicted_codes.append(code)
+                    evicted += 1
+                elif idle_ms > ROOM_IDLE_DROPOFF_MS:
+                    if _maybe_record_room_dropoff(room):
+                        room_snapshots.mark_dirty(code)
+        active_codes = set(rooms.keys())
+    for code in evicted_codes:
+        room_snapshots.delete_room(code)
+    with store.batch_save():
+        room_snapshots.cleanup_expired_files(
+            now_ms=now,
+            on_expired=_maybe_record_room_dropoff,
+            skip_codes=active_codes,
+        )
     return evicted
 
 
@@ -924,6 +935,7 @@ def background_ticker() -> None:
         time.sleep(0.3)
         now_ms = int(time.time() * 1000)
         to_broadcast = []
+        run_cleanup = False
         with state_lock:
             for room in list(rooms.values()):
                 if room.get("roundEndsAt") and now_ms >= room["roundEndsAt"]:
@@ -941,13 +953,19 @@ def background_ticker() -> None:
 
             if time.time() - last_cleanup > 600:
                 last_cleanup = time.time()
-                cleanup_idle_rooms(now_ms=now_ms)
+                run_cleanup = True
 
             if time.time() - last_snapshot_flush >= 2.0:
                 last_snapshot_flush = time.time()
                 snapshot_copy = dict(rooms)
             else:
                 snapshot_copy = None
+
+        if run_cleanup:
+            try:
+                cleanup_idle_rooms(now_ms=now_ms)
+            except Exception:
+                pass
 
         if snapshot_copy is not None:
             try:
@@ -1100,7 +1118,7 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                 _maybe_record_room_dropoff(room)
                 rooms.pop(room_code, None)
                 subscribers.pop(room_code, None)
-                room_snapshots.mark_deleted(room_code)
+                room_snapshots.delete_room(room_code)
             else:
                 broadcast_room(room)
             return 200, {"type": "left"}

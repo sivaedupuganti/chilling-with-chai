@@ -623,6 +623,12 @@
 
     const gfSortIcon = (col) =>
       adminState.gameFunnelSortBy === col ? (adminState.gameFunnelSortDir === "asc" ? " ▲" : " ▼") : "";
+    const gfAriaSort = (col) =>
+      adminState.gameFunnelSortBy === col
+        ? adminState.gameFunnelSortDir === "asc"
+          ? "ascending"
+          : "descending"
+        : "none";
 
     const renderRateCell = (pct, num, den) => {
       if (pct === null || pct === undefined || Number(den || 0) <= 0) {
@@ -653,8 +659,8 @@
           </div>
           <div class="admin-chart-controls">
             <div class="admin-seg" role="group" aria-label="Per-game funnel window">
-              <button type="button" class="admin-seg-btn ${is7d ? "active" : ""}" data-game-funnel-range="7">7d</button>
-              <button type="button" class="admin-seg-btn ${!is7d ? "active" : ""}" data-game-funnel-range="30">30d</button>
+              <button type="button" class="admin-seg-btn ${is7d ? "active" : ""}" data-game-funnel-range="7" aria-pressed="${is7d ? "true" : "false"}">7d</button>
+              <button type="button" class="admin-seg-btn ${!is7d ? "active" : ""}" data-game-funnel-range="30" aria-pressed="${!is7d ? "true" : "false"}">30d</button>
             </div>
           </div>
         </div>
@@ -666,13 +672,13 @@
                  <table class="admin-table admin-sortable">
                    <thead>
                      <tr>
-                       <th data-gf-sort="game">Game${gfSortIcon("game")}</th>
-                       <th data-gf-sort="rooms">Rooms${gfSortIcon("rooms")}</th>
-                       <th data-gf-sort="activation">Activation${gfSortIcon("activation")}</th>
-                       <th data-gf-sort="completion">Completion${gfSortIcon("completion")}</th>
-                       <th data-gf-sort="replay">Replay${gfSortIcon("replay")}</th>
-                       <th data-gf-sort="avgRounds">Avg Rounds${gfSortIcon("avgRounds")}</th>
-                       <th data-gf-sort="avgPlayers">Avg Players${gfSortIcon("avgPlayers")}</th>
+                       <th data-gf-sort="game" tabindex="0" aria-sort="${gfAriaSort("game")}">Game${gfSortIcon("game")}</th>
+                       <th data-gf-sort="rooms" tabindex="0" aria-sort="${gfAriaSort("rooms")}">Rooms${gfSortIcon("rooms")}</th>
+                       <th data-gf-sort="activation" tabindex="0" aria-sort="${gfAriaSort("activation")}">Activation${gfSortIcon("activation")}</th>
+                       <th data-gf-sort="completion" tabindex="0" aria-sort="${gfAriaSort("completion")}">Completion${gfSortIcon("completion")}</th>
+                       <th data-gf-sort="replay" tabindex="0" aria-sort="${gfAriaSort("replay")}">Replay${gfSortIcon("replay")}</th>
+                       <th data-gf-sort="avgRounds" tabindex="0" aria-sort="${gfAriaSort("avgRounds")}">Avg Rounds${gfSortIcon("avgRounds")}</th>
+                       <th data-gf-sort="avgPlayers" tabindex="0" aria-sort="${gfAriaSort("avgPlayers")}">Avg Players${gfSortIcon("avgPlayers")}</th>
                      </tr>
                    </thead>
                    <tbody>
@@ -2240,16 +2246,24 @@
       });
     });
 
+    const toggleGameFunnelSort = (col) => {
+      if (adminState.gameFunnelSortBy === col) {
+        adminState.gameFunnelSortDir = adminState.gameFunnelSortDir === "asc" ? "desc" : "asc";
+      } else {
+        adminState.gameFunnelSortBy = col;
+        adminState.gameFunnelSortDir = col === "game" ? "asc" : "desc";
+      }
+      repaint();
+    };
+
     document.querySelectorAll("[data-gf-sort]").forEach((th) => {
-      th.addEventListener("click", () => {
-        const col = th.dataset.gfSort;
-        if (adminState.gameFunnelSortBy === col) {
-          adminState.gameFunnelSortDir = adminState.gameFunnelSortDir === "asc" ? "desc" : "asc";
-        } else {
-          adminState.gameFunnelSortBy = col;
-          adminState.gameFunnelSortDir = col === "game" ? "asc" : "desc";
+      const col = th.dataset.gfSort;
+      th.addEventListener("click", () => toggleGameFunnelSort(col));
+      th.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleGameFunnelSort(col);
         }
-        repaint();
       });
     });
 

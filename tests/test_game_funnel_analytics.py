@@ -484,11 +484,120 @@ class TestGameFunnelAnalytics(unittest.TestCase):
             ]
             self.assertEqual(app_mod._classify_room_dropoff_phase(room), "midGame")
 
+    def test_flushed_snapshots_never_double_count_dropoff_for_4h_6h_eviction_or_active_subscribers(self):
+        import queue as _queue
+
+        now_ms = int(time.time() * 1000)
+
+        # (a) Room idle 5h (4h < idle < 6h), no subscribers, with unflushed stale snapshot on disk
+        code_5h, _ = self._create_room("great-minds", client_id="host-5h")
+        app_mod.handle_action({"type": "join_room", "clientId": "a1", "code": code_5h, "name": "A1"})
+        app_mod.handle_action({"type": "join_room", "clientId": "a2", "code": code_5h, "name": "A2"})
+        app_mod.handle_action({"type": "start_game", "clientId": "host-5h", "code": code_5h})
+        with app_mod.state_lock:
+            app_mod.rooms[code_5h]["updatedAt"] = now_ms - (5 * 60 * 60 * 1000)
+            self.snapshots.save_room(app_mod.rooms[code_5h])
+
+        # (b) Room idle 7h (> 6h eviction), no subscribers, with stale snapshot on disk
+        code_7h, _ = self._create_room("starshot", client_id="host-7h")
+        with app_mod.state_lock:
+            app_mod.rooms[code_7h]["updatedAt"] = now_ms - (7 * 60 * 60 * 1000)
+            self.snapshots.save_room(app_mod.rooms[code_7h])
+
+        # (c) Room idle 5h WITH an active SSE subscriber (e.g. TV screen), with stale snapshot on disk
+        code_sub, _ = self._create_room("quick-bluff", client_id="host-sub")
+        with app_mod.state_lock:
+            app_mod.rooms[code_sub]["updatedAt"] = now_ms - (5 * 60 * 60 * 1000)
+            self.snapshots.save_room(app_mod.rooms[code_sub])
+            app_mod.subscribers[code_sub] = [("host-sub", _queue.Queue())]
+
+        # (d) Disk-only expired room (>4h) accessed via get_or_restore_room
+        code_disk, _ = self._create_room("flag-quest", client_id="host-disk")
+        with app_mod.state_lock:
+            r_disk = app_mod.rooms.pop(code_disk)
+            r_disk["updatedAt"] = now_ms - (ROOM_TTL_MS + 60_000)
+            self.snapshots.save_room(r_disk)
+
+        # First cleanup: evicts code_7h (deletes its snapshot), marks code_5h idle drop-off, skips code_sub
+        evicted = app_mod.cleanup_idle_rooms(now_ms=now_ms)
+        self.assertEqual(evicted, 1)
+        self.assertFalse(self.snapshots._path_for(code_7h).exists())
+        self.assertTrue(self.snapshots._path_for(code_sub).exists())
+
+        # Second cleanup: still no double-counting for code_5h or code_sub
+        app_mod.cleanup_idle_rooms(now_ms=now_ms)
+
+        # Now evict code_5h at 7h -> still only counted once
+        with app_mod.state_lock:
+            app_mod.rooms[code_5h]["updatedAt"] = now_ms - (7 * 60 * 60 * 1000)
+        self.assertEqual(app_mod.cleanup_idle_rooms(now_ms=now_ms), 1)
+
+        # Disconnect subscriber on code_sub and let it evict -> counted once
+        with app_mod.state_lock:
+            app_mod.subscribers.pop(code_sub, None)
+            app_mod.rooms[code_sub]["updatedAt"] = now_ms - (7 * 60 * 60 * 1000)
+        self.assertEqual(app_mod.cleanup_idle_rooms(now_ms=now_ms), 1)
+
+        # Also test load_room expiring a disk-only room directly
+        code_rejoin, _ = self._create_room("mind-dial", client_id="host-rj")
+        with app_mod.state_lock:
+            r_rj = app_mod.rooms.pop(code_rejoin)
+            r_rj["updatedAt"] = now_ms - (ROOM_TTL_MS + 60_000)
+            self.snapshots.save_room(r_rj)
+        self.assertIsNone(app_mod.get_or_restore_room(code_rejoin))
+
+        growth = self.test_store.get_growth_analytics(days=30)
+        by_id = {r["gameId"]: r for r in growth["gameFunnel7d"]}
+        self.assertEqual(by_id["great-minds"]["dropOff"]["total"], 1)
+        self.assertEqual(by_id["great-minds"]["dropOff"]["round1"], 1)
+        self.assertEqual(by_id["starshot"]["dropOff"]["total"], 1)
+        self.assertEqual(by_id["starshot"]["dropOff"]["lobby"], 1)
+        self.assertEqual(by_id["quick-bluff"]["dropOff"]["total"], 1)
+        self.assertEqual(by_id["quick-bluff"]["dropOff"]["lobby"], 1)
+        self.assertEqual(by_id["flag-quest"]["dropOff"]["total"], 1)
+        self.assertEqual(by_id["mind-dial"]["dropOff"]["total"], 1)
+
+    def test_mid_round_resets_and_solo_rooms_do_not_inflate_per_game_replays(self):
+        # 1. Activated 2-player room resets mid-round 1 (never finished) -> replays must remain 0
+        code_mid, _ = self._create_room("great-minds", client_id="host-mid")
+        app_mod.handle_action({"type": "join_room", "clientId": "m1", "code": code_mid, "name": "M1"})
+        app_mod.handle_action({"type": "join_room", "clientId": "m2", "code": code_mid, "name": "M2"})
+        app_mod.handle_action({"type": "start_game", "clientId": "host-mid", "code": code_mid})
+        app_mod.handle_action({"type": "reset_game", "clientId": "host-mid", "code": code_mid})
+
+        # 2. Solo 1-player Flag Quest room reaches FINISHED and resets -> never activated, so completed & replays stay 0
+        code_solo, _ = self._create_room("flag-quest", client_id="host-solo", joinAsPlayer=True, name="Solo")
+        app_mod.handle_action({"type": "update_settings", "clientId": "host-solo", "code": code_solo, "targetScore": 3})
+        app_mod.handle_action({"type": "start_game", "clientId": "host-solo", "code": code_solo})
+        with app_mod.state_lock:
+            ans_idx = app_mod.rooms[code_solo]["currentPrompt"]["answerIndex"]
+        app_mod.handle_action({"type": "submit_answer", "clientId": "host-solo", "code": code_solo, "answer": str(ans_idx)})
+        app_mod.handle_action({"type": "lock_scores", "clientId": "host-solo", "code": code_solo})
+        with app_mod.state_lock:
+            self.assertEqual(app_mod.rooms[code_solo]["phase"], Phases.FINISHED)
+        app_mod.handle_action({"type": "reset_game", "clientId": "host-solo", "code": code_solo})
+
+        growth = self.test_store.get_growth_analytics(days=30)
+        gm = next(r for r in growth["gameFunnel7d"] if r["gameId"] == "great-minds")
+        self.assertEqual(gm["activatedRooms"], 1)
+        self.assertEqual(gm["completedGames"], 0)
+        self.assertEqual(gm["replays"], 0)
+        self.assertIsNone(gm["replayRatePct"])
+
+        fq = next(r for r in growth["gameFunnel7d"] if r["gameId"] == "flag-quest")
+        self.assertEqual(fq["activatedRooms"], 0)
+        self.assertEqual(fq["completedGames"], 0)
+        self.assertEqual(fq["replays"], 0)
+        self.assertIsNone(fq["replayRatePct"])
+
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_admin_frontend_renders_funnel_party_size_dropoff_switches_and_preserves_state(self):
         js = Path(app_mod.__file__).parent.parent / "public" / "admin.js"
         css = (Path(app_mod.__file__).parent.parent / "public" / "admin.css").read_text(encoding="utf-8")
         self.assertIn("minmax(min(100%, 310px), 1fr)", css)
+        self.assertIn("min-width: 0;", css)
+        self.assertIn("min-height: 44px;", css)
+        self.assertIn(":focus-visible", css)
         self.assertIn("var(--coral)", css)
         self.assertIn("var(--gold)", css)
         self.assertIn("var(--success)", css)
@@ -595,6 +704,15 @@ class TestGameFunnelAnalytics(unittest.TestCase):
                   const el = { open: false, addEventListener: (_, fn) => { listeners.toggleDaily = () => { el.open = true; fn(); }; } };
                   return [el];
                 }
+                if (selector === "[data-gf-sort]") {
+                  const th = {
+                    dataset: { gfSort: "activation" },
+                    addEventListener: (ev, fn) => {
+                      if (ev === "keydown") listeners.sortKeydown = fn;
+                    },
+                  };
+                  return [th];
+                }
                 return [];
               };
               const context = vm.createContext({
@@ -641,11 +759,16 @@ class TestGameFunnelAnalytics(unittest.TestCase):
               assert.ok(!popRes.html.includes("NaN"));
               assert.ok(!popRes.html.includes("Infinity"));
 
-              // Toggle Daily breakdown open & switch to 7d -> verify both persist across repaint
+              // Toggle Daily breakdown open, sort via keyboard Enter, & switch to 7d -> verify all persist across repaint
+              assert.ok(popRes.html.includes('aria-pressed="true">30d</button>'));
+              assert.ok(popRes.html.includes('data-gf-sort="rooms" tabindex="0" aria-sort="descending"'));
               popRes.listeners.toggleDaily();
+              popRes.listeners.sortKeydown({ key: "Enter", preventDefault: () => {} });
               popRes.listeners.range7();
               const afterToggle = popRes.getHtml();
               assert.ok(afterToggle.includes("last 7 days, UTC"));
+              assert.ok(afterToggle.includes('aria-pressed="true">7d</button>'));
+              assert.ok(afterToggle.includes('data-gf-sort="activation" tabindex="0" aria-sort="descending"'));
               assert.match(afterToggle, /<details class="admin-party-daily" data-party-daily open>/);
             })().catch((err) => { console.error(err); process.exitCode = 1; });
         """

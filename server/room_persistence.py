@@ -120,7 +120,7 @@ class RoomSnapshotStore:
             self._dirty.discard(c)
             self._deleted.discard(c)
 
-    def load_room(self, code: str, now_ms: Optional[int] = None) -> Optional[Dict]:
+    def load_room(self, code: str, now_ms: Optional[int] = None, on_expired=None) -> Optional[Dict]:
         """Load a live room snapshot if present and not expired (> ROOM_TTL_MS)."""
         c = self._clean_code(code)
         if not c:
@@ -138,6 +138,11 @@ class RoomSnapshotStore:
         now = int(time.time() * 1000) if now_ms is None else now_ms
         updated_at = int(room.get("updatedAt") or room.get("createdAt") or 0)
         if updated_at and (now - updated_at) > ROOM_TTL_MS:
+            if callable(on_expired):
+                try:
+                    on_expired(room)
+                except Exception:
+                    pass
             self.delete_room(c)
             return None
         return room
@@ -161,14 +166,22 @@ class RoomSnapshotStore:
                     saved += 1
         return saved
 
-    def cleanup_expired_files(self, now_ms: Optional[int] = None, on_expired=None) -> int:
+    def cleanup_expired_files(
+        self,
+        now_ms: Optional[int] = None,
+        on_expired=None,
+        skip_codes=None,
+    ) -> int:
         """Delete stale snapshot files older than ROOM_TTL_MS."""
         if not self.rooms_dir.is_dir():
             return 0
         now = int(time.time() * 1000) if now_ms is None else now_ms
+        skip = {self._clean_code(c) for c in (skip_codes or ()) if c}
         removed = 0
         try:
             for p in self.rooms_dir.glob("*.json"):
+                if self._clean_code(p.stem) in skip:
+                    continue
                 try:
                     raw = json.loads(p.read_text(encoding="utf-8"))
                     updated_at = int(raw.get("updatedAt") or raw.get("createdAt") or 0)
