@@ -989,6 +989,7 @@ def _render_footer() -> str:
         '<li><a href="/">☕ All Games Arcade Hub</a></li>'
         '<li><a href="/daily">🚀 Today\'s Shooting Stars</a></li>'
         '<li><a href="/feedback">💬 Send Feedback</a></li>'
+        '<li><a href="/privacy">Privacy</a></li>'
         "</ul></div>"
         "</div>"
         '<p>Chilling with Chai — free multiplayer party games for phones &amp; TV. No downloads, no accounts.</p>'
@@ -1265,6 +1266,37 @@ def render_occasion_landing_page(key: str, base_url: Optional[str] = None) -> Op
         theme_pack=page.get("themePack", ""),
         dark_accent=page.get("darkAccent", ""),
         body_html=body_html,
+    )
+
+
+def render_privacy_page(base_url: Optional[str] = None) -> str:
+    """What the app counts about players, in plain words. It has to stay true to the code and the hosting logs."""
+    base = (base_url or DEFAULT_ORIGIN).strip().rstrip("/")
+    body = (
+        "<h1>What we count</h1>"
+        "<p>No account is needed. To see how far the games reach, we keep daily totals for 30 days:</p>"
+        "<ul>"
+        "<li>visits, rooms and games played;</li>"
+        "<li>how many browsers came, using a random ID stored in your browser (we keep only a scrambled copy);</li>"
+        "<li>the approximate country, region and city, as totals. It is often not exact, "
+        "for example on mobile data or a VPN. We do not ask your browser for your location.</li>"
+        "</ul>"
+        "<p>To find that place, the app looks up your IP address on our own server and then drops it. "
+        "The app does not save your IP address in its statistics or its logs. It holds it in memory for a short "
+        "time to stop abuse.</p>"
+        "<p>Our hosting provider, Google Cloud, keeps its own request logs, which include IP addresses, "
+        "for 30 days.</p>"
+        "<p><a href='https://db-ip.com/'>IP Geolocation by DB-IP</a></p>"
+    )
+    return _render_shell(
+        seo_title="What we count | Chilling with Chai",
+        description="What Chilling with Chai counts about visits, and what it does not keep.",
+        canonical_url=f"{base}/privacy",
+        og_image_url=f"{base}/og-card.png",
+        json_ld_graph=[],
+        accent="#0F766E",
+        dark_accent="#2dd4bf",
+        body_html=body,
     )
 
 

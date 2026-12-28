@@ -115,7 +115,7 @@ class AbuseGuard:
             if len(dq) >= self.max_strikes:
                 self._banned_until[ip] = now + self.ban_seconds
                 dq.clear()
-                print(f"[security] temp-banned ip={ip} for {self.ban_seconds}s", flush=True)
+                print(f"[security] temp-banned a client for {self.ban_seconds}s", flush=True)
                 return True, self.ban_seconds
             # Bound memory usage
             if len(self._strikes) > 4096:

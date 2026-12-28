@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 from server.english_words import ENGLISH_CODENAMES_WORDS
 from server.flag_bank import FLAG_QUESTIONS
 from server.imposter_bank import get_all_imposter_words
+from server import places
 from server.melody_bank import MELODY_QUESTIONS
 from server.mind_dial_bank import MIND_DIAL_CARDS
 from server.prompts import RAW_PROMPTS
@@ -1246,11 +1247,14 @@ class ArcadeStore:
             self._save_locked()
             return True
 
-    def record_device(self, device_id: object, attribution: Optional[Dict] = None, today: Optional[date] = None) -> None:
-        """Remember that this browser was here today: only a hash of its random id, for 30 days."""
+    def record_device(self, device_id: object, attribution: Optional[Dict] = None, today: Optional[date] = None) -> bool:
+        """Remember that this browser was here today: only a hash of its random id, for 30 days.
+
+        True when it had not been here yet today.
+        """
         clean = str(device_id or "").strip() if isinstance(device_id, str) else ""
         if not 8 <= len(clean) <= 120:
-            return
+            return False
         device = hashlib.sha256(clean.encode("utf-8")).hexdigest()[:16]
         today_date = _utc_today(today)
         today_str = today_date.isoformat()
@@ -1261,12 +1265,22 @@ class ArcadeStore:
             growth.setdefault("uniqueDevicesSince", today_str)
             devices = daily.setdefault(today_str, {})
             if device in devices or len(devices) >= MAX_DEVICES_PER_DAY:
-                return
+                return False
             known = set(devices.values())
             devices[device] = source if source in known or len(known) < MAX_ATTRIBUTION_KEYS_PER_DAY else "other|||"
             first_day = (today_date - timedelta(days=STATS_RETENTION_DAYS - 1)).isoformat()
             for old_day in [day for day in daily if day < first_day]:
                 del daily[old_day]
+            self._save_locked()
+            return True
+
+    def record_place(self, place: Tuple[str, str, str], today: Optional[date] = None, **counts: int) -> None:
+        """Add to a day's totals of a rough place. Nothing about who it was goes in (see server/places.py)."""
+        today_date = _utc_today(today)
+        cutoff = (today_date - timedelta(days=STATS_RETENTION_DAYS - 1)).isoformat()
+        with self.lock:
+            days = self.data.setdefault("growthAnalytics", {}).setdefault("dailyPlaces", {})
+            places.add(days, today_date.isoformat(), place, cutoff, **counts)
             self._save_locked()
 
     def get_growth_analytics(self, days: int = 30, today: Optional[date] = None) -> Dict:
@@ -1521,6 +1535,10 @@ class ArcadeStore:
                     "retentionDays": STATS_RETENTION_DAYS,
                 },
                 "growth": self.get_growth_analytics(days=days, today=today_date),
+                "places": places.report(
+                    (self.data.get("growthAnalytics") or {}).get("dailyPlaces") or {},
+                    [(today_date - timedelta(days=i)).isoformat() for i in range(STATS_RETENTION_DAYS - 1, -1, -1)],
+                ),
                 "testRoomsExcludedFrom": self.data["testRoomsExcludedFrom"],
             }
 

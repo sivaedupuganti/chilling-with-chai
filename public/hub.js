@@ -324,6 +324,7 @@ function renderJoinByLinkView() {
         <span>Want to host your own game instead?</span>
         <button id="btn-browse-arcade" type="button" class="join-link-browse-btn">Browse all games →</button>
       </div>
+      <p class="privacy-link"><a href="/privacy" target="_blank" rel="noopener">Privacy</a></p>
     </section>
   `;
 }
@@ -422,6 +423,7 @@ function renderArcadeHub() {
           </div>
         </article>
       </div>
+      <p class="privacy-link"><a href="/privacy">Privacy</a></p>
     </section>
   `;
 }

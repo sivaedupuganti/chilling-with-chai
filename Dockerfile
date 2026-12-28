@@ -8,5 +8,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY server ./server
 COPY public ./public
 
+# Location database for rough, anonymous totals (DB-IP Lite, CC BY 4.0): fixed version, checksum checked.
+RUN python3 server/geo_fetch.py
+
 EXPOSE 8080
 CMD ["python3", "server/app.py"]

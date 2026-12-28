@@ -14,6 +14,7 @@
     metric: "players", // players | rooms | rounds
     rangeDays: 14, // 14 | 30
     growthRange: 30, // 7 | 30
+    placesPeriod: "30d", // "30d" | "7d" | "YYYY-MM-DD"
     activeTab: "", // "analytics" | "releases" (driven by top-level menu)
     pipelineFilter: "all", // all | pr | claimed | prioritized
     newKindFilter: "all", // all | bug | feature
@@ -372,6 +373,46 @@
   function fmtPct(val) {
     if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
     return `${Number(val).toFixed(1)}%`;
+  }
+
+  function renderPlacesPanel(data) {
+    const periods = data?.periods || {};
+    const name = periods[adminState.placesPeriod] ? adminState.placesPeriod : "30d";
+    const tables = periods[name] || {};
+    const days = Object.keys(periods).filter((k) => k.length === 10).sort().reverse();
+    const options = [["30d", "Last 30 days"], ["7d", "Last 7 days"], ...days.map((d) => [d, `${fmtShortDate(d)} (UTC)`])]
+      .map(([value, label]) => `<option value="${esc(value)}" ${value === name ? "selected" : ""}>${esc(label)}</option>`)
+      .join("");
+    const table = (title, columns, rows) => `
+      <div class="admin-growth-subhead"><h3>${title}</h3></div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead><tr>${columns.map(([, label]) => `<th>${label}</th>`).join("")}<th>Visits</th><th>Devices</th><th>Rooms</th></tr></thead>
+          <tbody>${rows
+            .map((row) => `<tr>${columns.map(([key]) => `<td>${esc(row[key])}</td>`).join("")}<td>${fmtNum(row.visits)}</td><td>${fmtNum(row.devices)}</td><td>${fmtNum(row.rooms)}</td></tr>`)
+            .join("")}</tbody>
+        </table>
+      </div>`;
+    const country = ["country", "Country"];
+    const region = ["region", "Region"];
+    return `
+      <div class="admin-panel">
+        <div class="admin-panel-head">
+          <div>
+            <h2>Where players are (approximate)</h2>
+            <p class="admin-panel-sub">City is approximate, especially on mobile data, iCloud Private Relay and VPNs. A region or city is named only after ${fmtNum(data?.minDevices)} devices there in one day; the rest are "Other". A device that returns on another day counts again.</p>
+          </div>
+          <select id="admin-places-period" aria-label="Period">${options}</select>
+        </div>
+        ${
+          (tables.countries || []).length === 0
+            ? `<div class="admin-empty">No visits in this period yet.</div>`
+            : table("Countries", [country], tables.countries) +
+              table("Regions", [country, region], tables.regions) +
+              table("Cities", [country, region, ["city", "City"]], tables.cities)
+        }
+        <p class="admin-muted"><a href="https://db-ip.com/" target="_blank" rel="noopener">IP Geolocation by DB-IP</a></p>
+      </div>`;
   }
 
   function renderGrowthFunnelPanel(growth) {
@@ -1487,6 +1528,8 @@
         <!-- Growth & Attribution Funnel -->
         ${renderGrowthFunnelPanel(d.growth)}
 
+        ${renderPlacesPanel(d.places)}
+
         <!-- Daily Activity Chart -->
         ${renderTimelineChart(d.timeline)}
 
@@ -1897,6 +1940,11 @@
         adminState.rangeDays = Number(btn.dataset.adminRange) === 30 ? 30 : 14;
         repaint();
       });
+    });
+
+    document.getElementById("admin-places-period")?.addEventListener("change", (event) => {
+      adminState.placesPeriod = event.target.value;
+      repaint();
     });
 
     document.querySelectorAll("[data-growth-range]").forEach((btn) => {

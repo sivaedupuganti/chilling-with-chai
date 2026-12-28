@@ -18,7 +18,7 @@ import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 import urllib.request
 
@@ -26,7 +26,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from server import daily, mind_dial, most_likely
+from server import daily, geo, mind_dial, most_likely
 from server.identity import hide_keys, keys_from_ids
 from server.auth import (
     ADMIN_INVITE_CODE,
@@ -107,6 +107,7 @@ from server.seo_pages import (
     RENAMED_GAME_SLUGS,
     get_seo_landing_route,
     list_seo_sitemap_paths,
+    render_privacy_page,
     render_seo_landing_page,
 )
 from server.store import (
@@ -433,6 +434,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
         "games": store_data["games"],
         "ranking": store_data["ranking"],
         "growth": store_data["growth"],
+        "places": store_data["places"],
         "testRoomsExcludedFrom": store_data["testRoomsExcludedFrom"],
         "feedback": feedback_summary,
         "deployment": {
@@ -597,6 +599,9 @@ def get_base_url(host_header: Optional[str], forwarded_proto: Optional[str] = No
             else "http"
         )
     return f"{proto}://{host}"
+
+
+_AUTOMATED_AGENT = re.compile(r"bot\b|crawl|spider|headless|lighthouse|python-|curl/", re.I)
 
 
 def _counts_toward_analytics(room: Dict) -> bool:
@@ -807,7 +812,9 @@ def background_ticker() -> None:
             broadcast_room(room, event=ev)
 
 
-def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
+def handle_action(
+    data: Dict, user: Optional[Dict] = None, count_place: Optional[Callable[..., None]] = None
+) -> Tuple[int, Dict]:
     action_type = str(data.get("type") or "").strip()
     client_id = str(data.get("clientId") or "").strip() or f"c-{secrets.token_hex(16)}"
     code = str(data.get("code") or "").upper().strip()
@@ -844,7 +851,9 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
                     game_id=game_id,
                     host_id=client_id,
                 )
-                store.record_device(client_id, attribution=room["attribution"])
+                new_today = store.record_device(client_id, attribution=room["attribution"])
+                if count_place:
+                    count_place(rooms=1, devices=int(new_today))
             if joined_host:
                 add_or_reconnect_player(room, client_id, data.get("name", ""))
             room_snapshots.mark_dirty(new_code)
@@ -1638,9 +1647,17 @@ def render_seo_index_html(
 class GreatMindsHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    def address_string(self) -> str:
+        return "-"  # the app's logs never hold an address
+
     def log_message(self, format, *args):
         if args and str(args[1]).startswith(("4", "5")):
             super().log_message(format, *args)
+
+    def _record_place(self, **counts: int) -> None:
+        """Count this request by rough place. The address is looked up and dropped."""
+        if not _AUTOMATED_AGENT.search(self.headers.get("User-Agent") or ""):
+            store.record_place(geo.lookup(self._client_ip()), **counts)
 
     def _current_user(self) -> Optional[Dict]:
         return self._current_admin()
@@ -2142,12 +2159,14 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        if seo_route or is_daily_page:
+        if seo_route or is_daily_page or pathname == "/privacy":
             if seo_route and seo_route[0] == "game_not_found":
                 self.send_error(404, "Not found")
                 return
             if is_daily_page:
                 seo_html = stamp_asset_versions(daily.render_daily_page(base_url=PRODUCTION_URL))
+            elif pathname == "/privacy":
+                seo_html = render_privacy_page(base_url=PRODUCTION_URL)
             else:
                 seo_html = render_seo_landing_page(pathname, base_url=PRODUCTION_URL)
             if seo_html is None:
@@ -2334,7 +2353,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             gid = str(body.get("gameId") or "").strip()[:64]
             store.record_funnel_event(ev, attribution=attr, game_id=gid)
             if ev == "visit":
-                store.record_device(body.get("visitorId"), attribution=attr)
+                new_today = store.record_device(body.get("visitorId"), attribution=attr)
+                self._record_place(visits=1, devices=int(new_today))
             self._send_json(200, {"ok": True})
             return
 
@@ -2390,7 +2410,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 return
             if action_type in ("dd_revalidate", "starshot_revalidate") and not self._check_rate_limit("starshot_revalidate", client_ip, 100, 60, strike=False):
                 return
-            status, resp = handle_action(body, user=self._current_user())
+            status, resp = handle_action(body, user=self._current_user(), count_place=self._record_place)
             self._send_json(status, resp)
             return
 

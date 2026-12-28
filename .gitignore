@@ -24,3 +24,6 @@ data/*.tmp
 Thumbs.db
 .vscode/
 .idea/
+
+# The location database, downloaded by server/geo_fetch.py
+server/geo_data/
