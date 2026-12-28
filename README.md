@@ -90,7 +90,7 @@ See [`.env.example`](./.env.example) for the configuration template:
 | `PRODUCTION_URL` | `https://chillinwithchai.fun` | Canonical Production URL (used by Admin & Staging redirects) |
 | `STAGING_URL` | `https://great-minds-staging-4tmq3f3fcq-uc.a.run.app` | Isolated Staging preview URL queried by Production `/admin#releases` |
 | `GOOGLE_CLIENT_ID` | *(unset)* | Google OAuth Client ID for owner-only Sign-In on `/admin` |
-| `ADMIN_EMAIL` | *(owner email)* | Owner email permitted to access `/admin` |
+| `ADMIN_EMAIL` | `admin@localhost` | Owner email permitted to access `/admin`. Set it on the Production service; a release stops without it |
 | `ADMIN_INVITE_CODE` | *(unset)* | Local/dev passcode fallback when `GOOGLE_CLIENT_ID` is unset |
 | `GITHUB_REPO` | `sivaedupuganti/chilling-with-chai` | Target GitHub repo for player feedback & bug reports |
 | `GITHUB_TOKEN` | *(unset)* | Fine-grained PAT. `Issues: Read and write` is enough for player feedback. The admin view also needs `Pull requests: Read and write` (see [Access](./docs/RELEASE_PROCESS.md#access)) |
@@ -150,7 +150,7 @@ Staging runs on a dedicated Cloud Run service (`great-minds-staging`, backed by 
 ```bash
 python3 scripts/validate_gameplay.py --in-process      # Fast zero-socket multiplayer validation (all games)
 python3 scripts/validate_gameplay.py --local           # Full HTTP+SSE validation on ephemeral local server
-export CWC_TEAM=masala                                 # masala, ginger or cardamom
+export CWC_TEAM=your-github-login CWC_TEAM_NAME=Clove  # your account, and the team name to show
 python3 scripts/release_pipeline.py plan-fixes         # Issues this team may pick up
 python3 scripts/release_pipeline.py claim --issues 16  # Claim before starting work
 ```

@@ -8,7 +8,8 @@ itself, and the owner approves each version for Production (docs/RELEASE_PROCESS
 for this team before any work starts.
 
 Optional Args:
-  team (str, default "ginger"):        Team running this workflow (ginger, masala or cardamom)
+  team (str, default: signed-in user): GitHub login that `gh` is signed in as
+  team_name (str, default "Ginger"):   Team name shown on claims
   max_parallel (int, default 3):       Max owner-prioritized issues to fix concurrently
   issues (str, default ""):            Optional explicit comma-separated issue numbers
   repo (str):                          GitHub repo slug (default: sivaedupuganti/chilling-with-chai)
@@ -19,10 +20,11 @@ import subprocess
 from pathlib import Path
 
 max_parallel = int(args.get("max_parallel", 3) or 3)
-team = str(args.get("team", "ginger") or "ginger").strip().lower()
+team = str(args.get("team") or subprocess.check_output(["gh", "api", "user", "-q", ".login"], text=True)).strip().lower()
+team_name = str(args.get("team_name", "Ginger") or "Ginger").strip()
 explicit_issues = str(args.get("issues", "") or "").strip()
 repo = str(args.get("repo", "sivaedupuganti/chilling-with-chai") or "sivaedupuganti/chilling-with-chai")
-pipeline_cmd = ["python3", "scripts/release_pipeline.py", "--repo", repo, "--team", team]
+pipeline_cmd = ["python3", "scripts/release_pipeline.py", "--repo", repo, "--team", team, "--team-name", team_name]
 
 
 def load_agent_persona(name: str) -> str:
@@ -89,7 +91,7 @@ else:
 
         triager_prompt = (
             f"{load_agent_persona('issue-triager')}\n\n"
-            f"You work for team `{team}`. Candidate issues (your own claims and unclaimed owner-prioritized issues; strictly choose ONLY from this list, up to {max_parallel}):\n"
+            f"You work for Team {team_name}. Candidate issues (your own claims and unclaimed owner-prioritized issues; strictly choose ONLY from this list, up to {max_parallel}):\n"
             f"{json.dumps(candidate_issues, indent=2)}\n\n"
             f"Inspect each candidate's full description/comments via `gh issue view`, predict touched files, "
             f"select up to {max_parallel} highest-priority conflict-free issues, and return the selection via `finish`."
@@ -243,7 +245,7 @@ else:
                     t2_prompt = (
                         f"Turn 2 — Peer review APPROVED ({review.get('notes', 'ok')}).\n"
                         f"Push branch `{t1.get('branch', branch)}` to `origin` and open a PR that is ready for review (not a draft) via "
-                        f"`python3 scripts/release_pipeline.py --team {team} open-pr --head {t1.get('branch', branch)} --title '...' --body-file <file>` "
+                        f"`python3 scripts/release_pipeline.py --team {team} --team-name '{team_name}' open-pr --head {t1.get('branch', branch)} --title '...' --body-file <file>` "
                         f"with `Fixes #{num}` in the body. Return PR number, URL, and summary via `finish`."
                     )
                 else:

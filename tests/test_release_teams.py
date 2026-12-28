@@ -52,8 +52,13 @@ class FakeServices:
         self.before_label = None
         self.check_runs = {}
         self.next_id = 100
+        self.account, self.push = "masala", True  # who `gh` is signed in as, and whether it may push
 
     def gh_api(self, path, method="GET", payload=None):
+        if path == "user":
+            return {"login": self.account}
+        if path == f"repos/{REPO}":
+            return {"permissions": {"push": self.push}}
         path, _, _query = path.replace(f"repos/{REPO}/", "").partition("?")
         if path == "labels":
             return {}
@@ -112,6 +117,7 @@ class FakeServicesCase(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def cli(self, *argv, team="masala"):
+        self.svc.account = team.lower()
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = pipeline.main(["--repo", REPO, "--team", team, *argv])
@@ -129,8 +135,9 @@ class TestClaimRules(unittest.TestCase):
         self.assertEqual(linked_issue_numbers("fix/issue-7", "Tidy up", ""), [7])
         self.assertEqual(declared_issue_numbers("Tidy up", ""), [])
 
-    def test_person_beats_team_and_assignee_counts(self):
-        self.assertEqual(issue_claim(["claimed:masala", "claimed:dev-a"])["owner"], "dev-a")
+    def test_claims_are_held_by_accounts_and_show_the_team(self):
+        self.assertEqual(issue_claim(["claimed:dev-a", "team:Clove"])["label"], "Team Clove (@dev-a)")
+        self.assertEqual(issue_claim(["claimed:dev-a"])["label"], "@dev-a")
         self.assertEqual(issue_claim([], [{"login": "Dev-A"}])["owner"], "dev-a")
         self.assertEqual(issue_claim(["claimed:ginger", "paused"], [{"login": "x"}])["owner"], "ginger")
         self.assertTrue(issue_claim(["claimed:ginger", "paused"])["paused"])
@@ -143,7 +150,9 @@ class TestClaimRules(unittest.TestCase):
         def ok(declared, author="siva", association="OWNER"):
             return pr_claim_problems(declared, claims, author, association)[1] == []
 
-        self.assertTrue(ok([1]))
+        self.assertTrue(ok([1], author="masala"))
+        self.assertTrue(ok([1], author="github-actions[bot]", association="MEMBER"))  # opened by our workflow
+        self.assertFalse(ok([1]))  # write access is not enough: the claim is that account's
         self.assertTrue(ok([3], author="Dev-A", association="NONE"))
         self.assertFalse(ok([]))
         self.assertFalse(ok([2]))
@@ -162,15 +171,25 @@ class TestClaiming(FakeServicesCase):
         self.assertIn("server/app.py", self.svc.comments[1][0]["body"])
         code, out = self.cli("claim", "--issues", "1", team="ginger")
         self.assertEqual(code, 1)
-        self.assertIn("Team Masala", out)
+        self.assertIn("@masala", out)
         self.assertEqual(self.labels(1), ["claimed:masala"])
 
-    def test_contributor_claims_are_limited_and_cannot_use_a_team_name(self):
+    def test_team_name_is_tagged_and_the_login_must_be_your_own(self):
+        self.svc.issues = {1: make_issue(1)}
+        self.assertEqual(self.cli("--team-name", "Masala", "claim", "--issues", "1", team="dev-m")[0], 0)
+        self.assertEqual(self.labels(1), ["claimed:dev-m", "team:Masala"])
+        self.svc.issues = {2: make_issue(2)}
+        self.svc.gh_api, real = (lambda path, *a: {"login": "someone"} if path == "user" else real(path, *a)), self.svc.gh_api
+        with patch.object(support, "gh_api", self.svc.gh_api):
+            code, out = self.cli("claim", "--issues", "2", team="ginger")
+        self.assertEqual(code, 1)
+        self.assertIn("CWC_TEAM is your GitHub login", out)
+
+    def test_contributor_claims_are_limited(self):
         self.svc.issues = {n: make_issue(n) for n in (1, 2, 3)}
         flags = ("claim", "--as-person", "--max-open", "2", "--issues")
         self.assertEqual([self.cli(*flags, n, team="Dev-A")[0] for n in "123"], [0, 0, 1])
         self.assertEqual(self.labels(1), ["claimed:dev-a"])
-        self.assertEqual(self.cli(*flags, "3", team="Masala")[0], 1)
         self.assertEqual(self.labels(3), [])
 
     def test_team_backs_off_when_a_person_claims_at_the_same_moment(self):
@@ -186,7 +205,7 @@ class TestClaiming(FakeServicesCase):
         self.svc.comments[1] = [{**rival, "id": 4, "author_association": "NONE"}, rival]  # the first is a forgery
         code, out = self.cli("claim", "--issues", "1")
         self.assertEqual(code, 1)
-        self.assertIn("Team Ginger", out)
+        self.assertIn("@ginger", out)
         self.assertEqual((self.labels(1), len(self.svc.comments[1])), ([], 2))
         self.assertEqual(self.cli("release-claim", "--issues", "1", team="ginger")[0], 0)
         self.assertEqual(self.cli("claim", "--issues", "1")[0], 0)
@@ -368,7 +387,8 @@ class TestDeployScripts(unittest.TestCase):
         self.sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.source, capture_output=True, text=True).stdout.strip()
         self.stub("gcloud", 'echo "gcloud $*" >> "$LOG"\n'
                   'case "$*" in\n'
-                  '  *"--format=json"*) echo \'{"status":{"traffic":[{"revisionName":"rev-1","percent":100},{"tag":"green","url":"https://green.test"}]}}\' ;;\n'
+                  '  *"--format=json"*) echo \'{"spec":{"template":{"spec":{"containers":[{"env":[{"name":"\'"${ADMIN_SETTING:-ADMIN_EMAIL}"\'","value":"owner@example.com"}]}]}}},'
+                  '"status":{"traffic":[{"revisionName":"rev-1","percent":100},{"tag":"green","url":"https://green.test"}]}}\' ;;\n'
                   '  *"green=100"*) exit "${SWITCH_CODE:-0}" ;;\n'
                   '  *"blue=100"*) exit "${ROLLBACK_CODE:-0}" ;;\n'
                   'esac\n')
@@ -411,6 +431,13 @@ class TestDeployScripts(unittest.TestCase):
         self.assert_order(log, "blue=rev-1", f"staging/chilling-with-chai:passed-{self.sha}", "validate https://green.test", "green=100", "validate https://chillinwithchai.fun")
         self.assertIn("--no-traffic", log)
         self.assertNotIn("blue=100", log)
+
+    def test_no_release_without_the_admin_setting(self):
+        code, log, out = self.script("deploy_blue_green.sh", ADMIN_SETTING="SOMETHING_ELSE")
+        self.assertEqual(code, 1, out)
+        self.assertIn("ADMIN_EMAIL is not set", out)
+        self.assertNotIn("run deploy", log)
+        self.assertNotIn("=100", log)
 
     def test_a_failure_before_the_switch_never_moves_players(self):
         for env in ({"FAIL_ON": "green.test"}, {"SERVED": "another"}):
@@ -562,7 +589,7 @@ class TestAdminView(unittest.TestCase):
                             "author_association": "OWNER", "head": {"ref": f"b{num}", "sha": sha}, "labels": []}
                 return 200, [raw(3, SHA_B, "Fixes #1\nFixes #2"), raw(4, SHA_A, "No issue"), raw(5, SHA_C, "Fixes #1")]
             if "/issues?state=open" in url:
-                return 200, [make_issue(1, "claimed:masala"), make_issue(2, "claimed:masala", "paused")]
+                return 200, [make_issue(1, "claimed:dev-m", "team:Masala"), make_issue(2, "claimed:dev-m", "paused")]
             return 200, []
 
         svc = GitHubFeedbackService(store_ref=self.store, http_fn=http)
@@ -572,7 +599,7 @@ class TestAdminView(unittest.TestCase):
         self.assertEqual(prs[3]["linkedIssueNumbers"], [1, 2])
         self.assertEqual(prs[4]["linkedIssueNumbers"], [])
         claims = {i["number"]: i["claim"] for i in data["feedback"]["issues"]}
-        self.assertEqual(claims[1]["label"], "Team Masala")
+        self.assertEqual(claims[1]["label"], "Team Masala (@dev-m)")
         self.assertTrue(claims[2]["paused"])
 
 

@@ -31,12 +31,14 @@ jobs:
           COMMENT: ${{ github.event.comment.body }}
         run: |
           COMMAND="$(printf '%s' "$COMMENT" | head -n 1 | tr -d '\r' | sed 's/[[:space:]]*$//')"
+          NAME=""
           case "$COMMAND" in
             /claim) ARGS=(claim --as-person --max-open 2) ;;
+            "/claim "*) ARGS=(claim --as-person --max-open 2); NAME="${COMMAND#/claim }" ;;
             /unclaim) ARGS=(release-claim) ;;
             *) exit 0 ;;
           esac
-          if ! MESSAGE="$(python3 scripts/release_pipeline.py --repo "$REPO" --team "$LOGIN" "${ARGS[@]}" --issues "$ISSUE" 2>&1)"; then
+          if ! MESSAGE="$(python3 scripts/release_pipeline.py --repo "$REPO" --team "$LOGIN" --team-name="$NAME" "${ARGS[@]}" --issues "$ISSUE" 2>&1)"; then
             printf '%s\n' "$MESSAGE"
             jq -n --arg body "@$LOGIN that did not work. $MESSAGE" '{body: $body}' |
               gh api "repos/$REPO/issues/$ISSUE/comments" --input - >/dev/null

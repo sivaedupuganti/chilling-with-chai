@@ -569,6 +569,7 @@ html[data-theme="dark"] .topbar--room .room-leave-btn {
 .brand-mark {
   width: 30px;
   height: 30px;
+  flex-shrink: 0;
   border-radius: 9px;
   background: var(--ink);
   color: #fff;

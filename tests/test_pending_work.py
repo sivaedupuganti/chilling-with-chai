@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from scripts import pending_work, release_pipeline as pipeline, release_support as support
+from server import claims
 from server.github_feedback import GitHubFeedbackService
 from tests.test_release_teams import REPO, REPO_DIR, SHA_A, SHA_B, FakeServices, FakeServicesCase, make_issue, make_pr
 
@@ -29,6 +30,8 @@ class FakeGitHub(FakeServices):
             return [{"filename": f} for f in self.files.get(int(match.group(1)), ["public/app.js"])]
         if re.fullmatch(r"commits/[0-9a-f]{40}", clean):
             return {"commit": {"committer": {"date": NOW.isoformat()}}}
+        if path == "user":
+            return {"login": self.login}
         if path == f"repos/{REPO}":
             return {"permissions": {"push": self.login in (MAINTAINER, BOT)}}
         if clean.startswith("actions/"):
@@ -213,7 +216,8 @@ class TestPage(PendingCase):
     def test_a_claim_without_a_pr_is_freed_after_six_hours(self):
         self.svc.issues = {1: make_issue(1, "P1"), 2: make_issue(2, "P1"), 3: make_issue(3, "P1", "claimed:dev-c")}
         for number, owner in ((1, "masala"), (2, "ginger")):
-            self.assertEqual(self.cli("claim", "--issues", str(number), team=owner)[0], 0)
+            self.svc.login = BOT  # claim.yml claims for them
+            self.assertEqual(self.cli("claim", "--as-person", "--issues", str(number), team=owner)[0], 0)
         self.svc.prs = {9: make_pr(9, body="Fixes #2")}
         self.later(hours=5)
         self.page()
@@ -245,6 +249,61 @@ class TestContributors(PendingCase):
         self.assertEqual([c["body"] for c in self.svc.comments[3]], ["/claim"])
         with patch.object(pipeline.time, "sleep", lambda _s: None):
             self.assertEqual(self.run_as("dev-b", "claim", "--issues", "3")[0], 1)
+
+    def test_a_contributor_shows_their_own_team_name(self):
+        self.svc.issues = {3: make_issue(3, "P1")}
+        with patch.object(pipeline.support.time, "sleep", lambda _s: None):
+            self.svc.login = BOT  # claim.yml claims for them
+            code = self.cli("--team-name", "team clove", "claim", "--as-person", "--issues", "3", team="dev-a")[0]
+        self.assertEqual(code, 0)
+        self.assertIn("Claimed by Team Clove (@dev-a).", self.svc.comments[3][0]["body"])
+        self.assertEqual(self.labels(3), ["P1", "claimed:dev-a", "team:Clove"])
+        self.svc.login = "dev-a"
+        self.assertEqual(self.run_as("dev-a", "release-claim", "--issues", "3")[0], 0)
+        self.assertEqual(self.labels(3), ["P1"])
+
+    def test_the_name_goes_with_the_claim_comment(self):
+        self.svc.issues = {3: make_issue(3, "P1")}
+        with patch.object(pipeline.time, "sleep", lambda _s: None):
+            self.run_as("dev-a", "--team-name", "Clove", "claim", "--issues", "3")
+        self.assertEqual([c["body"] for c in self.svc.comments[3]], ["/claim Team Clove"])
+
+    def test_two_teams_on_one_account_keep_separate_claims(self):
+        self.svc.issues = {n: make_issue(n, "P1") for n in (3, 4, 5)}
+
+        def claim(name, number):
+            self.svc.login = BOT  # claim.yml claims for them
+            args = ("--team-name", name, "claim", "--as-person", "--max-open", "2", "--issues", str(number))
+            with patch.object(pipeline.support.time, "sleep", lambda _s: None):
+                return self.cli(*args, team="shared")[0]
+
+        self.assertEqual(claim("Clove", 3), 0)
+        self.assertEqual(claim("Clove", 3), 0)
+        self.assertEqual(claim("Mint", 3), 1)
+        self.assertEqual(claim("", 3), 1)
+        self.assertEqual(claim("Clove", 4), 0)
+        self.assertEqual(claim("Clove", 5), 1)  # Clove holds 2
+        self.assertEqual(claim("Mint", 5), 0)
+        self.svc.issues.update({n: make_issue(n, "P1") for n in (6, 7, 8, 9)})
+        for name, number in (("Mint", 6), ("Plum", 7), ("Plum", 8)):
+            self.assertEqual(claim(name, number), 0)
+        self.assertEqual(claim("Fig", 9), 1)  # the account holds 6
+        self.assertEqual(claim("Clove", 3), 0)  # what it already holds is still its own
+        self.svc.login = "shared"
+        with patch.object(pipeline.time, "sleep", lambda _s: None):
+            code = self.cli("--team-name", "Mint", "claim", "--issues", "3", team="shared")[0]
+        self.assertEqual(code, 1)
+        self.assertNotIn("/claim Team Mint", [c["body"] for c in self.svc.comments[3]])
+
+    def test_team_names_that_may_not_be_used(self):
+        self.assertEqual(claims.team_name("  night   owls "), "Team Night owls")
+        self.assertEqual(claims.team_name("ginger"), "Team Ginger")
+        self.assertEqual(claims.team_name("Team Cardamom"), "Team Cardamom")
+        for bad in ("", "@someone", "a`b", "x" * 31, "Team <b>"):
+            self.assertEqual(claims.team_name(bad), "", bad)
+        self.svc.issues = {3: make_issue(3, "P1")}
+        self.assertEqual(self.run_as("dev-a", "--team-name", "a@b", "claim", "--issues", "3")[0], 1)
+        self.assertFalse(self.svc.comments.get(3))
 
     def test_the_jobs_and_their_guide_agree(self):
         jobs = pending_work.periodic_jobs()
