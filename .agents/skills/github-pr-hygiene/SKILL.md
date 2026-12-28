@@ -35,7 +35,7 @@ python3 scripts/release_pipeline.py --team <team> resume --issues 12
 python3 scripts/release_pipeline.py --team <team> release-claim --issues 12  # the work is dropped
 ```
 
-- Claim before you start. A person's claim beats a team's, and claims do not expire.
+- Claim before you start. A person's claim beats a team's. A claim without a PR expires after 6 hours.
 - Every PR must link at least one issue, and its opener must hold the claim on every linked issue.
 - A PR may fix up to 3 related issues, each with its own `Fixes #<N>`.
 - Never use `--as-admin` on your own. It is only for something Admin asked for.
