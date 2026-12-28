@@ -1,10 +1,13 @@
-"""After a game: guests start their own room, and the final screen of the old one stays intact."""
+"""After a game: feedback is accessible, and departed players' results stay intact."""
 
+import shutil
+import subprocess
 import unittest
 
 from server import app as app_mod
 from server.game_logic import Phases
 from server.seo_pages import get_seo_landing_route
+from tests.frontend import PUBLIC
 
 
 class TestAfterGame(unittest.TestCase):
@@ -67,6 +70,53 @@ class TestAfterGame(unittest.TestCase):
                 _, made = app_mod.handle_action({"type": "create_room", "gameId": game["id"], "clientId": "ag-x", "testRoom": True})
                 self.addCleanup(app_mod.rooms.pop, made["code"], None)
                 self.assertEqual(get_seo_landing_route(made["room"]["gamePage"])[0], "game")
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_finished_feedback_opens_the_room_drawer_for_host_and_players(self):
+        harness = r"""
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const vm = require("node:vm");
+            let viewer = null;
+            let activateFeedback;
+            let drawerOpens = 0;
+            const button = 'id="btn-post-game-feedback"';
+            const context = vm.createContext({
+              state: {},
+              esc: String,
+              getMe: () => viewer,
+              window: { ChaiFeedback: { openDrawer: () => drawerOpens++ } },
+              document: {
+                getElementById: id => id === "btn-post-game-feedback" ? {
+                  addEventListener: (event, callback) => {
+                    assert.equal(event, "click");
+                    activateFeedback = callback;
+                  },
+                } : null,
+              },
+            });
+            vm.runInContext(fs.readFileSync(0, "utf8"), context);
+            const room = { code: "ROOM", gameId: "great-minds", isHost: true };
+            const hostHtml = context.renderAfterGame(room);
+            assert.ok(hostHtml.includes(button));
+            assert.ok(hostHtml.indexOf("Play Again") < hostHtml.indexOf(button));
+            assert.ok(!context.renderAfterGame({ ...room, isPreview: true }).includes(button));
+            room.isHost = false;
+            assert.ok(!context.renderAfterGame(room).includes(button));
+            viewer = { id: "guest" };
+            assert.ok(context.renderAfterGame(room).includes(button));
+            context.bindAfterGameEvents(room);
+            activateFeedback();
+            assert.equal(drawerOpens, 1);
+        """
+        result = subprocess.run(
+            ["node", "-e", harness],
+            input=(PUBLIC / "winner.js").read_text(encoding="utf-8"),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

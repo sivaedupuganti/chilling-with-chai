@@ -141,13 +141,17 @@ function renderOwnGameInvite(room) {
     </p>`;
 }
 
-// One share button. The picture, copy and save choices stay folded until asked for.
+// Keep feedback and WhatsApp visible. The other share options stay folded.
 function renderShare(room) {
   const info = getWinnerCardSummary(room);
   const open = state.moreShare === moreShareKey(room) ? "open" : "";
+  const canGiveFeedback = !room.isPreview && (room.isHost || getMe());
   return `
     <div class="after-share">
-      ${renderSendToFamily(room)}
+      <div class="winner-share-actions">
+        ${renderSendToFamily(room)}
+        ${canGiveFeedback ? `<button id="btn-post-game-feedback" type="button" class="btn btn-ghost">Help improve</button>` : ""}
+      </div>
       <details id="more-share" class="more-share" ${open}>
         <summary>More ways to share</summary>
         <div class="winner-share-card">
@@ -197,6 +201,7 @@ async function startOwnGame(room) {
 
 function bindAfterGameEvents(room) {
   document.getElementById("btn-send-family")?.addEventListener("click", () => trackShareEvent("whatsapp", "post_game", room));
+  document.getElementById("btn-post-game-feedback")?.addEventListener("click", () => window.ChaiFeedback?.openDrawer());
   bindShareChoices(room);
   document.getElementById("btn-own-game")?.addEventListener("click", async (event) => {
     const btn = event.currentTarget;
