@@ -118,19 +118,6 @@ html[data-theme="dark"] .topbar {
   background: rgba(15, 23, 42, 0.84);
 }
 
-html[data-theme="dark"] .icon-btn-leave {
-  background: rgba(244, 63, 94, 0.26);
-  border-color: var(--coral);
-  color: #ffe4e6;
-}
-
-html[data-theme="dark"] .icon-btn-leave:hover,
-html[data-theme="dark"] .icon-btn-leave:focus-visible {
-  background: var(--coral-deep);
-  border-color: var(--coral);
-  color: #ffffff;
-}
-
 html[data-theme="dark"] .brand-mark {
   background: #1e293b;
   color: #f8fafc;
@@ -340,6 +327,158 @@ body {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.topbar-actions,
+.room-menu-leave {
+  display: contents;
+}
+
+.topbar-action-label {
+  display: none;
+}
+
+.topbar--room {
+  --room-bar-inset: clamp(10px, 3vw, 32px);
+  --room-menu-offset: 6px;
+  gap: 8px;
+  padding: max(5px, env(safe-area-inset-top)) var(--room-bar-inset) 5px;
+}
+
+.topbar--room .topbar-left {
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.topbar--room .brand-btn,
+.topbar--room .pill-code {
+  flex: none;
+}
+
+.topbar--room .brand-btn {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.topbar--room .brand-mini {
+  display: none;
+}
+
+.topbar--room .pill {
+  padding-inline: 8px;
+  letter-spacing: 0;
+}
+
+.topbar--room .pill-round {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 360px) {
+  .topbar--room .pill-round {
+    padding-inline: 6px;
+    font-size: 0.75rem;
+  }
+}
+
+#btn-room-menu {
+  width: 44px;
+  height: 44px;
+  font-size: 1.25rem;
+}
+
+.topbar--room:has(.connection-status:not(.hidden)) {
+  --room-menu-offset: 52px;
+}
+
+.topbar--room .topbar-actions {
+  display: none;
+  position: absolute;
+  inset-inline-end: var(--room-bar-inset);
+  top: calc(100% + var(--room-menu-offset));
+  width: min(248px, calc(100vw - 2 * var(--room-bar-inset)));
+  max-height: calc(100dvh - 64px - var(--room-menu-offset));
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.topbar--room #btn-room-menu[aria-expanded="true"] + .topbar-actions {
+  display: block;
+}
+
+.topbar--room .topbar-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.875rem var(--font-body);
+  text-align: start;
+  box-shadow: none;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.topbar--room .topbar-actions button:hover,
+.topbar--room .topbar-actions button:focus-visible {
+  background: var(--surface-inset);
+}
+
+.topbar--room .topbar-actions button:focus-visible,
+.topbar--room #btn-room-menu:focus-visible,
+.topbar--room .brand-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.topbar--room .topbar-action-icon {
+  flex: 0 0 1.25em;
+  font-size: 1rem;
+  text-align: center;
+}
+
+.topbar--room .topbar-action-label {
+  display: inline;
+}
+
+#my-name-label {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.topbar--room .room-menu-leave {
+  display: block;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+}
+
+.topbar--room .room-menu-leave button {
+  color: var(--coral-deep);
+}
+
+html[data-theme="dark"] .topbar--room .room-menu-leave button {
+  color: var(--coral);
 }
 
 /* Hangs below the topbar, so the screen does not move when the connection drops. */
@@ -595,67 +734,6 @@ html[data-theme="dark"] .tint-indigo {
 
 .icon-btn:active {
   transform: scale(0.95);
-}
-
-.icon-btn-leave {
-  background: var(--coral-soft);
-  border: 1.5px solid var(--coral);
-  color: var(--coral-deep);
-  font-size: 1.05rem;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.icon-btn-leave:hover,
-.icon-btn-leave:focus-visible {
-  background: var(--coral);
-  border-color: var(--coral-deep);
-  color: #ffffff;
-}
-
-.icon-btn-leave:focus-visible {
-  box-shadow: 0 0 0 3px var(--coral-border);
-}
-
-.name-pill {
-  appearance: none;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-  min-height: 38px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 180px;
-  box-shadow: var(--shadow-xs);
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.name-pill:hover,
-.name-pill:focus-visible {
-  background: var(--surface-inset);
-  border-color: var(--border-strong);
-  outline: none;
-}
-
-.name-pill:focus-visible {
-  box-shadow: 0 0 0 3px var(--primary-border);
-}
-
-.name-pill-icon {
-  color: var(--text-muted);
-  font-size: 0.85rem;
-}
-
-#my-name-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .nav-pill {

@@ -120,11 +120,11 @@
       <!-- Top Bar -->
       <header id="topbar" class="topbar">
         <div class="topbar-left">
-          <button id="btn-home" class="brand-btn" title="Back to Chilling with Chai">
+          <button id="btn-home" class="brand-btn" title="Back to Chilling with Chai" aria-label="Back to Chilling with Chai">
             <span class="brand-mark" aria-hidden="true">☕</span>
             <span class="brand-mini">Chilling with Chai</span>
           </button>
-          <span id="room-pill" class="pill pill-code hidden">ROOM ----</span>
+          <span id="room-pill" class="pill pill-code hidden"></span>
           <span id="round-pill" class="pill pill-round hidden">Round 1</span>
         </div>
         <div class="topbar-right">
@@ -135,19 +135,37 @@
             <span>💬 Help Me Improve</span>
             <span id="feedback-nav-count" class="nav-count-badge hidden"></span>
           </button>
-          <button id="btn-edit-name" class="name-pill hidden" title="Change your name" aria-label="Change your name">
-            <span id="my-name-dot" class="mini-dot"></span>
-            <span id="my-name-label"></span>
-            <span class="name-pill-icon" aria-hidden="true">✎</span>
+          <button id="btn-room-menu" type="button" class="icon-btn hidden" aria-label="Room menu" aria-expanded="false" aria-controls="room-menu-actions">
+            <span aria-hidden="true">☰</span>
           </button>
-          <button id="btn-ingame-feedback" class="improve-pill hidden" title="Help me improve — suggest a feature or report a bug" aria-label="Help me improve">
-            <span class="improve-pill-icon" aria-hidden="true">💬</span>
-            <span class="improve-pill-text">Help improve</span>
-          </button>
-          <button id="btn-rules" class="icon-btn" title="How to play" aria-label="How to play">?</button>
-          <button id="btn-theme" class="icon-btn" title="Switch to dark mode" aria-label="Switch to dark mode" aria-pressed="false">🌙</button>
-          <button id="btn-mute" class="icon-btn" title="Toggle sound" aria-label="Toggle sound">🔊</button>
-          <button id="btn-leave" class="icon-btn icon-btn-leave hidden" title="Leave room" aria-label="Leave room">✕</button>
+          <div id="room-menu-actions" class="topbar-actions">
+            <button id="btn-edit-name" type="button" class="hidden" title="Change your name" aria-label="Change your name" aria-describedby="my-name-label">
+              <span class="topbar-action-icon" aria-hidden="true">✎</span>
+              <span>Change your name <small id="my-name-label"></small></span>
+            </button>
+            <button id="btn-ingame-feedback" type="button" class="improve-pill hidden" title="Help me improve — suggest a feature or report a bug" aria-label="Help improve">
+              <span class="topbar-action-icon improve-pill-icon" aria-hidden="true">💬</span>
+              <span>Help improve</span>
+            </button>
+            <button id="btn-rules" type="button" class="icon-btn" title="How to play" aria-label="How to play">
+              <span class="topbar-action-icon" aria-hidden="true">?</span>
+              <span class="topbar-action-label">How to play</span>
+            </button>
+            <button id="btn-theme" type="button" class="icon-btn" title="Switch to dark mode" aria-label="Switch to dark mode" aria-pressed="false">
+              <span class="topbar-action-icon" aria-hidden="true">🌙</span>
+              <span class="topbar-action-label">Switch to dark mode</span>
+            </button>
+            <button id="btn-mute" type="button" class="icon-btn" title="Toggle sound" aria-label="Toggle sound">
+              <span class="topbar-action-icon" aria-hidden="true">🔊</span>
+              <span class="topbar-action-label">Mute sound</span>
+            </button>
+            <div class="room-menu-leave">
+              <button id="btn-leave" type="button" class="hidden">
+                <span class="topbar-action-icon" aria-hidden="true">✕</span>
+                <span>Leave room</span>
+              </button>
+            </div>
+          </div>
         </div>
         <div id="connection-status" class="connection-status hidden" role="status">
           <span class="connection-dot" aria-hidden="true"></span>
@@ -234,7 +252,7 @@
               <p>One player gives a clue for a secret spot between two opposites. Turn your dial to it: bullseye <strong>+4</strong>, close <strong>+3</strong>, near <strong>+2</strong>.</p>
             </div>
           </div>
-          <p class="rule-tip"><strong>Have an idea or spotted a bug?</strong> Tap <strong>Help improve</strong> in the top bar anytime mid-game — similar asks get upvoted automatically without interrupting your round.</p>
+          <p class="rule-tip"><strong>Have an idea or spotted a bug?</strong> Open the room menu and choose <strong>Help improve</strong> anytime mid-game — similar asks get upvoted automatically without interrupting your round.</p>
         </div>
       </div>
     </div>
