@@ -15,3 +15,4 @@ Please include what somebody could do and to whom, the steps to repeat it on you
 **While you test:** use your own local server or rooms you created. Don't enter other people's rooms, slow down the live site, or read data that isn't yours.
 
 The owner decides how it is fixed and when it becomes public. Only the version on [chillinwithchai.fun](https://chillinwithchai.fun) gets fixes.
+
