@@ -12,7 +12,7 @@ import html
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from server.store import CODE_RUSH_TAGLINE
+from server.store import CODE_RUSH_TAGLINE, SAME_ANSWER_TAGLINE, SAME_ANSWER_TITLE
 
 
 DEFAULT_ORIGIN = "https://chillinwithchai.fun"
@@ -33,14 +33,14 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
         "slug": "great-minds",
         "gameId": "great-minds",
         "icon": "🧠",
-        "title": "Great Minds",
-        "seoTitle": "Play Great Minds Online Free — Family Word Matching Party Game | Chilling with Chai",
+        "title": SAME_ANSWER_TITLE,
+        "seoTitle": "Play Same Answer Online Free — Family Word Matching Party Game | Chilling with Chai",
         "description": (
-            "Play Great Minds free in your browser on phones and TV. Fill in the blank at the same "
-            "time and try to match exactly one other player's answer. Up to 40 players, no downloads."
+            "Play Same Answer free in your browser on phones and TV. Fill in the blank at the same "
+            "time and try to match as many friends as you can. Up to 40 players, no downloads."
         ),
-        "tagline": "Think alike, not too alike — match answers to win points with family & friends.",
-        "players": "3–40 players",
+        "tagline": SAME_ANSWER_TAGLINE,
+        "players": "2–40 players",
         "duration": "10–15 min",
         "genre": "Word matching party game",
         "badge": "Best for Big Groups",
@@ -54,24 +54,24 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
             "Open a free room and share the room code or QR link with your group.",
             "Each round shows a fill-in-the-blank prompt like \"___ PIE\" or \"MORNING ___.\"",
             "Players privately type one answer on their phone before the host reveals everyone's picks.",
-            "Exact pair matches (2 players) earn +3 points, crowd matches (3+ players) earn +1 point, and unique answers earn 0.",
+            "Earn 1 point for each other player who matches your answer.",
             "The host can merge clever equivalents or split mistaken groups before locking round scores.",
         ],
         "faqs": [
             {
-                "q": "How many people can play Great Minds online?",
-                "a": "Great Minds supports up to 40 players in a single free browser room (with a hard cap of 50), making it ideal for living rooms, family reunions, and holiday parties.",
+                "q": "How many people can play Same Answer online?",
+                "a": "Same Answer supports up to 40 players in a single free browser room (with a hard cap of 50), making it ideal for living rooms, family reunions, and holiday parties.",
             },
             {
                 "q": "Do players need to download an app or create an account?",
                 "a": "No. Everyone simply opens the room link in their phone browser and enters a display name — no installs, logins, or subscriptions required.",
             },
             {
-                "q": "How does scoring work in Great Minds?",
-                "a": "Matching with exactly one other player (a pair) scores +3 points. Matching in a crowd of 3 or more scores +1 point. Unique answers score 0.",
+                "q": "How does scoring work in Same Answer?",
+                "a": "You earn 1 point for every other player who writes the same answer. If three players match, each earns 2. A solo answer earns 0.",
             },
             {
-                "q": "Can the host change how points are awarded in Great Minds?",
+                "q": "Can the host group answers that mean the same thing?",
                 "a": "Yes. On the reveal screen the host taps two answers to merge them, for example TV and Television, or splits a player off a group. Points follow the host's groups and count only after the host taps Award Points.",
             },
         ],
@@ -540,7 +540,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "title": "Sankranti Games for Families",
         "seoTitle": "Free Sankranti Games for Families on Phones & TV | Chilling with Chai",
         "description": (
-            "Host free Sankranti party games for 10 to 40 people. Play Great Minds, Quick Bluff, "
+            "Host free Sankranti party games for 10 to 40 people. Play Same Answer, Quick Bluff, "
             "and Trivia Showdown with cards about kites, muggulu, festive foods, and more."
         ),
         "intro": (
@@ -555,7 +555,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "tips": [
             "Start a free room on a TV browser or connect a laptop to the TV. The Sankranti cards are already selected.",
             "Ask guests to scan the QR code on the shared screen with their own phones. They can also enter the room code in a browser.",
-            "Play Great Minds for a quick warm-up, vote for funny answers in Quick Bluff, or split a big group into teams in Trivia Showdown’s Team Blitz mode.",
+            "Play Same Answer for a quick warm-up, vote for funny answers in Quick Bluff, or split a big group into teams in Trivia Showdown’s Team Blitz mode.",
         ],
         "faqs": [
             {
@@ -564,7 +564,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "q": "Can I pick the Sankranti cards in a room I already opened?",
-                "a": "Yes. In the host lobby for Great Minds, Quick Bluff, or Trivia Showdown, choose Sankranti under Theme.",
+                "a": "Yes. In the host lobby for Same Answer, Quick Bluff, or Trivia Showdown, choose Sankranti under Theme.",
             },
         ],
     },
@@ -574,7 +574,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "title": "Free Holiday Party Games on Phones & TV",
         "seoTitle": "Free Holiday Party Games on Phones & TV (Up to 40 Players) | Chilling with Chai",
         "description": (
-            "Host unforgettable holiday party games free in your browser — Great Minds, Code Rush, "
+            "Host unforgettable holiday party games free in your browser — Same Answer, Code Rush, "
             "Shooting Stars, Melody Maestro, Trivia Showdown, Flag Quest & Quick Bluff. No downloads!"
         ),
         "intro": (
@@ -597,13 +597,13 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         ],
         "tips": [
             "Open the host room on a living-room TV or laptop and let guests scan the QR code to join instantly.",
-            "Mix team games (Code Rush, Team Blitz Trivia) with fast solo laughs (Great Minds, Quick Bluff).",
+            "Mix team games (Code Rush, Team Blitz Trivia) with fast solo laughs (Same Answer, Quick Bluff).",
             "Play right between dinner and dessert — most rounds wrap up in 10 to 15 minutes.",
         ],
         "faqs": [
             {
                 "q": "What are the best free holiday party games for large groups on phones?",
-                "a": "Great Minds, Quick Bluff, Shooting Stars, and Trivia Showdown all support up to 40 players simultaneously with zero downloads or sign-ups.",
+                "a": "Same Answer, Quick Bluff, Shooting Stars, and Trivia Showdown all support up to 40 players simultaneously with zero downloads or sign-ups.",
             },
             {
                 "q": "Do guests need to install an app?",
@@ -611,7 +611,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "q": "Can kids and grandparents play together?",
-                "a": "Yes. Flag Quest, Great Minds, Shooting Stars, and Team Blitz Trivia are designed for mixed-age family rooms.",
+                "a": "Yes. Flag Quest, Same Answer, Shooting Stars, and Team Blitz Trivia are designed for mixed-age family rooms.",
             },
         ],
     },
@@ -621,7 +621,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "title": "Free Family Game Night Games (No Downloads)",
         "seoTitle": "Free Family Game Night Games Online — Phones + TV | Chilling with Chai",
         "description": (
-            "Instant family game night in your browser! Play Great Minds, Code Rush, Telugu Code Rush, "
+            "Instant family game night in your browser! Play Same Answer, Code Rush, Telugu Code Rush, "
             "Shooting Stars, Flag Quest, Trivia Showdown & Quick Bluff free with up to 40 players."
         ),
         "intro": (
@@ -643,7 +643,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             "most-likely-to",
         ],
         "tips": [
-            "Start with Great Minds or Flag Quest as an easy 5-minute warm-up everyone grasps immediately.",
+            "Start with Same Answer or Flag Quest as an easy 5-minute warm-up everyone grasps immediately.",
             "Switch games inside the same room without asking players to re-enter a new code.",
             "Use dark mode on evening TV sessions for comfortable living-room contrast.",
         ],
@@ -669,7 +669,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
         "seoTitle": "Free Indian Family Party Games — Telugu Code Rush & Bollywood Quiz | Chilling with Chai",
         "description": (
             "Play free Indian family party games online with phones and TV! Telugu Code Rush, "
-            "Bollywood song & movie quiz (Melody Maestro), Great Minds, Shooting Stars & Quick Bluff."
+            "Bollywood song & movie quiz (Melody Maestro), Same Answer, Shooting Stars & Quick Bluff."
         ),
         "intro": (
             "Made for chai-time hangouts, Diwali nights, Sankranti gatherings, and family reunions. "

@@ -1,5 +1,11 @@
 // How-to-play, leave and switch-game dialogs.
 
+const MATCH_POINTS_RULE = "Earn 1 point for each other player who matches your answer.";
+const LEGACY_BLANK_SLATE_RULES = {
+  pairs: "Two matching players earn 3 points each. Groups of 3 or more earn 1 each.",
+  herd: "Players in the largest matching group earn 1 point each. If the largest groups tie, nobody scores.",
+};
+
 const GAME_RULES_CATALOG = [
   {
     key: "starshot",
@@ -108,15 +114,12 @@ const GAME_RULES_CATALOG = [
     match: (id, tpl) => id === "great-minds" || id === "word-blitz" || tpl === "blank-slate",
     icon: "🧠",
     badgeClass: "badge-card",
-    title: "Great Minds",
-    summary: "Complete the blank with one word. Match exactly 1 friend for +3, or 3+ players for +1.",
-    details: [
-      "<strong>How rounds work:</strong> Fill in the blank secretly with one word (auto spell-check groups minor typos).",
-      "<strong>Scoring:</strong> Match <strong>exactly 1 friend</strong> for <strong>+3 pts</strong>; match <strong>2+ friends</strong> (group of 3+) for <strong>+1 pt</strong>; unique answers earn <strong>0</strong>.",
-    ],
+    title: "Same Answer",
+    summary: `Fill in the blank. ${MATCH_POINTS_RULE}`,
+    details: ["Write one word in secret. Small typos can still match."],
     host: [
-      "<strong>You decide which answers match.</strong> On the reveal screen, tap two cards to merge similar words, or tap ✕ to split a player off.",
-      "Points follow your groups: 2 players get +3 each, 3 or more get +1 each. Nothing counts until you tap <strong>Award Points</strong>.",
+      "On the reveal screen, tap two cards to merge similar answers, or tap ✕ to split a player off.",
+      "Tap <strong>Award Points</strong> to add the points to each player's score.",
       "Skip a card or end a round early.",
     ],
   },
@@ -187,27 +190,15 @@ const GAME_RULES_CATALOG = [
   },
 ];
 
-const GREAT_MINDS_SCORING = {
-  pairs: { label: "Pairs", description: "Pairs earn +3 each, groups of 3 or more earn +1 each, and solo answers earn 0." },
-  herd: { label: "Herd", description: "Everyone in the largest matching group earns +1. If the largest groups tie, nobody scores." },
-};
-
-function getGreatMindsScoring(room) {
-  return room.gameId === "great-minds" && room.template === "blank-slate"
-    ? GREAT_MINDS_SCORING[room.settings?.greatMindsScoring === "herd" ? "herd" : "pairs"]
-    : null;
+function blankSlateScoringRule(room) {
+  const scoring = room.gameId === "great-minds" ? room.settings?.greatMindsScoring : "pairs";
+  return LEGACY_BLANK_SLATE_RULES[scoring] || MATCH_POINTS_RULE;
 }
 
 function findGameRules(room) {
   const entry = GAME_RULES_CATALOG.find((g) => g.match(room.gameId || "", room.template || "")) || null;
-  const scoring = getGreatMindsScoring(room);
-  if (!entry || scoring !== GREAT_MINDS_SCORING.herd) return entry;
-  return {
-    ...entry,
-    summary: "Complete the blank with one word. Try to match the most players.",
-    details: [entry.details[0], `<strong>Herd scoring:</strong> ${scoring.description}`],
-    host: [entry.host[0], "Choose Pairs or Herd in the lobby. Nothing counts until you tap <strong>Award Points</strong>.", entry.host[2]],
-  };
+  if (entry?.key !== "great-minds") return entry;
+  return { ...entry, summary: `Fill in the blank. ${blankSlateScoringRule(room)}` };
 }
 
 // What the host can do in this game. Used in the lobby and in How to Play.

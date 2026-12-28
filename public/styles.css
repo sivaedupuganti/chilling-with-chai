@@ -1912,6 +1912,12 @@ html[data-theme="dark"] .tint-indigo {
   color: var(--text-muted);
 }
 
+.groups-grid--word-match .group-card .group-points-badge {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--ink);
+}
+
 .group-word {
   font-family: var(--font-display);
   font-size: clamp(1.4rem, 2.8vw, 1.9rem);

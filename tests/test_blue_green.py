@@ -20,6 +20,9 @@ from server.game_logic import (
     Phases,
     add_or_reconnect_player,
     create_room,
+    enter_reveal,
+    finalize_round_scores,
+    reset_game,
     serialize_room_for_client,
     start_round,
     submit_answer,
@@ -103,6 +106,57 @@ class TestBlueGreenDeployment(unittest.TestCase):
         finally:
             app_mod.rooms.pop(code, None)
             app_mod.subscribers.pop(code, None)
+
+    def test_same_answer_keeps_legacy_scoring_until_replay(self):
+        for code, old_mode, expected in (
+            ("PAIR", "pairs", 3), ("HERD", "herd", 1), ("OLDG", None, 3),
+        ):
+            with self.subTest(old_mode=old_mode):
+                active = create_room(code, "host")
+                active.update(gameTitle="Great Minds", gameTagline="Old tagline")
+                active["settings"]["greatMindsScoring"] = old_mode
+                if old_mode is None:
+                    active["settings"].pop("greatMindsScoring")
+                for player in ("p1", "p2"):
+                    add_or_reconnect_player(active, player, player)
+                start_round(active)
+                for player in ("p1", "p2"):
+                    submit_answer(active, player, "Apple")
+                enter_reveal(active)
+                self.assertTrue(self.snap_store.save_room(active))
+                self.addCleanup(app_mod.rooms.pop, code, None)
+
+                restored = app_mod.get_or_restore_room(code)
+                view = serialize_room_for_client(restored, "p1")
+                self.assertEqual(view["gameTitle"], "Same Answer")
+                self.assertEqual(view["gamePage"], "/games/great-minds")
+                self.assertIn("largest" if old_mode == "herd" else "Pairs", view["gameTagline"])
+                self.assertEqual(view["groups"][0]["points"], expected)
+                self.assertTrue(finalize_round_scores(restored))
+                self.assertEqual([player["score"] for player in restored["players"]], [expected, expected])
+
+                reset_game(restored)
+                self.assertEqual(restored["settings"]["greatMindsScoring"], "matches")
+                self.assertIn("1 point for each other player", restored["gameTagline"])
+                self.assertEqual([player["score"] for player in restored["players"]], [0, 0])
+                start_round(restored)
+                for player in ("p1", "p2"):
+                    submit_answer(restored, player, "Apple")
+                enter_reveal(restored)
+                self.assertEqual(serialize_room_for_client(restored, "p1")["groups"][0]["points"], 1)
+
+    def test_restored_unused_same_answer_lobby_uses_new_scoring(self):
+        lobby = create_room("OLDL", "host")
+        lobby.update(gameTitle="Great Minds", gameTagline="Old tagline")
+        lobby["settings"].update(greatMindsScoring="herd", timerSeconds=30)
+        self.assertTrue(self.snap_store.save_room(lobby))
+        self.addCleanup(app_mod.rooms.pop, "OLDL", None)
+
+        restored = app_mod.get_or_restore_room("OLDL")
+        self.assertEqual(restored["gameTitle"], "Same Answer")
+        self.assertIn("1 point for each other player", restored["gameTagline"])
+        self.assertEqual(restored["settings"]["greatMindsScoring"], "matches")
+        self.assertEqual(restored["settings"]["timerSeconds"], 30)
 
     def test_renamed_code_rush_rooms_resume_mid_round_with_the_same_board(self):
         for code, game_id, old_title, new_title, game_page in (

@@ -25,7 +25,9 @@ class TestBuiltinBanks(unittest.TestCase):
                     for version, seconds in (("live", 61), ("draft", 62)):
                         cfg = game[version]
                         cfg["settings"]["timerSeconds"] = seconds
-                        if game["id"] not in store.CODE_RUSH_TITLES:
+                        if game["id"] == "great-minds":
+                            cfg.update(title="Great Minds", tagline="Saved tagline")
+                        elif game["id"] not in store.CODE_RUSH_TITLES:
                             cfg["tagline"] = "Saved tagline"
                         for bank in cfg["content"].values():
                             if change == "added":
@@ -50,6 +52,9 @@ class TestBuiltinBanks(unittest.TestCase):
                             expected = copy.deepcopy(old)
                             for version in ("live", "draft"):
                                 expected[version]["content"] = default[version]["content"]
+                            if game_id == "great-minds":
+                                for cfg in (expected["live"], expected["draft"], expected["history"][0]["config"]):
+                                    cfg.update(title=store.SAME_ANSWER_TITLE, tagline=store.SAME_ANSWER_TAGLINE)
                             self.assertEqual(actual, expected)
                             self.assertEqual(persisted[game_id], expected)
 

@@ -109,7 +109,9 @@ from server.seo_pages import (
     list_seo_sitemap_paths,
     render_seo_landing_page,
 )
-from server.store import ADMIN_EMAIL, CODE_RUSH_TAGLINE, CODE_RUSH_TITLES, THEMES, store
+from server.store import (
+    ADMIN_EMAIL, CODE_RUSH_TAGLINE, CODE_RUSH_TITLES, SAME_ANSWER_TAGLINE, SAME_ANSWER_TITLE, THEMES, store,
+)
 
 PUBLIC_DIR = ROOT_DIR / "public"
 PORT = int(os.environ.get("PORT", "3000"))
@@ -255,6 +257,18 @@ def get_or_restore_room(code: str) -> Optional[Dict]:
         if title := CODE_RUSH_TITLES.get(restored.get("gameId")):
             restored["gameTitle"] = title
             restored["gameTagline"] = CODE_RUSH_TAGLINE
+        if restored.get("gameId") == "great-minds" and restored.get("template") == "blank-slate":
+            restored["gameTitle"] = SAME_ANSWER_TITLE
+            settings = restored["settings"]
+            if restored["phase"] == Phases.LOBBY and not restored["round"]:
+                settings["greatMindsScoring"] = "matches"
+            else:
+                # A game already in progress keeps its scoring through the replay boundary.
+                settings.setdefault("greatMindsScoring", "pairs")
+            restored["gameTagline"] = {
+                "pairs": "Pairs earn 3 points each. Groups of 3 or more earn 1 each.",
+                "herd": "The largest matching group earns 1 point each. A tie earns 0.",
+            }.get(settings["greatMindsScoring"], SAME_ANSWER_TAGLINE)
         rooms[clean] = restored
         return restored
     return None
@@ -959,14 +973,6 @@ def handle_action(data: Dict, user: Optional[Dict] = None) -> Tuple[int, Dict]:
             theme_pack = data.get("themePack")
             if isinstance(theme_pack, str):
                 set_theme_pack(room, theme_pack)
-            scoring = data.get("greatMindsScoring")
-            if (
-                scoring in ("pairs", "herd")
-                and room["phase"] == Phases.LOBBY
-                and room.get("gameId") == "great-minds"
-                and room.get("template") == "blank-slate"
-            ):
-                room["settings"]["greatMindsScoring"] = scoring
             custom = data.get("customPrompts")
             if isinstance(custom, list):
                 room["settings"]["customPrompts"] = [

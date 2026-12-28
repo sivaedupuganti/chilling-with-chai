@@ -1,4 +1,4 @@
-"""Curated fill-in-the-blank cue cards for Great Minds."""
+"""Curated fill-in-the-blank cue cards for Same Answer."""
 
 import random
 import time

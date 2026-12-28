@@ -1,7 +1,7 @@
 """Multi-template room state machine for the Community Game Arcade.
 
 Supports three real-time party-game templates on one shared room/QR/SSE engine:
-  - 'blank-slate': Fill-in-the-blank word matching (+3 pair, +1 crowd, 0 unique)
+  - 'blank-slate': Fill-in-the-blank word matching (1 point per other matching answer)
   - 'prompt-vote': Write a funny answer, then vote anonymously (+2 per vote)
   - 'mind-dial':   Turn a dial to a secret spot from one clue (rules in server/mind_dial.py)
   - 'trivia':      4-choice quick-fire trivia (+2 per correct answer)
@@ -30,6 +30,7 @@ from server.english_words import ENGLISH_CLUE_THEMES, ENGLISH_CODENAMES_WORDS
 from server.imposter_bank import get_imposter_packs, get_words_for_pack
 from server.telugu_clues import CLUE_THEMES
 from server.telugu_words import TELUGU_CODENAMES_WORDS
+from server.store import SAME_ANSWER_TAGLINE, SAME_ANSWER_TITLE
 from server.theme_packs import DEFAULT_THEME_PACK, is_theme_pack, split_by_pack, theme_packs_for_game
 
 ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -99,7 +100,10 @@ def score_for_group_size(size: int) -> int:
 def _blank_slate_group_points(room: Dict) -> Dict[str, int]:
     groups = room["groups"]
     sizes = [len(group["playerIds"]) for group in groups]
-    if room.get("gameId") == "great-minds" and room["settings"].get("greatMindsScoring") == "herd":
+    scoring = room["settings"].get("greatMindsScoring") if room.get("gameId") == "great-minds" else None
+    if scoring == "matches":
+        return {group["id"]: max(0, size - 1) for group, size in zip(groups, sizes)}
+    if scoring == "herd":
         largest = max(sizes, default=0)
         has_winner = largest >= 2 and sizes.count(largest) == 1
         return {group["id"]: int(has_winner and size == largest) for group, size in zip(groups, sizes)}
@@ -353,13 +357,14 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
     cfg = game_config or {}
     template = cfg.get("template", "blank-slate")
     cfg_settings = cfg.get("settings") or {}
+    game_id = cfg.get("id", "great-minds")
     return {
         "code": code,
         "hostId": host_id,
-        "gameId": cfg.get("id", "great-minds"),
-        "gameTitle": cfg.get("title", "Great Minds"),
+        "gameId": game_id,
+        "gameTitle": cfg.get("title", SAME_ANSWER_TITLE),
         "gameIcon": cfg.get("icon", "🧠"),
-        "gameTagline": cfg.get("tagline", "Match one player's word to score +3!"),
+        "gameTagline": cfg.get("tagline", SAME_ANSWER_TAGLINE),
         "template": template,
         "theme": cfg.get("theme", "midnight"),
         "maxPlayers": int(cfg.get("maxPlayers") or 40),
@@ -370,7 +375,7 @@ def create_room(code: str, host_id: str, game_config: Optional[Dict] = None) -> 
             "targetScore": int(cfg_settings.get("targetScore", 25)),
             "timerSeconds": int(cfg_settings.get("timerSeconds", 45)),
             "pointsCorrect": int(cfg_settings.get("pointsCorrect", 2)),
-            "greatMindsScoring": "pairs",
+            "greatMindsScoring": "matches" if game_id == "great-minds" and template == "blank-slate" else "pairs",
             "bubbleColorMode": cfg_settings.get("bubbleColorMode", "classic"),
             "teamMode": bool(cfg_settings.get("teamMode", False))
             or bool(cfg_settings.get("scribeMode", False))
@@ -1499,6 +1504,9 @@ def reset_game(room: Dict) -> None:
     room.pop("waitingForPlayers", None)
     room["phase"] = Phases.LOBBY
     room["round"] = 0
+    if room.get("gameId") == "great-minds" and room.get("template") == "blank-slate":
+        room["settings"]["greatMindsScoring"] = "matches"
+        room["gameTagline"] = SAME_ANSWER_TAGLINE
     room["currentPrompt"] = None
     room["roundEndsAt"] = None
     room["lastRoundEndsAt"] = None
@@ -1784,7 +1792,7 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
     return {
         "code": room["code"],
         "gameId": room.get("gameId", "great-minds"),
-        "gameTitle": room.get("gameTitle", "Great Minds"),
+        "gameTitle": room.get("gameTitle", SAME_ANSWER_TITLE),
         "gameIcon": room.get("gameIcon", "🧠"),
         "gameTagline": room.get("gameTagline", ""),
         "gamePage": f"/games/{slug}" if (slug := resolve_seo_game_slug(room.get("gameId", ""))) else "/",
