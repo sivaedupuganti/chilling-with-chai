@@ -207,6 +207,10 @@ function bindAfterGameEvents(room) {
 }
 
 function bindShareChoices(finishedRoom) {
+  // A room update redraws the page, so remember what the player had opened.
+  document.getElementById("all-scores")?.addEventListener("toggle", (event) => {
+    state.allScores = event.currentTarget.open ? moreShareKey(finishedRoom) : "";
+  });
   document.getElementById("more-share")?.addEventListener("toggle", (event) => {
     state.moreShare = event.currentTarget.open ? moreShareKey(finishedRoom) : "";
   });
@@ -493,7 +497,7 @@ function exportWinnerCardBlob(canvas) {
 
 function renderTopScores(room, info) {
   const rows = info.podium
-    .map((entry, idx) => `<li><span>${["🥇", "🥈", "🥉"][idx]} ${esc(entry.name)}</span><strong>${esc(entry.score)} pts</strong></li>`)
+    .map((entry, idx) => `<li><span>${["🥇", "🥈", "🥉"][idx]} ${esc(entry.name)}</span><strong>${esc(String(entry.score))} pts</strong></li>`)
     .join("");
   return `<ol class="top-scores">${rows}</ol>`;
 }
@@ -511,7 +515,7 @@ function renderFinished(room) {
       ${renderTopScores(room, info)}
       ${renderAfterGame(room)}
       ${room.template === "most-likely" ? renderMostLikelyTitles(room) : ""}
-      <details class="all-scores">
+      <details id="all-scores" class="all-scores" ${state.allScores === moreShareKey(room) ? "open" : ""}>
         <summary>All scores</summary>
         ${renderLeaderboard(room)}
       </details>
