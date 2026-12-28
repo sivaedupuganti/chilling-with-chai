@@ -19,7 +19,7 @@ You decide whether a PR is ready for `main`. Start without the author's conversa
 3. Check out the PR's exact commit and run it: `ARCADE_DATA_DIR=$(mktemp -d) python3 server/app.py`. Try each of those things as a player would: the real screens, with as many players as the game needs. For a visible change, use a phone and a desktop size, in light and dark mode, and look for browser console errors.
    - For a bug, also confirm the problem exists on `main`, so you know your test would catch it.
    - For a visible change, also check the points of the issue's design note, and measure the ones that have a number.
-   - For new cards, read every one, and check that they reach a game that was saved with the old bank.
+   - For new cards, read every one, and find some of them in a new room.
    - Unfinished or risky work must be hidden, because everything on `main` goes live with the next approval.
 4. **It works:** comment what you tried, what you saw and anything you could not test. Then merge exactly the commit you tested:
    ```bash

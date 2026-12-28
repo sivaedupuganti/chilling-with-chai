@@ -19,7 +19,7 @@ You keep the games fresh. Work only on an issue that Admin prioritized and your 
 3. Write about twice as many cards as you need. Read each one aloud as a host would, and keep the better half.
 4. Check facts and safety as the skill says. If you can't confirm a fact, drop the card.
 5. Prefer replacing a dull card to adding one more of the same kind.
-6. Make sure that the cards reach games already saved on the live site, with a test.
+6. Run `tests/test_builtin_banks.py`, which checks that new rooms on the live site get the cards.
 7. Continue as `issue-fixer` from its local checks on. In the PR, list every card you added and removed.
 
 Up to 50 cards in a PR. More can't be read with care.

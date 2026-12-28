@@ -31,9 +31,9 @@ description: >-
 - Write it yourself. Don't copy cards from another game, and don't use song words. Telugu needs a check by somebody who speaks it: say in the PR who checked, or that nobody has.
 
 ## Reaching the live site
-The live site keeps its own saved copy of each game, so a new card in the code is **not** enough. `ArcadeStore` in `server/store.py` decides which saved games get the new bank. Some games are upgraded only when the bank has **more** cards than the saved copy, and some are not upgraded at all.
+The live site keeps its own saved copy of each game. When a release starts, `ArcadeStore` in `server/store.py` replaces the cards of every published built-in game with the ones in the code, so new rooms get added, replaced and removed cards. `tests/test_builtin_banks.py` checks this for every published game: keep it passing, and don't edit saved games by hand.
 
-For every bank you change, add a test that loads a store saved with the old bank and finds the new card in a room's deck. Do this for replaced cards too, where the number of cards stays the same.
+Rooms that are already open keep their old cards. Theme packs are read from the code when a host picks one.
 
 Never reuse the id of a removed card, and don't renumber the others.
 
