@@ -38,7 +38,8 @@ class FakeGitHub(FakeServices):
             return [i for i in self.issues.values() if any(l["name"] == "pending-work" for l in i["labels"])]
         answer = super().gh_api(path, method, payload)
         if clean.endswith("/comments") and method == "POST":
-            association = "COLLABORATOR" if self.login in (MAINTAINER, BOT) else "NONE"
+            # GitHub calls the workflow's account a contributor, although it may write.
+            association = {MAINTAINER: "COLLABORATOR", BOT: "CONTRIBUTOR"}.get(self.login, "NONE")
             answer.update(user={"login": self.login}, created_at=self.now.isoformat(), author_association=association)
         return answer
 
@@ -102,11 +103,21 @@ class TestFullCheckTiming(PendingCase):
         self.review("dev-b")
         self.assertEqual(self.plan(), [(9, "check")])
 
-    def test_findings_nobody_answers_and_a_fix_commit_do_not_hold_it(self):
-        self.review("dev-b", "findings")
-        self.later(hours=2)
+    def test_more_reviews_cannot_hold_a_pr_back(self):
+        for _ in range(3):
+            self.review("dev-b", "findings")
+            self.later(minutes=50)
         self.assertEqual(self.plan(), [(9, "check")])
-        self.later(hours=-2)
+
+    def test_p0_does_not_wait_for_an_answer(self):
+        self.svc.issues[1]["labels"].append({"name": "P0"})
+        self.review("dev-b", "findings")
+        self.assertEqual(self.plan(), [(9, "check")])
+
+    def test_a_clean_review_does_not_answer_findings_and_a_fix_commit_does(self):
+        self.review("dev-b", "findings")
+        self.review("dev-c")
+        self.assertEqual(self.plan(), [])
         self.svc.prs[9]["headSha"] = SHA_B
         self.assertEqual(self.plan(), [(9, "check")])
 
@@ -130,7 +141,9 @@ class TestFullCheckTiming(PendingCase):
         self.later(hours=2)
         self.svc.login = BOT
         self.assertEqual(pending_work.start_checks(REPO), [9])
+        self.later(minutes=30)
         self.assertEqual(pending_work.start_checks(REPO), [])
+        self.assertEqual(len(self.svc.comments[9]), 1)
         self.svc.comments[9] = []
         with patch.object(support, "normalize_pr", lambda raw, repo: {**real(raw, repo), "sameRepo": False}):
             self.assertEqual(pending_work.start_checks(REPO), [])

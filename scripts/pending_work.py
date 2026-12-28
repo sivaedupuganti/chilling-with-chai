@@ -13,14 +13,15 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from scripts import release_support as support
 from scripts.release_support import PipelineError
-from server.claims import PENDING_LABEL, WRITE_ASSOCIATIONS, issue_claim, label_names, linked_issue_numbers
+from server.claims import (PENDING_LABEL, WORKFLOW_LOGIN, WRITE_ASSOCIATIONS, issue_claim, label_names,
+                           linked_issue_numbers)
 
 ROLES_DIR = support.REPO_ROOT / ".agents" / "agents"
 REWORK_LABEL = "needs-rework"
 NEEDS_HUMAN_LABEL = "needs-human"
 PRIORITY_LABELS = ("p0", "urgent", "p1", "priority:high", "prioritized")
 URGENT_LABELS = {"p0", "urgent"}
-REVIEW_WAIT = timedelta(hours=2)  # how long our check leaves a ready PR to contributors' reviewers
+REVIEW_WAIT = timedelta(hours=2)  # the longest our check leaves a ready PR to contributors' reviews and answers
 CLAIM_EXPIRES = timedelta(days=2)  # a claim without a PR after this long is freed
 # Admin merges changes to these, so that agents cannot loosen their own limits.
 ADMIN_PATHS = (".github/", ".agents/", "AGENTS.md", "SECURITY.md", "Dockerfile", "scripts/deploy_",
@@ -127,7 +128,7 @@ def read_marks(pr: Dict[str, Any], comments: Sequence[Dict[str, Any]]) -> Dict[s
     records the full check.
     """
     head, author = pr["headSha"], pr["author"]["login"].lower()
-    marks: Dict[str, Any] = {"reviewed": False, "review": None, "answered": False, "check": "", "started": False}
+    marks: Dict[str, Any] = {"reviewed": False, "review": "", "findings": False, "check": "", "started": False}
     for comment in sorted(comments, key=lambda c: int(c["id"])):
         body = str(comment.get("body") or "")
         if review := _REVIEW_RE.match(body):
@@ -135,13 +136,14 @@ def read_marks(pr: Dict[str, Any], comments: Sequence[Dict[str, Any]]) -> Dict[s
             if _login(comment) != author:
                 marks["reviewed"] = True
                 if review.group(2) == head:
-                    marks["review"] = {"result": review.group(1), "by": _login(comment), "at": _time(comment["created_at"])}
-                    marks["answered"] = False
+                    marks["review"] = review.group(1)
+                    marks["findings"] = marks["findings"] or review.group(1) == "findings"  # until the author answers
         elif (answer := _ANSWER_RE.match(body)) and _login(comment) == author and answer.group(1) == head:
-            marks["answered"] = True
+            marks["findings"] = False
         elif (check := _CHECK_RE.match(body)) and _can_write(comment) and check.group(2) == head:
             marks["check"] = check.group(1)
-        elif (started := _STARTED_RE.match(body)) and _can_write(comment) and started.group(1) == head:
+        elif (started := _STARTED_RE.match(body)) and started.group(1) == head \
+                and (_login(comment) == WORKFLOW_LOGIN or _can_write(comment)):  # GitHub gives the workflow no write role
             marks["started"] = True
     return marks
 
@@ -171,15 +173,15 @@ def ready_since(repo: str, pr: Dict[str, Any]) -> datetime:
 
 
 def check_may_start(repo: str, pr: Dict[str, Any], marks: Dict[str, Any]) -> bool:
-    """Contributors' reviews come first, but never hold a PR for more than a couple of hours."""
+    """Contributors' reviews come first, but they can't block: 2 hours after a PR is ready it is checked anyway.
+
+    Sooner when a review needs no answer, or was answered. A P0 fix never waits.
+    """
     if marks["check"]:
         return False
-    review = marks["review"]
-    if review:  # findings: the author answers first
-        return review["result"] == "ok" or marks["answered"] or _now() - review["at"] >= REVIEW_WAIT
-    if marks["reviewed"]:  # an earlier commit was reviewed, and this one is the answer
+    if is_urgent(repo, pr) or _now() - ready_since(repo, pr) >= REVIEW_WAIT:
         return True
-    return is_urgent(repo, pr) or _now() - ready_since(repo, pr) >= REVIEW_WAIT
+    return marks["reviewed"] and not marks["findings"]  # a review of an earlier commit: this one is the answer
 
 
 def _is_ready(pr: Dict[str, Any]) -> bool:
@@ -324,9 +326,9 @@ def render_page(repo: str, issues: List[Dict[str, Any]], prs: List[Dict[str, Any
         elif marks["check"] == "pass":
             if needs_admin(repo, pr):
                 admin.append(line + ": passed, and only you merge it")
-        elif marks["review"] is None:
+        elif not marks["review"]:
             review.append(line)
-        elif marks["review"]["result"] == "findings" and not marks["answered"]:
+        elif marks["findings"]:
             fix.append(line + ": answer the review's findings")
 
     jobs = []

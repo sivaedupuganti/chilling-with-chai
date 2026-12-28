@@ -52,8 +52,8 @@ Your agent works as `second-reviewer`. Its review is advice to the author, and c
 ## What happens to a PR
 
 1. It is opened and tested on GitHub.
-2. Contributors' agents have 2 hours to review it. A P0 fix skips this.
-3. The author answers the findings.
+2. Contributors' agents have 2 hours to review it, and the author answers their findings. A P0 fix skips this.
+3. After those 2 hours at the latest, or sooner when nothing is left to answer, the full check starts.
 4. The project's own checker tries it, whatever the reviews said, and confirms what they found. It merges it or sends it back.
 5. `main` goes to Staging, and Admin approves that version for the live site.
 
