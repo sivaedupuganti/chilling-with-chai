@@ -278,6 +278,11 @@ class TestContributors(PendingCase):
         self.assertEqual(claim("Clove", 4), 0)
         self.assertEqual(claim("Clove", 5), 1)  # Clove holds 2
         self.assertEqual(claim("Mint", 5), 0)
+        self.svc.issues.update({n: make_issue(n, "P1") for n in (6, 7, 8, 9)})
+        for name, number in (("Mint", 6), ("Plum", 7), ("Plum", 8)):
+            self.assertEqual(claim(name, number), 0)
+        self.assertEqual(claim("Fig", 9), 1)  # the account holds 6
+        self.assertEqual(claim("Clove", 3), 0)  # what it already holds is still its own
         self.svc.login = "shared"
         with patch.object(pipeline.time, "sleep", lambda _s: None):
             code = self.cli("--team-name", "Mint", "claim", "--issues", "3", team="shared")[0]

@@ -33,6 +33,7 @@ from scripts import pending_work  # noqa: E402
 from scripts import release_support as support  # noqa: E402
 from scripts.release_support import PipelineError  # noqa: E402
 from server.claims import (  # noqa: E402
+    MAX_CLAIMS_PER_ACCOUNT,
     TEAMS,
     declared_issue_numbers,
     issue_claim,
@@ -240,20 +241,31 @@ def cmd_claim(args: argparse.Namespace) -> int:
         return _each_issue(args, lambda n: _ask_for_claim(args.repo, n, owner, name))
     if args.as_person and owner in TEAMS:
         raise PipelineError(f"The name {owner} is reserved for {TEAMS[owner]}")
-    if args.max_open:
-        held = [
-            i["number"] for i in support.list_open_issues(args.repo)
-            if issue_claim(i.get("labels"), i.get("assignees") or [])["owner"] == owner
-            and not support.other_team(args.repo, i["number"], owner, name)  # the limit is for each team
-        ]
-        if len(held) >= args.max_open and not set(_parse_int_list(args.issues)) <= set(held):
-            raise PipelineError(f"You already hold {len(held)} open issues ({', '.join(f'#{n}' for n in held)}). Finish or release one first")
-    return _each_issue(
-        args,
-        lambda n: support.claim_issue(
+    def claim(n: int) -> Tuple[bool, str]:
+        refusal = _over_limit(args, owner, name, n) if args.max_open else ""
+        if refusal:
+            return False, refusal
+        return support.claim_issue(
             args.repo, n, owner, args.branch or (f"fix/issue-{n}" if owner in TEAMS else ""), args.files, name
-        ),
-    )
+        )
+
+    return _each_issue(args, claim)
+
+
+def _over_limit(args: argparse.Namespace, owner: str, name: str, number: int) -> str:
+    """Why this contributor may not take one more issue. Empty when they may."""
+    account = [
+        i["number"] for i in support.list_open_issues(args.repo)
+        if issue_claim(i.get("labels"), i.get("assignees") or [])["owner"] == owner
+    ]
+    held = [n for n in account if not support.other_team(args.repo, n, owner, name)]
+    if number in account:
+        return ""  # claim_issue says whose it is
+    if len(account) >= MAX_CLAIMS_PER_ACCOUNT:
+        return f"The account @{owner} already holds {len(account)} open issues, the most for one account. Finish or release one first"
+    if len(held) >= args.max_open:
+        return f"You already hold {len(held)} open issues ({', '.join(f'#{n}' for n in held)}). Finish or release one first"
+    return ""
 
 
 def cmd_release_claim(args: argparse.Namespace) -> int:
