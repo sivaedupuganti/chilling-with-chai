@@ -1,6 +1,10 @@
 """Unit tests for token-quota optimizations and safety gates in scripts/workflows/fix_and_stage_workflow.py."""
 
 import ast
+import asyncio
+import contextlib
+import inspect
+import io
 import json
 import subprocess
 import unittest
@@ -760,6 +764,168 @@ class TestFixAndStageWorkflow(unittest.TestCase):
         self.assertIn("incomplete", fixer_doc.lower())
         self.assertIn("truncated", reviewer_doc.lower())
         self.assertIn("incomplete", reviewer_doc.lower())
+
+
+class _BudgetExceeded(Exception):
+    pass
+
+
+class _FakeRun:
+    """Runs the whole workflow for one issue with scripted agents and a scripted remote branch."""
+
+    REPO = "sivaedupuganti/chilling-with-chai"
+
+    def __init__(self, turns, reviews, commits, diff_file="server/game_logic.py", fix_pr=0):
+        self.turns, self.reviews, self.commits = list(turns), list(reviews), list(commits)
+        self.diff_file, self.fix_pr = diff_file, fix_pr
+        self.head = ""
+        self.events = []  # in order: "turn", "review:<commit>", "open-pr", "clear-rework"
+        self.review_prompts = []
+        self.agents = 0
+
+    def _subprocess_run(self, cmd, **_kwargs):
+        def done(out="", code=0):
+            return subprocess.CompletedProcess(args=cmd, returncode=code, stdout=out, stderr="")
+
+        if cmd[:2] == ["git", "fetch"] and cmd[2] == "origin" and cmd[-1] != "main":
+            self.head = self.commits.pop(0)
+            return done(code=0 if self.head else 1)
+        if cmd[:2] == ["git", "rev-parse"]:
+            return done(f"{self.head or 'stale'}\n")
+        if cmd[:3] == ["git", "diff", "--numstat"]:
+            return done(f"1\t0\t{self.diff_file}\n")
+        if cmd[:3] == ["git", "diff", "--stat"]:
+            return done(f" {self.diff_file} | 1 +\n")
+        if cmd[:2] == ["git", "diff"]:
+            f = self.diff_file
+            return done(f"diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -1 +1,2 @@\n+commit {self.head}\n")
+        if cmd[:3] == ["git", "remote", "get-url"]:
+            return done(f"https://github.com/{self.REPO}.git\n") if cmd[3] == "origin" else done(code=1)
+        if cmd[:2] == ["gh", "api"]:
+            if "DELETE" in cmd:
+                self.events.append("clear-rework")
+                return done()
+            path = cmd[2]
+            is_list = "/comments" in path or "/reviews" in path
+            return done("[]" if is_list else json.dumps({"number": 7, "title": "Fix it", "body": "Please."}))
+        if "open-pr" in cmd:
+            self.events.append("open-pr")
+            return done(f"Opened PR #900: https://github.com/{self.REPO}/pull/900\n")
+        return done()
+
+    def _check_output(self, cmd, **_kwargs):
+        issue = {"number": 7, "title": "Fix it", "labels": ["prioritized"], "fixPr": self.fix_pr}
+        return json.dumps({"issues": [issue]}) if "plan-fixes" in cmd else "sivakrishna99\n"
+
+    def _agent(self, prompt, schema=None, role="", **_kwargs):
+        self.agents += 1
+        if role.startswith("Reviewer"):
+
+            async def review():
+                self.review_prompts.append(prompt)
+                self.events.append(f"review:{self.head}")
+                return {"approved": True, "reviewedAllFiles": True, "mustFix": [], "notes": "", **self.reviews.pop(0)}
+
+            return review()
+
+        async def fixer(_prompt, _schema):
+            self.events.append("turn")
+            base = {"issueNumber": 7, "branch": "fix/issue-7", "pushed": True, "summary": "Fixed it."}
+            return {**base, "prTitle": "Fix it", "prBody": "Fixes #7", **self.turns.pop(0)}
+
+        return fixer
+
+    def run(self):
+        async def with_budget(fn, max_agents, **_kwargs):
+            result = await fn("scope")
+            if self.agents > max_agents:
+                raise _BudgetExceeded("agents")
+            return result
+
+        async def parallel(items, fn):
+            return [await fn(item) for item in items]
+
+        ns = {
+            "args": {"team": "sivakrishna99"},
+            "agent": self._agent,
+            "with_budget": with_budget,
+            "parallel": parallel,
+            "phase": lambda *_: None,
+            "log": lambda *_: None,
+            "tokens_used": lambda *_: {},
+            "BudgetExceeded": _BudgetExceeded,
+        }
+        code = compile(
+            WORKFLOW_PATH.read_text(encoding="utf-8"), str(WORKFLOW_PATH), "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+        )
+        out = io.StringIO()
+        with mock.patch.object(subprocess, "run", self._subprocess_run), mock.patch.object(
+            subprocess, "check_output", self._check_output
+        ), contextlib.chdir(REPO_ROOT), contextlib.redirect_stdout(out):
+            result = eval(code, ns)
+            if inspect.isawaitable(result):
+
+                async def finish():
+                    await result
+
+                asyncio.run(finish())
+        return json.loads(out.getvalue())["fixResults"][0]
+
+
+class TestFinalCommitIsReviewed(unittest.TestCase):
+    """After Turn 2, only a commit that passed review may open a PR or clear `needs-rework`."""
+
+    T1 = {"status": "ready_for_review", "checksPassed": True}
+    T2 = {"status": "ready", "testsPassed": True}
+    REJECT = {"approved": False, "mustFix": ["Hide the answer"]}
+
+    def test_approved_first_turn_opens_the_pr_without_another_review(self):
+        run = _FakeRun([self.T1], [{}], ["aaa"])
+        self.assertEqual(run.run()["status"], "pr_opened")
+        self.assertEqual(run.events, ["turn", "review:aaa", "open-pr"])
+
+    def test_revised_commit_is_reviewed_before_the_pr_opens(self):
+        run = _FakeRun([self.T1, self.T2], [self.REJECT, {}], ["aaa", "bbb"])
+        self.assertEqual(run.run()["status"], "pr_opened")
+        self.assertEqual(run.events, ["turn", "review:aaa", "turn", "review:bbb", "open-pr"])
+        self.assertIn("Hide the answer", run.review_prompts[1])
+        self.assertIn("+commit bbb", run.review_prompts[1])
+
+    def test_rejected_final_commit_opens_no_pr(self):
+        run = _FakeRun([self.T1, self.T2], [self.REJECT, {"approved": False, "mustFix": ["Still leaks"]}], ["aaa", "bbb"])
+        result = run.run()
+        self.assertEqual(result["status"], "blocked")
+        self.assertIn("Still leaks", result["summary"])
+        self.assertEqual(run.events, ["turn", "review:aaa", "turn", "review:bbb"])
+
+    def test_existing_pr_keeps_needs_rework_until_the_final_commit_passes(self):
+        rejected = _FakeRun([self.T1, self.T2], [self.REJECT, self.REJECT], ["aaa", "bbb"], fix_pr=8)
+        result = rejected.run()
+        self.assertEqual((result["status"], result["prNumber"]), ("blocked", 8))
+        self.assertNotIn("clear-rework", rejected.events)
+
+        passed = _FakeRun([self.T1, self.T2], [self.REJECT, {}], ["aaa", "bbb"], fix_pr=8)
+        self.assertEqual(passed.run()["status"], "pr_opened")
+        self.assertEqual(passed.events[-2:], ["review:bbb", "clear-rework"])
+
+    def test_no_new_commit_or_failed_fetch_blocks_without_a_review(self):
+        for second_commit, expected in (("aaa", "no new commit"), ("", "could not be fetched")):
+            with self.subTest(second_commit=second_commit):
+                run = _FakeRun([self.T1, self.T2], [self.REJECT], ["aaa", second_commit])
+                result = run.run()
+                self.assertEqual(result["status"], "blocked")
+                self.assertIn(expected, result["summary"])
+                self.assertEqual(run.events, ["turn", "review:aaa", "turn"])
+
+    def test_branch_pushed_only_in_turn_2_is_reviewed_unless_it_may_skip(self):
+        not_pushed = {**self.T1, "pushed": False}
+        run = _FakeRun([not_pushed, self.T2], [{}], ["", "bbb"])
+        self.assertEqual(run.run()["status"], "pr_opened")
+        self.assertEqual(run.events, ["turn", "turn", "review:bbb", "open-pr"])
+
+        style = _FakeRun([not_pushed, self.T2], [], ["", "bbb"], diff_file="public/styles.css")
+        self.assertEqual(style.run()["status"], "pr_opened")
+        self.assertEqual(style.events, ["turn", "turn", "open-pr"])
 
 
 if __name__ == "__main__":

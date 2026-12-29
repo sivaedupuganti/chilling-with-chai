@@ -17,6 +17,7 @@ Token-quota optimizations:
   file is a small style, non-CODEOWNERS doc, or pure question-bank edit (never `server/` logic,
   player-facing JS, `public/index.html`, `scripts/`, workflows, or CODEOWNERS files).
 - Never approves a truncated diff without verifying every omitted file was reviewed.
+- Reviews the final pushed commit again after Turn 2, before a PR is opened or `needs-rework` is cleared.
 - Isolates per-fixer failures and enforces per-fixer token/time budgets with `tokens_used()` telemetry.
 
 Optional Args:
@@ -1023,12 +1024,22 @@ def fetch_branch_diff(branch: str, fallback: str = "", max_chars: int = 12000, b
     git_branch = git_branch_name(branch)
     effective_base = base_ref or resolve_base_ref()
     try:
-        subprocess.run(
+        fetched = subprocess.run(
             ["git", "fetch", "origin", "--quiet", git_branch],
             capture_output=True,
             text=True,
             check=False,
         )
+        head = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"origin/{git_branch}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        head_sha = (head.stdout or "").strip() if head.returncode == 0 else ""
+        # Without a fresh fetch, `origin/<branch>` may still be an older commit than the one just pushed.
+        if fetched.returncode != 0 or not head_sha:
+            raise RuntimeError("could not fetch the pushed branch")
         ref_range = f"{effective_base}...origin/{git_branch}"
         numstat = subprocess.run(
             ["git", "diff", "--numstat", ref_range],
@@ -1062,6 +1073,7 @@ def fetch_branch_diff(branch: str, fallback: str = "", max_chars: int = 12000, b
                 "ok": True,
                 "baseRef": effective_base,
                 "branch": git_branch,
+                "headSha": head_sha,
                 "files": files,
                 "linesChanged": ns_info["linesChanged"],
                 "binaryFiles": ns_info["binaryFiles"],
@@ -1073,6 +1085,7 @@ def fetch_branch_diff(branch: str, fallback: str = "", max_chars: int = 12000, b
         "ok": False,
         "baseRef": effective_base,
         "branch": git_branch,
+        "headSha": "",
         "files": [],
         "linesChanged": 0,
         "binaryFiles": [],
@@ -1085,6 +1098,15 @@ def fetch_branch_diff(branch: str, fallback: str = "", max_chars: int = 12000, b
         "totalChars": len(fallback or ""),
         "bankHasLogic": False,
     }
+
+
+def final_commit_problem(diff_info: dict, rejected_sha: str = "") -> str:
+    """Say why the branch pushed in Turn 2 cannot be reviewed, or return an empty string."""
+    if not (diff_info or {}).get("ok"):
+        return "The final pushed commit could not be fetched, so it was not reviewed."
+    if rejected_sha and diff_info.get("headSha") == rejected_sha:
+        return "Peer review requested fixes, but no new commit was pushed."
+    return ""
 
 
 def open_pr_via_pipeline(
@@ -1353,6 +1375,61 @@ else:
                     f"and push to that same branch `{branch}`. Do NOT open a new PR.\n"
                 )
 
+            async def peer_review(diff_info, task, files, summary):
+                """Review one pushed diff completely, in follow-up chunks when it is too long for one prompt."""
+                unread_files = list(diff_info.get("partialFiles") or []) + list(diff_info.get("omittedFiles") or [])
+                trunc_instruction = (
+                    f"\nIMPORTANT: The diff below is TRUNCATED. Unread files: {unread_files}.\n"
+                    f"You MUST inspect every unread file via `git diff {diff_info['baseRef']}...origin/{diff_info['branch']} -- <file>` "
+                    f"before returning `approved: true`, set `reviewedAllFiles: true`, and list every inspected file in `inspectedOmittedFiles`. "
+                    f"If you cannot read the remaining diff, return `approved: false` and `reviewedAllFiles: false`.\n"
+                    if diff_info.get("truncated")
+                    else "\nThe full diff is shown below (untruncated). Set `reviewedAllFiles: true` after reviewing it.\n"
+                )
+                review_brief_note = build_brief_prompt_note(issue_brief, role="reviewer")
+                review_prompt = (
+                    f"{reviewer_persona}\n\n"
+                    f"{task} for Issue #{num}: {item['title']}\n"
+                    f"Branch: {diff_info['branch']}\n"
+                    f"Files changed: {files}\n"
+                    f"Fixer summary: {summary}\n\n"
+                    f"{review_brief_note}\n{issue_brief}\n"
+                    f"{trunc_instruction}\n"
+                    f"Diff (`{diff_info['baseRef']}...origin/{diff_info['branch']}`):\n{diff_info['text']}\n\n"
+                    f"Check completeness, SSE privacy invariants, zero dependencies, dark/light CSS safety, "
+                    f"and test coverage. Return verdict via `finish`."
+                )
+                raw_review = await agent(
+                    prompt=review_prompt,
+                    schema=review_schema,
+                    role=f"Reviewer #{num}",
+                    model="flash",
+                )
+                review = validate_review_verdict(raw_review, diff_info)
+
+                # If review did not cover omitted files (whether reviewer approved blindly or refused), feed remaining chunks directly.
+                if review.get("incompleteReview"):
+                    chunks = list(diff_info.get("remainingChunks") or [])
+                    if chunks and len(chunks) <= MAX_FOLLOWUP_REVIEW_CHUNKS:
+                        chunk_results = []
+                        for idx, chunk in enumerate(chunks, start=1):
+                            chunk_prompt = (
+                                f"{reviewer_persona}\n\n"
+                                f"Follow-up audit chunk {idx}/{len(chunks)} for Issue #{num}: {item['title']}\n"
+                                f"These files were omitted from the initial truncated diff: {chunk['files']}\n"
+                                f"Audit every line below and return your verdict via `finish`.\n\n"
+                                f"{chunk['text']}\n"
+                            )
+                            chunk_res = await agent(
+                                prompt=chunk_prompt,
+                                schema=review_schema,
+                                role=f"Reviewer #{num} (chunk {idx}/{len(chunks)})",
+                                model="flash",
+                            )
+                            chunk_results.append(chunk_res)
+                        review = merge_followup_chunk_reviews(review, chunk_results)
+                return review
+
             scope_tokens = {}
 
             async def run_one(scope):
@@ -1408,7 +1485,9 @@ else:
                         fallback=t1.get("diffSummary", ""),
                         base_ref=base_branch_ref,
                     )
-                    run_review = should_run_peer_review(
+                    pushed = bool(t1.get("pushed"))
+                    # A branch that was not pushed has nothing to review yet: Turn 2 pushes it, and the review follows.
+                    run_review = pushed and should_run_peer_review(
                         item,
                         diff_info=diff_info,
                         skip_review_low_risk=skip_review_low_risk,
@@ -1420,57 +1499,12 @@ else:
                     )
 
                     if run_review:
-                        unread_files = list(diff_info.get("partialFiles") or []) + list(diff_info.get("omittedFiles") or [])
-                        trunc_instruction = (
-                            f"\nIMPORTANT: The diff below is TRUNCATED. Unread files: {unread_files}.\n"
-                            f"You MUST inspect every unread file via `git diff {diff_info['baseRef']}...origin/{diff_info['branch']} -- <file>` "
-                            f"before returning `approved: true`, set `reviewedAllFiles: true`, and list every inspected file in `inspectedOmittedFiles`. "
-                            f"If you cannot read the remaining diff, return `approved: false` and `reviewedAllFiles: false`.\n"
-                            if diff_info.get("truncated")
-                            else "\nThe full diff is shown below (untruncated). Set `reviewedAllFiles: true` after reviewing it.\n"
+                        review = await peer_review(
+                            diff_info,
+                            "Audit Turn 1 fix",
+                            diff_info.get("files") or t1.get("filesChanged") or [],
+                            t1.get("summary", ""),
                         )
-                        review_brief_note = build_brief_prompt_note(issue_brief, role="reviewer")
-                        review_prompt = (
-                            f"{reviewer_persona}\n\n"
-                            f"Audit Turn 1 fix for Issue #{num}: {item['title']}\n"
-                            f"Branch: {actual_branch}\n"
-                            f"Files changed: {diff_info.get('files') or t1.get('filesChanged') or []}\n"
-                            f"Fixer summary: {t1.get('summary', '')}\n\n"
-                            f"{review_brief_note}\n{issue_brief}\n"
-                            f"{trunc_instruction}\n"
-                            f"Diff (`{diff_info['baseRef']}...origin/{diff_info['branch']}`):\n{diff_info['text']}\n\n"
-                            f"Check completeness, SSE privacy invariants, zero dependencies, dark/light CSS safety, "
-                            f"and test coverage. Return verdict via `finish`."
-                        )
-                        raw_review = await agent(
-                            prompt=review_prompt,
-                            schema=review_schema,
-                            role=f"Reviewer #{num}",
-                            model="flash",
-                        )
-                        review = validate_review_verdict(raw_review, diff_info)
-
-                        # If review did not cover omitted files (whether reviewer approved blindly or refused), feed remaining chunks directly.
-                        if review.get("incompleteReview"):
-                            chunks = list(diff_info.get("remainingChunks") or [])
-                            if chunks and len(chunks) <= MAX_FOLLOWUP_REVIEW_CHUNKS:
-                                chunk_results = []
-                                for idx, chunk in enumerate(chunks, start=1):
-                                    chunk_prompt = (
-                                        f"{reviewer_persona}\n\n"
-                                        f"Follow-up audit chunk {idx}/{len(chunks)} for Issue #{num}: {item['title']}\n"
-                                        f"These files were omitted from the initial truncated diff: {chunk['files']}\n"
-                                        f"Audit every line below and return your verdict via `finish`.\n\n"
-                                        f"{chunk['text']}\n"
-                                    )
-                                    chunk_res = await agent(
-                                        prompt=chunk_prompt,
-                                        schema=review_schema,
-                                        role=f"Reviewer #{num} (chunk {idx}/{len(chunks)})",
-                                        model="flash",
-                                    )
-                                    chunk_results.append(chunk_res)
-                                review = merge_followup_chunk_reviews(review, chunk_results)
 
                         # Never proceed to open a PR when review could not verify a truncated diff.
                         if review.get("incompleteReview"):
@@ -1492,14 +1526,17 @@ else:
                             "approved": True,
                             "reviewedAllFiles": True,
                             "mustFix": [],
-                            "notes": "Skipped internal review after verifying small style/doc/bank-only diff",
+                            "notes": (
+                                "Skipped internal review after verifying small style/doc/bank-only diff"
+                                if pushed
+                                else "Not reviewed yet: the branch was not pushed in Turn 1"
+                            ),
                         }
 
                     pr_title = (t1.get("prTitle") or item["title"]).strip()
                     pr_body = ensure_pr_body(num, t1.get("prBody", ""), t1.get("summary", ""))
                     files_changed = diff_info.get("files") or t1.get("filesChanged") or []
                     summary = t1.get("summary", "")
-                    pushed = bool(t1.get("pushed"))
 
                     # Only wake up Turn 2 if peer review requested changes or Turn 1 failed to push.
                     if not review.get("approved") or not pushed:
@@ -1536,6 +1573,39 @@ else:
                                 "filesChanged": files_changed,
                                 "testsPassed": bool(t2.get("testsPassed")),
                                 "summary": summary or "Blocked in Turn 2",
+                            }
+
+                        # The fixer's own report is not a review: read what was really pushed before publishing it.
+                        fixes_requested = not review.get("approved")
+                        rejected_sha = diff_info.get("headSha", "") if fixes_requested else ""
+                        diff_info = fetch_branch_diff(actual_branch, fallback=summary, base_ref=base_branch_ref)
+                        files_changed = diff_info.get("files") or files_changed
+                        problem = final_commit_problem(diff_info, rejected_sha)
+                        if not problem and (
+                            fixes_requested
+                            or should_run_peer_review(item, diff_info=diff_info, skip_review_low_risk=skip_review_low_risk)
+                        ):
+                            task = "Audit the final pushed commit"
+                            if fixes_requested:
+                                task += f" (confirm that each requested fix is done:\n{must_fix_lines}\n{review.get('notes', '')}\n)"
+                            review = await peer_review(diff_info, task, files_changed, summary)
+                            if not review.get("approved"):
+                                findings = "; ".join(str(m) for m in (review.get("mustFix") or [])) or review.get("notes", "")
+                                problem = f"The final pushed commit did not pass peer review: {findings}"
+                        log(f"Issue #{num}: final commit {diff_info.get('headSha') or 'unknown'} -> {problem or 'ok'}")
+                        if problem:
+                            scope_tokens = tokens_used(scope)
+                            return {
+                                "issueNumber": num,
+                                "status": "blocked",
+                                "model": chosen_model,
+                                "risk": risk,
+                                "prNumber": fix_pr,
+                                "prUrl": "",
+                                "branch": actual_branch,
+                                "filesChanged": files_changed,
+                                "testsPassed": True,
+                                "summary": problem,
                             }
 
                     # Open PR (or clear rework label on existing PR) directly in Python — 0 LLM tokens.
@@ -1580,7 +1650,8 @@ else:
                 finally:
                     del fixer
 
-            budget_kwargs = {"max_agents": 2 + MAX_FOLLOWUP_REVIEW_CHUNKS, "max_seconds": max_seconds_per_fixer}
+            # One fixer, and up to two complete reviews: of Turn 1, and of the final commit after Turn 2.
+            budget_kwargs = {"max_agents": 1 + 2 * (1 + MAX_FOLLOWUP_REVIEW_CHUNKS), "max_seconds": max_seconds_per_fixer}
             if max_tokens_per_fixer > 0:
                 budget_kwargs["max_tokens"] = max_tokens_per_fixer
 
