@@ -865,6 +865,15 @@ class TestInsightsEndpointsAndPrivacy(unittest.TestCase):
             self.assertEqual(room["hostId"], "h-host")
             self.assertFalse(app_mod._is_room_member(room, "h-p1"))
 
+        # Joining again on the same screen, they get the next update on the stream that stayed open.
+        app_mod.handle_action({"type": "join_as_player", "code": code, "clientId": "h-p1", "name": "Asha"})
+        while not stream.empty():
+            stream.get_nowait()
+        app_mod.handle_action({"type": "join_room", "code": code, "clientId": "h-p2", "name": "Bala"})
+        self.assertFalse(stream.empty(), "a player who joined again gets updates")
+        with app_mod.state_lock:
+            self.assertTrue(app_mod._is_room_member(app_mod.rooms[code], "h-p1"))
+
 
 class TestInsightsFrontendRendering(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node is not installed")

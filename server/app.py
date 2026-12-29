@@ -986,7 +986,11 @@ def broadcast_room(room: Dict, event: Optional[str] = None, payload: Optional[Di
 
 def ensure_room_host(room: Dict, leaving: str = "") -> None:
     # A player who leaves still has an open stream for a while, so it must not count.
-    connected_ids = {cid for cid, _ in subscribers.get(room["code"], []) if cid != leaving}
+    removed = set(room.get("_removedIds", []))
+    connected_ids = {
+        cid for cid, _ in subscribers.get(room["code"], [])
+        if cid != leaving and (cid not in removed or _is_room_member(room, cid))
+    }
     if room["hostId"] in connected_ids:
         return
     # Prefer a player: other open streams are screens that only show the room, or people who just left.
@@ -1413,10 +1417,10 @@ def handle_action(
                 displays = room.get("_displayIds")
                 if isinstance(displays, list) and removed_id in displays:
                     displays.remove(removed_id)
+            if removed_id and removed_id != room["hostId"]:
+                # Their stream stays open, so they get updates if they join again. Remember not to make them host.
+                room["_removedIds"] = (room.get("_removedIds", []) + [removed_id])[-MAX_SSE_SEEN_PER_ROOM:]
             broadcast_room(room)
-            # They have been sent the room without them. Forget the stream, so it can never make them host again.
-            if removed_id != room["hostId"] and code in subscribers:
-                subscribers[code] = [(cid, q) for cid, q in subscribers[code] if cid != removed_id]
             return 200, {"ok": True}
 
         if action_type == "add_bots":
