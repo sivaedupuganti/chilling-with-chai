@@ -1019,6 +1019,45 @@ class TestAdminAnalytics(unittest.TestCase):
         finally:
             app_mod.verify_google_id_token = orig_verify
 
+    def test_owner_names_an_approver_and_sees_when_github_access_is_left_over(self):
+        def sign_in(body):
+            return json.loads(self._invoke("POST", "/api/analytics/login", body=body)[1])
+
+        owner = {"Authorization": f"Bearer {sign_in({'code': 'CHAI-ADMIN-TEST-99'})['token']}"}
+        with mock.patch.object(app_mod, "production_approvers", return_value=[]) as approvers:
+            status, raw, _ = self._invoke(
+                "POST", "/api/analytics/admin-invites",
+                body={"email": "amy@example.com", "githubLogin": "@Amy-Codes"}, headers=owner,
+            )
+            self.assertEqual(status, 200)
+            invite = json.loads(raw)["invite"]
+            self.assertTrue(invite["invitePath"].endswith("&approve=1"))
+            approvers.assert_not_called()
+
+            amy = sign_in({"inviteCode": invite["code"], "email": "amy@example.com"})
+            entry = amy["overview"]["adminAccess"]["admins"][1]
+            self.assertEqual((entry["githubLogin"], entry["approval"]), ("Amy-Codes", "waiting"))
+
+            amy_header = {"Authorization": f"Bearer {amy['token']}"}
+            status, _, _ = self._invoke(
+                "POST", "/api/analytics/admin-invites",
+                body={"email": "bob@example.com", "githubLogin": "bob"}, headers=amy_header,
+            )
+            self.assertEqual(status, 403, "only the owner chooses approvers")
+            status, _, _ = self._invoke(
+                "POST", "/api/analytics/admin-invites",
+                body={"email": "bob@example.com", "githubLogin": "not a name"}, headers=owner,
+            )
+            self.assertEqual(status, 400)
+
+            approvers.return_value = ["amy-codes"]
+            access = app_mod.build_admin_access_payload()
+            self.assertEqual(access["admins"][1]["approval"], "ready")
+            self.assertEqual(access["staleApprovers"], [])
+
+            self._invoke("POST", "/api/analytics/admins/remove", body={"email": "amy@example.com"}, headers=owner)
+            self.assertEqual(app_mod.build_admin_access_payload()["staleApprovers"], ["Amy-Codes"])
+
     def test_remove_admin_revokes_pending_invites_created_by_removed_admin(self):
         # Login as owner and invite Alice
         _, login_raw, _ = self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})

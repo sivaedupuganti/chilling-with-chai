@@ -498,8 +498,12 @@ class TestRequestApproval(unittest.TestCase):
         code = subprocess.run(["/bin/bash", str(REPO_DIR / "scripts" / "request_approval.sh")], cwd=self.repo, env=env, capture_output=True).returncode
         return code, summary.read_text(), re.findall(r"runs/(\d+)/cancel", log.read_text())
 
-    def test_nothing_is_offered_unless_only_the_owner_can_approve(self):
-        for reviewers in ("", "8", "7,8"):
+    def test_approvers_the_owner_added_are_accepted(self):
+        for reviewers in ("7,8", "8,7"):
+            self.assertEqual(self.ask(self.versions[1], self.versions[0], reviewers)[0], 0, reviewers)
+
+    def test_nothing_is_offered_unless_the_owner_can_approve(self):
+        for reviewers in ("", "8", "77,8"):
             code, summary, _ = self.ask(self.versions[1], self.versions[0], reviewers)
             self.assertNotEqual(code, 0, reviewers)
             self.assertEqual(summary, "")
