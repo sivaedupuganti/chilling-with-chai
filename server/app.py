@@ -1360,9 +1360,17 @@ def handle_action(
         if action_type == "kick_player":
             if client_id != room["hostId"]:
                 return 403, {"type": "error", "message": "Only the host can remove players."}
-            remove_player(room, str(data.get("playerId") or ""))
+            removed_id = str(data.get("playerId") or "")
+            remove_player(room, removed_id)
             update_waiting(room)
+            if removed_id != room["hostId"]:
+                displays = room.get("_displayIds")
+                if isinstance(displays, list) and removed_id in displays:
+                    displays.remove(removed_id)
             broadcast_room(room)
+            # They have been sent the room without them. Forget the stream, so it can never make them host again.
+            if removed_id != room["hostId"] and code in subscribers:
+                subscribers[code] = [(cid, q) for cid, q in subscribers[code] if cid != removed_id]
             return 200, {"ok": True}
 
         if action_type == "add_bots":
