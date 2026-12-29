@@ -385,6 +385,42 @@
   gap: 10px;
 }
 
+.game-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-rank-pill.is-top-1 {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.game-rank-pill.is-top-2 {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.game-rank-pill.is-top-3 {
+  background: #ffedd5;
+  color: #9a3412;
+  border-color: #fdba74;
+}
+
 .host-join-cta {
   display: flex;
   flex-direction: column;

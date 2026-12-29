@@ -15,12 +15,6 @@
   gap: 20px;
 }
 
-/* Lets the news line cut long text off instead of widening this column. */
-.arcade-hero > div {
-  min-width: 0;
-  max-width: 100%;
-}
-
 .arcade-hero h1 {
   font-family: var(--font-display);
   font-weight: 800;
@@ -45,21 +39,6 @@
 
 .hero-host-button {
   margin-top: 14px;
-}
-
-.news-line {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  margin-top: 4px;
-  color: var(--ink-soft);
-  font-size: 0.94rem;
-}
-
-.news-line span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .quick-join-card {
@@ -184,16 +163,6 @@
   gap: 10px;
 }
 
-.game-start-badge {
-  border-radius: 999px;
-  padding: 4px 8px;
-  background: var(--surface-inset);
-  color: var(--ink-soft);
-  font-size: 0.74rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
 .game-icon {
   width: 48px;
   height: 48px;
@@ -204,6 +173,17 @@
   justify-content: center;
   font-size: 1.6rem;
   line-height: 1;
+}
+
+.template-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-inset);
+  color: var(--ink-soft);
 }
 
 .game-card h3 {
@@ -221,13 +201,6 @@
   font-size: 0.9rem;
   line-height: 1.5;
   flex: 1;
-}
-
-.game-card-description {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
 }
 
 .game-meta-row {

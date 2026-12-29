@@ -140,7 +140,6 @@ function renderCodenamesLobby(room) {
         </div>
       </div>
 
-      ${typeof renderLobbyHowto === "function" ? renderLobbyHowto(room) : ""}
       ${teams}
     </section>
   `;
