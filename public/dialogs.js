@@ -211,18 +211,6 @@ function renderHostGuide(entry, title) {
     </div>`;
 }
 
-// The one "How to play" line in the lobby. It stays closed until somebody taps it.
-function renderLobbyHowto(room) {
-  const entry = findGameRules(room);
-  const pictures = entry ? renderHowto(entry.key, "lobby", room.gameId) : "";
-  if (!pictures) return "";
-  return `
-    <details id="lobby-howto" class="host-lobby-details panel-card">
-      <summary id="lobby-howto-summary">How to play</summary>
-      <div class="host-lobby-details-body">${pictures}</div>
-    </details>`;
-}
-
 function renderRulesModal() {
   const titleEl = document.getElementById("rules-title");
   const bodyEl = document.getElementById("rules-modal-body");
@@ -280,16 +268,12 @@ function renderRulesModal() {
             <h3>${esc(activeTitle)}</h3>
           </div>
         </div>
-        ${renderHowto(activeEntry.key, "rules", state.room?.gameId || state.customFrameGame?.id || "")}
-        <details class="rule-full"${renderHowto(activeEntry.key, "rules") ? "" : " open"}>
-          <summary>All the rules</summary>
-          <p class="rule-active-summary">${activeEntry.summary}</p>
-          ${modeNote ? `<div class="rule-mode-callout">${modeNote}</div>` : ""}
-          <ul class="rule-detail-list">
-            ${activeEntry.details.map((d) => `<li>${d}</li>`).join("")}
-          </ul>
-          ${renderHostGuide(activeEntry, state.room?.isHost ? "👑 You're the host" : "👑 What the host can do")}
-        </details>
+        <p class="rule-active-summary">${activeEntry.summary}</p>
+        ${modeNote ? `<div class="rule-mode-callout">${modeNote}</div>` : ""}
+        <ul class="rule-detail-list">
+          ${activeEntry.details.map((d) => `<li>${d}</li>`).join("")}
+        </ul>
+        ${renderHostGuide(activeEntry, state.room?.isHost ? "👑 You're the host" : "👑 What the host can do")}
       </div>
       <details class="rule-others">
         <summary>Other Arcade Games (${others.length})</summary>
