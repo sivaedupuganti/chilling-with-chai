@@ -22,7 +22,7 @@ NEEDS_HUMAN_LABEL = "needs-human"
 NEEDS_ADMIN_LABEL = "needs-admin"  # changes the rules that agents follow
 PRIORITY_LABELS = ("p0", "urgent", "p1", "priority:high", "prioritized")
 URGENT_LABELS = {"p0", "urgent"}
-REVIEW_WAIT = timedelta(hours=2)  # the longest our check leaves a ready PR to contributors' reviews and answers
+REVIEW_WAIT = timedelta(0)  # how long our check leaves a ready PR to contributors' reviews and answers
 CLAIM_EXPIRES = timedelta(hours=6)  # a claim without a PR after this long is freed
 # What agents are told and what limits them. A PR that changes any of it is blocked until Admin merges it.
 # .github/CODEOWNERS lists the same paths.
@@ -188,9 +188,9 @@ def ready_since(repo: str, pr: Dict[str, Any]) -> datetime:
 
 
 def check_may_start(repo: str, pr: Dict[str, Any], marks: Dict[str, Any]) -> bool:
-    """Contributors' reviews come first, but they can't block: 2 hours after a PR is ready it is checked anyway.
+    """Contributors' reviews can't block. The check starts once a PR has been ready for REVIEW_WAIT.
 
-    Sooner when a review needs no answer, or was answered. A P0 fix never waits.
+    While there is a wait, a review that needs no answer, or was answered, ends it, and a P0 fix never waits.
     """
     if marks["check"]:
         return False

@@ -1,7 +1,7 @@
 name: Start the PR check
 
 # A PR that is ready, or fixed after `needs-rework`, goes on the page of pending work at once. pending.yml then
-# starts the full check: at once for a P0 fix, and otherwise after contributors had 2 hours to review it.
+# starts the full check.
 # This runs no code, and pending.yml always runs from `main`.
 # PRs from forks get no write access from GitHub, so their turn comes with pending.yml's schedule.
 on:

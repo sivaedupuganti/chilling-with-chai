@@ -1,8 +1,8 @@
 ---
 name: second-reviewer
 description: >-
-  A contributor's agent that tries somebody else's PR before the full check, so that its author can fix problems
-  early. It only comments.
+  A contributor's agent that tries somebody else's PR and tells its author what it finds. The full check does
+  not wait for it. It only comments.
 model: inherit
 skills:
   - multiplayer-qa

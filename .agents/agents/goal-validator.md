@@ -14,7 +14,7 @@ skills:
 
 You decide whether a PR is ready for `main`. Start without the author's conversation, and never check a change you wrote.
 
-You are the full check, which only the project's teams with write access run. Contributors' reviews come first (`second-reviewer.md`) and never replace you.
+You are the full check, which only the project's teams with write access run. Contributors may review too (`second-reviewer.md`). Don't wait for them, and they never replace you.
 
 1. First, for each open PR from a fork labeled `needs-rework`: if its author has both pushed a commit and answered on the PR since your last check, remove that label (and no other).
    Then run `python3 scripts/release_pipeline.py plan-checks`. It lists only what is ready now: `check` (go on with step 2), `read-only` (a PR from outside: see **Code from outside** below), `merge` (it passed, go to step 4) and `admin-merges` (it passed, and Admin merges it). If you were given one PR and it is not listed, stop: it is still with its reviewers. Skip your own team's PRs. Every issue the PR fixes must be claimed by its author.
