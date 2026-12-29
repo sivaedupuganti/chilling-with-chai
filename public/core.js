@@ -149,19 +149,6 @@ function initials(name) {
   return clean.slice(0, 2).toUpperCase();
 }
 
-function templateLabel(t) {
-  if (t === "trivia") return "Trivia";
-  if (t === "prompt-vote") return "Prompt & Vote";
-  if (t === "most-likely") return "Secret Vote";
-  if (t === "bubble-pop") return "Typing Arcade";
-  if (t === "codenames") return "Team Word Grid";
-  if (t === "starshot") return "Space Launch";
-  if (t === "imposter") return "Social Deduction";
-  if (t === "mind-dial") return "Guess the Spot";
-  if (t === "custom-code") return "AI Built Game";
-  return "Word Match";
-}
-
 function getMe() {
   if (!state.room) return null;
   return state.room.players.find((p) => p.id === state.clientId) || null;
@@ -372,9 +359,12 @@ function updateTopbar() {
     const rulesBtn = document.getElementById("btn-rules");
     const themeBtn = document.getElementById("btn-theme");
     if (inRoom) {
+      // How to play stays in the bar, so it is one tap away during a game.
+      menuBtn.before(rulesBtn);
       actions.insertBefore(muteBtn, themeBtn);
       actions.append(ingameFeedback);
     } else {
+      actions.insertBefore(rulesBtn, themeBtn);
       actions.insertBefore(ingameFeedback, rulesBtn);
       actions.insertBefore(themeBtn, muteBtn);
       menuBtn.setAttribute("aria-expanded", "false");

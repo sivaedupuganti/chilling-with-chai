@@ -201,6 +201,7 @@ function renderHostLobby(room, { startId, startProblem, settingsLabel, settings,
           <summary id="host-lobby-settings-summary">Settings<span>: ${esc(settingsLabel)}</span></summary>
           <div class="host-lobby-details-body">${settings}</div>
         </details>` : ""}
+      ${typeof renderLobbyHowto === "function" ? renderLobbyHowto(room) : ""}
       <div class="host-lobby-start">
         <button type="button" id="${startId}" class="btn btn-gold btn-lg" ${startProblem ? 'disabled aria-describedby="host-lobby-start-reason"' : ""}>Start Game →</button>
         ${startProblem ? `<p id="host-lobby-start-reason">${esc(startProblem)}</p>` : ""}
@@ -460,6 +461,7 @@ function renderLobby(room) {
                 </div>`).join("")}
             </div>` : `<p>Waiting for players to scan the QR code or enter <strong>${esc(room.code)}</strong>...</p>`}
         </div>
+        ${typeof renderLobbyHowto === "function" ? renderLobbyHowto(room) : ""}
         <div class="panel-card lobby-waiting-card">
           <div class="lobby-waiting-head">
             <span class="lobby-waiting-icon" aria-hidden="true">${esc(room.gameIcon || "🎮")}</span>
