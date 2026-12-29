@@ -329,6 +329,16 @@ function renderJoinByLinkView() {
   `;
 }
 
+const NEWS_DAYS = 14;
+
+function renderNewsLine(news = typeof CHAI_NEWS === "object" ? CHAI_NEWS : null, now = Date.now()) {
+  if (!news?.text || !news.href) return "";
+  const age = now - Date.parse(`${news.date}T00:00:00Z`);
+  // A day of slack so that hosts east of UTC see news on the day it ships.
+  if (!(age > -86400000 && age < NEWS_DAYS * 86400000)) return "";
+  return `<a class="news-line" href="${esc(news.href)}"><span>New this week: ${esc(news.text)}</span></a>`;
+}
+
 function renderArcadeHub() {
   if (state.pendingJoinCode) {
     return renderJoinByLinkView();
@@ -343,6 +353,7 @@ function renderArcadeHub() {
           <h1>CHILLING WITH <span>CHAI</span></h1>
           <p>Free party games on one shared screen. Everyone plays on their phone, with no app or sign-up.</p>
           <button id="btn-hero-host" type="button" class="btn btn-gold btn-lg hero-host-button">🎮 Host a Game</button>
+          ${renderNewsLine()}
         </div>
 
         <form id="join-form" class="quick-join-card">
