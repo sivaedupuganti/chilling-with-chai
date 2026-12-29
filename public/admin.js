@@ -26,6 +26,13 @@
     olderExpanded: false,
     rejectedExpanded: false,
     doneExpanded: false,
+    inviteCode: "",
+    inviteEmail: "",
+    inviteMode: false,
+    inviteFromUrl: false,
+    adminAccessExpanded: false,
+    inviteEmailInput: "",
+    lastCreatedInvite: null,
     openVersionIds: {}, // which "Version details" are open: { staging, production }
     sortBy: "rank", // rank | plays | p7 | r7 | rd7 | p30 | pop | live
     sortDir: "asc",
@@ -132,13 +139,89 @@
     adminState.refreshTimer = setInterval(refreshIfIdle, intervalMs);
   }
 
+  function readInviteFromUrl() {
+    try {
+      const search = window.location?.search || "";
+      if (!search || typeof URLSearchParams !== "function") return "";
+      const raw = (new URLSearchParams(search).get("invite") || "").trim().toUpperCase();
+      return raw.replace(/[^A-Z0-9_-]/g, "").slice(0, 32);
+    } catch {
+      return "";
+    }
+  }
+
+  function syncInviteFromUrl() {
+    const code = readInviteFromUrl();
+    if (code) {
+      adminState.inviteCode = code;
+      adminState.inviteFromUrl = true;
+      adminState.inviteMode = true;
+    }
+  }
+
+  function syncLastCreatedInvite(overview) {
+    const created = adminState.lastCreatedInvite;
+    if (!created?.code) return;
+    const pending = overview?.adminAccess?.pendingInvites;
+    if (Array.isArray(pending) && !pending.some((inv) => inv.code === created.code)) {
+      adminState.lastCreatedInvite = null;
+    }
+  }
+
+  function fmtExpiry(expiresAt) {
+    const ts = Number(expiresAt || 0);
+    if (!ts) return "Single-use";
+    const diffMs = ts - Date.now();
+    if (diffMs <= 0) return "Expired";
+    const diffHr = Math.ceil(diffMs / 3600000);
+    if (diffHr >= 48) return `Expires in ${Math.round(diffHr / 24)}d`;
+    if (diffHr >= 1) return `Expires in ${diffHr}h`;
+    return "Expiring soon";
+  }
+
+  function buildInviteUrl(invitePath) {
+    const path = String(invitePath || "");
+    if (!path) return "";
+    if (/^https?:\/\//i.test(path)) return path;
+    const origin = window.location?.origin || "";
+    return origin ? `${origin}${path}` : path;
+  }
+
+  async function copyInviteLink(invitePath) {
+    const fullUrl = buildInviteUrl(invitePath);
+    if (!fullUrl) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(fullUrl);
+        showAdminToast("Invite link copied.");
+        return;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = fullUrl;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand?.("copy");
+      document.body.removeChild(ta);
+      if (ok) {
+        showAdminToast("Invite link copied.");
+        return;
+      }
+    } catch {}
+    showAdminToast(`Copy link: ${fullUrl}`);
+  }
+
   function refreshIfIdle() {
     if (
       adminState.mounted &&
       adminState.config?.authenticated &&
       !adminState.signingOut &&
       !adminState.busyKey &&
-      !document.activeElement?.matches?.("[data-reject-reason]") && // a redraw would interrupt a phone keyboard
+      !document.activeElement?.matches?.("[data-reject-reason], [data-admin-invite-email]") && // a redraw would interrupt a phone keyboard
       document.visibilityState !== "hidden"
     ) {
       fetchOverview({ silent: true });
@@ -163,9 +246,9 @@
     if (!adminState.mounted) return;
     const container = document.getElementById("admin-analytics-root");
     if (!container) return;
-    // Keep the cursor where Admin is typing a reason: the redraw replaces the text box.
+    // Keep the cursor where Admin is typing: the redraw replaces the input.
     const active = document.activeElement;
-    const typing = active?.matches?.("[data-reject-reason]") ? active : null;
+    const typing = active?.matches?.("[data-reject-reason], [data-admin-invite-email]") ? active : null;
     const cursor = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
     const focusSelector = typing ? "" : captureFocusSelector(active);
     container.innerHTML = renderInner();
@@ -173,7 +256,11 @@
     const box = typing && document.getElementById(typing.id);
     if (box) {
       box.focus({ preventScroll: true });
-      box.setSelectionRange(...cursor);
+      try {
+        if (cursor && cursor[0] != null && cursor[1] != null) {
+          box.setSelectionRange(...cursor);
+        }
+      } catch {}
       box.scrollTop = typing.scrollTop;
     } else if (focusSelector) {
       document.querySelector?.(focusSelector)?.focus?.({ preventScroll: true });
@@ -232,9 +319,11 @@
         adminState.loading = true;
         repaint();
         try {
+          const payload = { idToken: resp.credential };
+          if (adminState.inviteCode) payload.inviteCode = adminState.inviteCode;
           const r = await apiJson("/api/analytics/login", {
             method: "POST",
-            body: JSON.stringify({ idToken: resp.credential }),
+            body: JSON.stringify(payload),
           });
           adminState.loading = false;
           if (!r.ok) {
@@ -243,10 +332,15 @@
             return;
           }
           adminState.token = r.data?.token || "";
+          adminState.inviteCode = "";
+          adminState.inviteFromUrl = false;
+          adminState.inviteMode = false;
+          adminState.inviteEmail = "";
           adminState.config = { ...(adminState.config || {}), authenticated: true, user: r.data.user };
           window.ChaiAdminOnAuthChange?.(true);
           if (r.data?.overview) {
             adminState.data = r.data.overview;
+            syncLastCreatedInvite(adminState.data);
             repaint();
           } else {
             await fetchOverview();
@@ -312,6 +406,7 @@
       return;
     }
     adminState.data = res.data;
+    syncLastCreatedInvite(adminState.data);
     repaint();
     if (force) {
       showAdminToast("Refreshed latest GitHub & Staging status.");
@@ -320,12 +415,18 @@
 
   function renderAuthGate() {
     const cfg = adminState.config || {};
+    const hasInviteBanner = Boolean(adminState.inviteFromUrl || adminState.inviteCode);
+    const showInviteForm = Boolean(cfg.passcodeEnabled && (adminState.inviteMode || adminState.inviteFromUrl));
     return `
       <section class="admin-auth-wrap">
         <div class="admin-auth-card">
-          <div class="admin-auth-badge">🔒 Owner Only</div>
+          <div class="admin-auth-badge">${hasInviteBanner ? "🔒 Admin Invite" : "🔒 Admins Only"}</div>
           <h1>Arcade Admin</h1>
-          <p class="admin-auth-sub">This view is restricted to the authenticated arcade owner.</p>
+          ${
+            hasInviteBanner
+              ? `<div class="admin-invite-banner" role="status">You are invited as an admin. Sign in to accept.</div>`
+              : `<p class="admin-auth-sub">This view is restricted to the owner and invited admins.</p>`
+          }
           ${adminState.error ? `<div class="admin-alert-err">${esc(adminState.error)}</div>` : ""}
 
           ${
@@ -338,25 +439,37 @@
 
           ${
             cfg.googleEnabled && cfg.passcodeEnabled
-              ? `<div class="admin-divider">or sign in with Owner Passcode${cfg.isStaging ? " (Staging)" : ""}</div>`
+              ? `<div class="admin-divider">${showInviteForm ? "or accept invite with email" : `or sign in with Owner Passcode${cfg.isStaging ? " (Staging)" : ""}`}</div>`
               : ""
           }
 
           ${
             cfg.passcodeEnabled
-              ? `<form id="admin-code-form" class="admin-code-form">
-                   <label class="field-label" for="admin-passcode">Owner Passcode</label>
-                   <input id="admin-passcode" class="text-input" type="password" placeholder="Enter owner passcode" autocomplete="current-password" required />
-                   <button type="submit" class="btn btn-gold" ${adminState.loading ? "disabled" : ""}>
-                     ${adminState.loading ? "Signing in..." : "Sign In"}
-                   </button>
-                 </form>`
+              ? showInviteForm
+                ? `<form id="admin-invite-login-form" class="admin-code-form">
+                     <label class="field-label" for="admin-invite-login-code">Invite Code</label>
+                     <input id="admin-invite-login-code" class="text-input" type="text" placeholder="Enter invite code" autocomplete="one-time-code" value="${esc(adminState.inviteCode)}" required />
+                     <label class="field-label" for="admin-invite-login-email">Invited Email</label>
+                     <input id="admin-invite-login-email" class="text-input" type="email" placeholder="you@example.com" autocomplete="email" value="${esc(adminState.inviteEmail)}" required />
+                     <button type="submit" class="btn btn-gold" ${adminState.loading ? "disabled" : ""}>
+                       ${adminState.loading ? "Signing in..." : "Sign In"}
+                     </button>
+                   </form>
+                   <button type="button" id="btn-toggle-invite-mode" class="btn btn-ghost btn-sm admin-invite-toggle">Use owner passcode instead</button>`
+                : `<form id="admin-code-form" class="admin-code-form">
+                     <label class="field-label" for="admin-passcode">Owner Passcode</label>
+                     <input id="admin-passcode" class="text-input" type="password" placeholder="Enter owner passcode" autocomplete="current-password" required />
+                     <button type="submit" class="btn btn-gold" ${adminState.loading ? "disabled" : ""}>
+                       ${adminState.loading ? "Signing in..." : "Sign In"}
+                     </button>
+                   </form>
+                   <button type="button" id="btn-toggle-invite-mode" class="btn btn-ghost btn-sm admin-invite-toggle">Have an invite code?</button>`
               : ""
           }
 
           ${
             !cfg.googleEnabled && !cfg.passcodeEnabled
-              ? `<div class="admin-alert-err">Owner authentication is not configured on this server (set <code>GOOGLE_CLIENT_ID</code> or <code>ADMIN_INVITE_CODE</code>).</div>`
+              ? `<div class="admin-alert-err">Admin authentication is not configured on this server (set <code>GOOGLE_CLIENT_ID</code> or <code>ADMIN_INVITE_CODE</code>).</div>`
               : ""
           }
         </div>
@@ -2301,8 +2414,140 @@
             </div>
           </div>
         </div>
+        <!-- Admin Access (Collapsed by Default) -->
+        ${renderAdminAccessPanel(d.adminAccess)}
         `}
       </section>
+    `;
+  }
+
+  function renderAdminAccessPanel(adminAccess) {
+    const admins = Array.isArray(adminAccess?.admins) ? adminAccess.admins : [];
+    const pending = Array.isArray(adminAccess?.pendingInvites) ? adminAccess.pendingInvites : [];
+    const adminCount = admins.length || 1;
+    const pendingCount = pending.length;
+    const summaryText = `${adminCount} ${adminCount === 1 ? "admin" : "admins"} · ${pendingCount} pending`;
+    const isOpen = Boolean(adminState.adminAccessExpanded);
+    const created = adminState.lastCreatedInvite;
+    const busyCreate = adminState.busyKey === "admin-invite-create";
+    const currentEmail = String(adminState.config?.user?.email || "").toLowerCase();
+
+    return `
+      <div class="admin-panel admin-collapsible admin-access-panel ${isOpen ? "is-open" : ""}">
+        <button type="button" id="btn-toggle-admin-access" class="admin-collapse-trigger" aria-expanded="${isOpen}">
+          <div class="admin-collapse-title-wrap">
+            <span class="admin-collapse-chevron" aria-hidden="true">${isOpen ? "▾" : "▸"}</span>
+            <div>
+              <h2>Admin Access <span class="admin-count-pill">${esc(summaryText)}</span></h2>
+              <p class="admin-panel-sub">Invite teammates by email, copy invite links, or revoke access.</p>
+            </div>
+          </div>
+          <span class="admin-collapse-hint">${isOpen ? "Hide" : "Expand"}</span>
+        </button>
+        ${
+          isOpen
+            ? `<div class="admin-collapse-body">
+                 <form id="admin-invite-form" class="admin-invite-form">
+                   <label class="field-label" for="admin-invite-email">Invite by email</label>
+                   <div class="admin-invite-form-row">
+                     <input
+                       id="admin-invite-email"
+                       class="text-input"
+                       type="email"
+                       placeholder="teammate@example.com"
+                       autocomplete="off"
+                       value="${esc(adminState.inviteEmailInput)}"
+                       data-admin-invite-email
+                       required
+                     />
+                     <button type="submit" class="btn btn-gold" ${busyCreate ? "disabled" : ""}>
+                       ${busyCreate ? "Inviting..." : "Invite Admin"}
+                     </button>
+                   </div>
+                 </form>
+
+                 ${
+                   created && created.code
+                     ? `<div class="admin-invite-created" role="status">
+                          <div class="admin-invite-created-head">
+                            <strong>Invite ready for ${esc(created.email)}</strong>
+                            <span class="admin-muted">Expires in 7 days · single-use</span>
+                          </div>
+                          <div class="admin-invite-link-row">
+                            <code class="admin-invite-link-text">${esc(buildInviteUrl(created.invitePath || `/admin?invite=${created.code}`))}</code>
+                            <button type="button" class="btn btn-ghost btn-sm" data-copy-invite="${esc(created.code)}" data-copy-path="${esc(created.invitePath || `/admin?invite=${created.code}`)}">Copy Link</button>
+                          </div>
+                        </div>`
+                     : ""
+                 }
+
+                 <div class="admin-access-section">
+                   <h3 class="admin-access-subheading">Current Admins (${admins.length})</h3>
+                   <div class="admin-access-list">
+                     ${admins
+                       .map((a) => {
+                         const email = String(a.email || "").toLowerCase();
+                         const isOwner = Boolean(a.isOwner);
+                         const isSelf = email && email === currentEmail;
+                         const isBusy = adminState.busyKey === `admin-remove-${email}`;
+                         return `
+                           <div class="admin-access-row">
+                             <div class="admin-access-main">
+                               <div class="admin-access-title-line">
+                                 <strong>${esc(a.name || email)}</strong>
+                                 ${isOwner ? `<span class="admin-owner-badge">Owner</span>` : ""}
+                                 ${isSelf && !isOwner ? `<span class="admin-count-pill">You</span>` : ""}
+                               </div>
+                               <div class="admin-access-meta">${esc(email)}${!isOwner && a.grantedBy ? ` · Invited by ${esc(a.grantedBy)}` : ""}</div>
+                             </div>
+                             <div class="admin-access-actions">
+                               ${
+                                 isOwner
+                                   ? ""
+                                   : `<button type="button" class="btn btn-ghost btn-xs" data-remove-admin="${esc(email)}" ${isBusy ? "disabled" : ""}>${isBusy ? "Removing..." : "Remove"}</button>`
+                               }
+                             </div>
+                           </div>
+                         `;
+                       })
+                       .join("")}
+                   </div>
+                 </div>
+
+                 <div class="admin-access-section">
+                   <h3 class="admin-access-subheading">Pending Invites (${pending.length})</h3>
+                   ${
+                     pending.length === 0
+                       ? `<div class="admin-empty admin-access-empty">No pending invites.</div>`
+                       : `<div class="admin-access-list">
+                            ${pending
+                              .map((inv) => {
+                                const code = String(inv.code || "");
+                                const isBusy = adminState.busyKey === `admin-revoke-${code}`;
+                                return `
+                                  <div class="admin-access-row">
+                                    <div class="admin-access-main">
+                                      <div class="admin-access-title-line">
+                                        <strong>${esc(inv.email)}</strong>
+                                        <code class="admin-room-code">${esc(code)}</code>
+                                      </div>
+                                      <div class="admin-access-meta">Invited by ${esc(inv.createdBy || "owner")} · ${esc(fmtExpiry(inv.expiresAt))}</div>
+                                    </div>
+                                    <div class="admin-access-actions">
+                                      <button type="button" class="btn btn-ghost btn-xs" data-copy-invite="${esc(code)}" data-copy-path="${esc(inv.invitePath || `/admin?invite=${code}`)}">Copy Link</button>
+                                      <button type="button" class="btn btn-ghost btn-xs" data-revoke-invite="${esc(code)}" data-revoke-email="${esc(inv.email)}" ${isBusy ? "disabled" : ""}>${isBusy ? "Revoking..." : "Revoke"}</button>
+                                    </div>
+                                  </div>
+                                `;
+                              })
+                              .join("")}
+                          </div>`
+                   }
+                 </div>
+               </div>`
+            : ""
+        }
+      </div>
     `;
   }
 
@@ -2348,16 +2593,183 @@
         return;
       }
       adminState.token = res.data?.token || "";
+      adminState.inviteCode = "";
+      adminState.inviteFromUrl = false;
+      adminState.inviteMode = false;
+      adminState.inviteEmail = "";
       adminState.config = { ...(adminState.config || {}), authenticated: true, user: res.data.user };
       window.ChaiAdminOnAuthChange?.(true);
       if (res.data?.overview) {
         adminState.data = res.data.overview;
+        syncLastCreatedInvite(adminState.data);
         repaint();
       } else {
         await fetchOverview();
       }
       syncAutoRefresh();
     });
+
+    document.getElementById("btn-toggle-invite-mode")?.addEventListener("click", () => {
+      adminState.error = "";
+      if (adminState.inviteMode || adminState.inviteFromUrl) {
+        adminState.inviteMode = false;
+        adminState.inviteFromUrl = false;
+        adminState.inviteCode = "";
+      } else {
+        adminState.inviteMode = true;
+      }
+      repaint();
+    });
+
+    document.getElementById("admin-invite-login-code")?.addEventListener("input", (e) => {
+      adminState.inviteCode = String(e.target.value || "").trim().toUpperCase();
+    });
+    document.getElementById("admin-invite-login-email")?.addEventListener("input", (e) => {
+      adminState.inviteEmail = String(e.target.value || "");
+    });
+
+    document.getElementById("admin-invite-login-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const inviteCode = String(document.getElementById("admin-invite-login-code")?.value || adminState.inviteCode || "").trim().toUpperCase();
+      const email = String(document.getElementById("admin-invite-login-email")?.value || adminState.inviteEmail || "").trim().toLowerCase();
+      if (!inviteCode || !email) return;
+      adminState.inviteCode = inviteCode;
+      adminState.inviteEmail = email;
+      adminState.loading = true;
+      adminState.error = "";
+      repaint();
+      const res = await apiJson("/api/analytics/login", {
+        method: "POST",
+        body: JSON.stringify({ inviteCode, email }),
+      });
+      adminState.loading = false;
+      if (!res.ok) {
+        adminState.error = res.data?.error || "Could not accept admin invite.";
+        repaint();
+        return;
+      }
+      adminState.token = res.data?.token || "";
+      adminState.inviteCode = "";
+      adminState.inviteFromUrl = false;
+      adminState.inviteMode = false;
+      adminState.inviteEmail = "";
+      adminState.config = { ...(adminState.config || {}), authenticated: true, user: res.data.user };
+      window.ChaiAdminOnAuthChange?.(true);
+      if (res.data?.overview) {
+        adminState.data = res.data.overview;
+        syncLastCreatedInvite(adminState.data);
+        repaint();
+      } else {
+        await fetchOverview();
+      }
+      syncAutoRefresh();
+    });
+
+    document.getElementById("btn-toggle-admin-access")?.addEventListener("click", () => {
+      adminState.adminAccessExpanded = !adminState.adminAccessExpanded;
+      repaint();
+    });
+
+    document.querySelectorAll("[data-admin-invite-email]").forEach((el) =>
+      el.addEventListener("input", () => {
+        adminState.inviteEmailInput = el.value;
+      })
+    );
+
+    document.getElementById("admin-invite-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = String(document.getElementById("admin-invite-email")?.value || adminState.inviteEmailInput || "").trim().toLowerCase();
+      if (!email) return;
+      adminState.inviteEmailInput = email;
+      adminState.busyKey = "admin-invite-create";
+      adminState.error = "";
+      repaint();
+      const res = await apiJson("/api/analytics/admin-invites", {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      });
+      adminState.busyKey = "";
+      if (!res.ok) {
+        adminState.error = res.data?.error || "Could not create admin invite.";
+        showAdminToast(adminState.error, true);
+        repaint();
+        return;
+      }
+      adminState.inviteEmailInput = "";
+      adminState.lastCreatedInvite = res.data?.invite || null;
+      if (res.data?.overview) {
+        adminState.data = res.data.overview;
+      }
+      showAdminToast(`Admin invite created for ${email}.`);
+      repaint();
+    });
+
+    document.querySelectorAll("[data-copy-invite]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const path = btn.dataset.copyPath || (btn.dataset.copyInvite ? `/admin?invite=${btn.dataset.copyInvite}` : "");
+        copyInviteLink(path);
+      })
+    );
+
+    document.querySelectorAll("[data-revoke-invite]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const code = String(btn.dataset.revokeInvite || "").trim().toUpperCase();
+        if (!code) return;
+        const email = String(btn.dataset.revokeEmail || "").trim().toLowerCase();
+        const label = email || code;
+        if (typeof window.confirm === "function" && !window.confirm(`Revoke the pending admin invite for ${label}?`)) {
+          return;
+        }
+        adminState.busyKey = `admin-revoke-${code}`;
+        adminState.error = "";
+        repaint();
+        const res = await apiJson("/api/analytics/admin-invites/revoke", {
+          method: "POST",
+          body: JSON.stringify({ code }),
+        });
+        adminState.busyKey = "";
+        if (!res.ok) {
+          adminState.error = res.data?.error || "Could not revoke invite.";
+          showAdminToast(adminState.error, true);
+        } else {
+          if (res.data?.overview) adminState.data = res.data.overview;
+          syncLastCreatedInvite(adminState.data);
+          showAdminToast("Invite revoked.");
+        }
+        repaint();
+      })
+    );
+
+    document.querySelectorAll("[data-remove-admin]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const email = String(btn.dataset.removeAdmin || "").trim().toLowerCase();
+        if (!email) return;
+        if (
+          typeof window.confirm === "function" &&
+          !window.confirm(
+            `Remove admin access for ${email}? They will be signed out and any pending admin invites they created will be revoked.`
+          )
+        ) {
+          return;
+        }
+        adminState.busyKey = `admin-remove-${email}`;
+        adminState.error = "";
+        repaint();
+        const res = await apiJson("/api/analytics/admins/remove", {
+          method: "POST",
+          body: JSON.stringify({ email }),
+        });
+        adminState.busyKey = "";
+        if (!res.ok) {
+          adminState.error = res.data?.error || "Could not remove admin.";
+          showAdminToast(adminState.error, true);
+        } else {
+          if (res.data?.overview) adminState.data = res.data.overview;
+          showAdminToast(`Removed admin access for ${email}.`);
+        }
+        repaint();
+      })
+    );
 
     document.getElementById("btn-admin-refresh")?.addEventListener("click", () => fetchOverview({ force: true }));
 
@@ -2652,6 +3064,7 @@
     },
     mountFullView() {
       adminState.mounted = true;
+      syncInviteFromUrl();
       if (!adminState.config) {
         fetchConfig();
       } else {
