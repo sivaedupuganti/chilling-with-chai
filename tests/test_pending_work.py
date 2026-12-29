@@ -81,9 +81,23 @@ class PendingCase(FakeServicesCase):
         return self.page().split(f"## {title}")[1].split("\n## ")[0]
 
 
+class TestFullCheckStartsAtOnce(PendingCase):
+    def test_a_ready_pr_is_checked_without_waiting_for_reviews(self):
+        self.svc.issues = {1: make_issue(1, "P1", "claimed:dev-a")}
+        self.svc.prs = {9: make_pr(9, body="Fixes #1", author="dev-a", association="NONE")}
+        self.assertEqual(self.plan(), [(9, "check")])
+        self.review("dev-b", "findings")
+        self.assertEqual(self.plan(), [(9, "check")])
+
+
 class TestFullCheckTiming(PendingCase):
+    """The wait is zero today. These keep it working for when it is set again."""
+
     def setUp(self):
         super().setUp()
+        wait = patch.object(pending_work, "REVIEW_WAIT", timedelta(hours=2))
+        wait.start()
+        self.addCleanup(wait.stop)
         self.svc.issues = {1: make_issue(1, "P1", "claimed:dev-a")}
         self.svc.prs = {9: make_pr(9, body="Fixes #1", author="dev-a", association="NONE")}
 

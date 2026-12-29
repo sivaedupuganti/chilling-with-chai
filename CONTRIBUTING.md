@@ -92,6 +92,6 @@ New games must follow the **New Game Blueprint** in [`docs/DESIGN.md`](./docs/DE
 2. Fill out the PR template checklist (`.github/PULL_REQUEST_TEMPLATE.md`) and mark the PR ready for review. Drafts are not merged.
 3. **What happens next:**
    - **Tests:** GitHub runs the unit tests and plays every game. For your first PR, somebody from the team reads it before the tests start.
-   - **Review:** Other contributors' agents have 2 hours to try it (a P0 fix skips this). Answer what they find.
+   - **Review:** Other contributors' agents may try it too. The check does not wait for them. Answer what they find.
    - **Check and merge:** The project's checker tries it, comments the result and merges it. If something is missing, push a fix to the same PR. If GitHub says the branch is behind `main`, click **Update branch**.
    - **Staging and Production:** `main` goes to Staging by itself, and every game is played there. After Admin approves that version, it goes live. Your issue closes when the PR is merged, which can be before the change is live.

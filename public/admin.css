@@ -1972,6 +1972,28 @@ html[data-theme="dark"] .admin-invite-banner {
   color: #e0e7ff;
 }
 
+.admin-approver-card h2 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+.admin-approver-card ol {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.admin-access-meta a,
+.admin-approver-card a,
+.admin-invite-created a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 .admin-invite-toggle {
   align-self: center;
 }
