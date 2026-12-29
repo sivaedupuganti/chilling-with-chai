@@ -44,6 +44,11 @@ process.stdout.write(JSON.stringify(out));
                     self.assertNotIn("undefined", step["art"])
                     self.assertNotIn("http", step["art"])
 
+    def test_games_with_their_own_player_lobby_show_the_line(self):
+        for name in ("room.js", "codenames.js", "imposter.js"):
+            with self.subTest(file=name):
+                self.assertIn("renderLobbyHowto(room)", (PUBLIC / name).read_text(encoding="utf-8"))
+
     def test_movement_stops_for_reduced_motion(self):
         css = (PUBLIC / "howto.css").read_text(encoding="utf-8")
         self.assertIn("prefers-reduced-motion: reduce", css)

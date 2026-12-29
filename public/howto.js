@@ -28,7 +28,13 @@ function howtoChoices(labels, picked) {
 
 function howtoBoard(words, tones) {
   const { chip } = howtoArt;
-  return words.map((word, i) => chip(20 + (i % 3) * 54, 22 + Math.floor(i / 3) * 24, 52, word, tones[i] || "card", 20, 8)).join("");
+  return words.map((word, i) => {
+    const x = 20 + (i % 3) * 54;
+    const y = 22 + Math.floor(i / 3) * 24;
+    // The skull is its own text, so that it does not depend on the font of the word.
+    const skull = tones[i] === "dark" ? howtoArt.text(x + 8, y + 14, "☠", "on", 10) : "";
+    return chip(x, y, 52, word, tones[i] || "card", 20, 8) + skull;
+  }).join("");
 }
 
 function howtoSteps(key, gameId = "") {
@@ -50,7 +56,7 @@ function howtoSteps(key, gameId = "") {
     "melody-movie-maestro": () => [
       [tv(text(100, 50, "🎵 🎶 🎵", "ink", 24) + chip(52, 68, 96, "Playing a song", "primary")), "A movie song plays on the shared screen."],
       [phone(text(100, 22, "Which film?", "soft") + howtoChoices(["Film A", "Film B", "Film C", "Film D"], 1)), "Tap the film on your phone."],
-      [tv(chip(30, 24, 140, "Maya  2 seconds  +15", "teal", 22) + chip(30, 52, 140, "Ravi  9 seconds  +11", "card", 22) + text(100, 92, "Faster scores more", "soft", 9)), "The faster you are right, the more you score."],
+      [tv(chip(30, 24, 140, "Maya  quick  +3", "teal", 22) + chip(30, 52, 140, "Ravi  late  +2", "card", 22) + text(100, 92, "Quick earns a bonus", "soft", 9)), "Right answers score. A quick one earns a bonus point."],
     ],
     "trivia-showdown": () => [
       [tv(box(30, 24, 140, 36) + text(100, 46, "Which planet is red?", "ink", 11) + chip(34, 68, 62, "Mars") + chip(104, 68, 62, "Venus")), "A question shows on every screen."],
@@ -68,9 +74,9 @@ function howtoSteps(key, gameId = "") {
       [tv(chip(30, 28, 140, "Old soap  3 votes  +6", "gold", 24) + chip(30, 60, 140, "One sock  1 vote  +2", "card", 24)), "Each vote for your answer scores 2."],
     ],
     codenames: () => [
-      [phone(text(100, 16, "Spymaster's key", "soft", 9) + [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => box(58 + (i % 3) * 29, 26 + Math.floor(i / 3) * 27, 26, 24, ["coral", "primary", "card", "primary", "coral", "card", "dark", "coral", "primary"][i])).join("")), "Two teams. Each Spymaster sees the colors."],
+      [phone(text(100, 16, "Spymaster's key", "soft", 9) + [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => box(58 + (i % 3) * 29, 26 + Math.floor(i / 3) * 27, 26, 24, ["coral", "primary", "card", "primary", "coral", "card", "dark", "coral", "primary"][i])).join("") + text(71, 97, "☠", "on", 13)), "Two teams. Each Spymaster sees the colors."],
       [tv(howtoBoard(words, []) + chip(58, 76, 84, "Clue: WATER 2", "primary", 20)), "The Spymaster says one word and a number."],
-      [tv(howtoBoard(words, ["primary", "", "", "", "", "dark"]) + tap(70, 40) + text(100, 90, "Dark card: you lose", "soft", 9)), "Tap your team's words. Avoid the assassin."],
+      [tv(howtoBoard(words, ["primary", "", "", "", "", "dark"]) + tap(70, 40) + text(100, 90, "☠ card: you lose", "soft", 9)), "Tap your team's words. Avoid the assassin."],
     ],
     "imposter-word": () => [
       [tv(chip(20, 40, 50, "MANGO", "card", 34) + chip(75, 40, 50, "MANGO", "card", 34) + chip(130, 40, 50, "???", "coral", 34) + text(155, 90, "Imposter", "soft", 9)), "Everyone sees the secret word except the Imposter."],

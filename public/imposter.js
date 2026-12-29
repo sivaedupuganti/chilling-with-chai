@@ -134,6 +134,7 @@ function renderImposterLobby(room) {
         </div>
       </div>
 
+      ${typeof renderLobbyHowto === "function" ? renderLobbyHowto(room) : ""}
       <div class="panel-card imp-roster-card">
         <div class="imp-roster-head">
           <h3>Players (${room.players.length}/40)</h3>
