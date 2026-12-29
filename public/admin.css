@@ -1986,6 +1986,11 @@ html[data-theme="dark"] .admin-invite-banner {
   overflow-wrap: anywhere;
 }
 
+.admin-approver-card .btn {
+  margin-top: 10px;
+  min-height: 44px;
+}
+
 .admin-access-meta a,
 .admin-approver-card a,
 .admin-invite-created a {

@@ -2429,6 +2429,15 @@
     `;
   }
 
+  // Private browsing can refuse storage; the card then just shows again.
+  function readLocal(key) {
+    try {
+      return window.localStorage?.getItem(key) || "";
+    } catch {
+      return "";
+    }
+  }
+
   // What an invited approver has to do next. GitHub, not this app, decides whether they can approve.
   function renderApproverCard(adminAccess) {
     const email = String(adminState.config?.user?.email || "").toLowerCase();
@@ -2439,6 +2448,9 @@
     const phone = "Turn on notifications in the GitHub mobile app, so you hear when a release waits.";
     const each = `When a release waits, try it on <a href="https://great-minds-staging-4tmq3f3fcq-uc.a.run.app" target="_blank" rel="noopener">Staging ↗</a>, then approve or reject it on <a href="${esc(repo)}/actions/workflows/publish.yml" target="_blank" rel="noopener">GitHub ↗</a>.`;
     const ready = me.approval === "ready";
+    // Once ready it is only a reminder, so it can be put away. Unfinished steps always show.
+    const dismissedKey = `chai_approver_ready_seen:${me.githubLogin.toLowerCase()}`;
+    if (ready && readLocal(dismissedKey)) return "";
     const title = ready
       ? "You can approve releases"
       : me.approval === "waiting"
@@ -2457,6 +2469,7 @@
       <div class="admin-panel admin-approver-card" role="status">
         <h2>${esc(title)}</h2>
         <ol>${steps.map((step) => `<li>${step}</li>`).join("")}</ol>
+        ${ready ? `<button type="button" class="btn btn-ghost btn-sm" data-approver-seen="${esc(dismissedKey)}">Got it</button>` : ""}
       </div>
     `;
   }
@@ -2732,6 +2745,15 @@
       }
       syncAutoRefresh();
     });
+
+    document.querySelectorAll("[data-approver-seen]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        try {
+          window.localStorage?.setItem(btn.dataset.approverSeen, "1");
+        } catch {}
+        repaint();
+      })
+    );
 
     document.getElementById("btn-toggle-admin-access")?.addEventListener("click", () => {
       adminState.adminAccessExpanded = !adminState.adminAccessExpanded;
