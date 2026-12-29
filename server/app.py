@@ -332,6 +332,77 @@ def get_health_payload() -> Dict:
     return payload
 
 
+_ADMIN_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _is_approved_admin(user: Optional[Dict]) -> bool:
+    if not user or user.get("role") != "admin":
+        return False
+    email = str(user.get("email") or "").strip().lower()
+    return email == ADMIN_EMAIL or bool(str(user.get("adminGrantedBy") or "").strip())
+
+
+def _has_admin_invite_email_and_expiry(invite: Optional[Dict]) -> bool:
+    if not invite:
+        return False
+    clean_email = str(invite.get("email") or "").strip().lower()
+    if not clean_email or "@" not in clean_email:
+        return False
+    expires_at = invite.get("expiresAt")
+    if expires_at is None or isinstance(expires_at, bool):
+        return False
+    try:
+        return int(expires_at) > int(time.time() * 1000)
+    except (TypeError, ValueError):
+        return False
+
+
+def build_admin_access_payload() -> Dict:
+    admins: List[Dict] = []
+    seen = set()
+    owner_user = store.get_user(ADMIN_EMAIL)
+    admins.append(
+        {
+            "email": ADMIN_EMAIL,
+            "name": (owner_user or {}).get("name") or "Arcade Admin",
+            "isOwner": True,
+            "grantedBy": "",
+            "grantedAt": int((owner_user or {}).get("createdAt") or 0),
+        }
+    )
+    seen.add(ADMIN_EMAIL)
+    invited_admins: List[Dict] = []
+    for u in store.list_users():
+        email = str(u.get("email") or "").strip().lower()
+        if not email or email in seen:
+            continue
+        if _is_approved_admin(u):
+            invited_admins.append(
+                {
+                    "email": email,
+                    "name": u.get("name") or email.split("@")[0],
+                    "isOwner": False,
+                    "grantedBy": str(u.get("adminGrantedBy") or "").strip().lower(),
+                    "grantedAt": int(u.get("adminGrantedAt") or u.get("createdAt") or 0),
+                }
+            )
+            seen.add(email)
+    invited_admins.sort(key=lambda a: (a["grantedAt"], a["email"]))
+    admins.extend(invited_admins)
+    pending_invites = [
+        {
+            "code": inv["code"],
+            "email": inv.get("email") or "",
+            "createdBy": inv.get("createdBy") or "",
+            "createdAt": int(inv.get("createdAt") or 0),
+            "expiresAt": int(inv.get("expiresAt") or 0),
+            "invitePath": f"/admin?invite={inv['code']}",
+        }
+        for inv in store.list_pending_admin_invites()
+    ]
+    return {"admins": admins, "pendingInvites": pending_invites}
+
+
 def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -> Dict:
     """Build complete real-time + historical analytics payload for the /admin dashboard."""
     now_ms = int(time.time() * 1000)
@@ -466,6 +537,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
                 merged_prs, get_deploy_git_info()["gitSha"], staging["gitSha"], release_runs
             ),
         },
+        "adminAccess": build_admin_access_payload(),
     }
 
 
@@ -1996,11 +2068,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         if not tok:
             return None
         user = verify_session_token(tok, store)
-        if (
-            user
-            and user.get("role") == "admin"
-            and str(user.get("email") or "").strip().lower() == ADMIN_EMAIL
-        ):
+        if _is_approved_admin(user):
             return user
         return None
 
@@ -2661,7 +2729,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "Invalid JSON body."})
             return
 
-        # --- Admin Analytics Auth & Controls (strictly owner-only, Production only) ---
+        # --- Admin Analytics Auth & Controls (owner and invited admins, Production only) ---
         if pathname.startswith("/api/analytics/") and is_staging_env():
             self._send_json(
                 404,
@@ -2678,7 +2746,11 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 return
             id_token = str(body.get("idToken") or "").strip()
             code_val = str(body.get("code") or "").strip().upper()
+            invite_code = str(body.get("inviteCode") or "").strip().upper()
+            email_val = str(body.get("email") or "").strip().lower()
+            name_val = str(body.get("name") or "").strip()
             google_on = bool(GOOGLE_CLIENT_ID)
+            passcode_allowed = not google_on or is_passcode_fallback_allowed()
 
             admin_user = None
             if id_token:
@@ -2689,26 +2761,101 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 if not info or not info.get("email"):
                     self._send_json(401, {"error": "Invalid Google sign-in token."})
                     return
-                if info["email"].lower() != ADMIN_EMAIL:
-                    self._send_json(403, {"error": "Access restricted to the arcade owner."})
+                verified_email = info["email"].strip().lower()
+                if verified_email == ADMIN_EMAIL:
+                    admin_user = store.upsert_user(
+                        ADMIN_EMAIL,
+                        info.get("name") or "Arcade Admin",
+                        "admin",
+                        info.get("picture") or "",
+                    )
+                else:
+                    existing = store.get_user(verified_email)
+                    if _is_approved_admin(existing):
+                        admin_user = store.upsert_user(
+                            verified_email,
+                            info.get("name") or existing.get("name") or verified_email.split("@")[0],
+                            "admin",
+                            info.get("picture") or "",
+                        )
+                    else:
+                        if invite_code:
+                            invite = store.find_active_invite(code=invite_code, role="admin")
+                            if not invite or not _has_admin_invite_email_and_expiry(invite):
+                                self._send_json(
+                                    403,
+                                    {"error": "This admin invite is invalid, expired, revoked, or already used."},
+                                )
+                                return
+                            if str(invite["email"]).strip().lower() != verified_email:
+                                self._send_json(
+                                    403,
+                                    {"error": "This invite was issued for a different email address."},
+                                )
+                                return
+                        else:
+                            invite = store.find_active_invite(email=verified_email, role="admin")
+                            if not invite or not _has_admin_invite_email_and_expiry(invite):
+                                self._send_json(
+                                    403,
+                                    {"error": "Access restricted to the arcade owner and invited admins."},
+                                )
+                                return
+                        used = store.mark_invite_used(invite["code"], verified_email, role="admin")
+                        if not used:
+                            self._send_json(
+                                403,
+                                {"error": "This admin invite is invalid, expired, revoked, or already used."},
+                            )
+                            return
+                        admin_user = store.grant_admin_access(
+                            verified_email,
+                            info.get("name") or verified_email.split("@")[0],
+                            invite.get("createdBy") or ADMIN_EMAIL,
+                            info.get("picture") or "",
+                        )
+            elif invite_code:
+                if not passcode_allowed:
+                    self._send_json(403, {"error": "Please sign in with Google to accept your admin invite."})
                     return
-                admin_user = store.upsert_user(
-                    ADMIN_EMAIL,
-                    info.get("name") or "Arcade Admin",
-                    "admin",
-                    info.get("picture") or "",
+                if not email_val or len(email_val) > 254 or not _ADMIN_EMAIL_RE.match(email_val):
+                    self._send_json(400, {"error": "Please enter the email address that was invited."})
+                    return
+                invite = store.find_active_invite(code=invite_code, role="admin")
+                if not invite or not _has_admin_invite_email_and_expiry(invite):
+                    self._send_json(
+                        401,
+                        {"error": "Invalid, expired, revoked, or already-used admin invite code."},
+                    )
+                    return
+                if str(invite["email"]).strip().lower() != email_val:
+                    self._send_json(403, {"error": "This invite was issued for a different email address."})
+                    return
+                used = store.mark_invite_used(invite["code"], email_val, role="admin")
+                if not used:
+                    self._send_json(
+                        401,
+                        {"error": "Invalid, expired, revoked, or already-used admin invite code."},
+                    )
+                    return
+                admin_user = store.grant_admin_access(
+                    email_val,
+                    name_val or email_val.split("@")[0],
+                    invite.get("createdBy") or ADMIN_EMAIL,
                 )
             elif code_val:
-                if google_on and not is_passcode_fallback_allowed():
-                    self._send_json(403, {"error": "Please sign in with the owner Google account."})
+                if not passcode_allowed:
+                    self._send_json(403, {"error": "Please sign in with an approved Google account."})
                     return
 
-                if not ADMIN_INVITE_CODE or not hmac.compare_digest(code_val, ADMIN_INVITE_CODE):
+                if not ADMIN_INVITE_CODE or not hmac.compare_digest(
+                    code_val.encode("utf-8"), ADMIN_INVITE_CODE.encode("utf-8")
+                ):
                     self._send_json(401, {"error": "Invalid admin passcode."})
                     return
                 admin_user = store.upsert_user(ADMIN_EMAIL, "Arcade Admin", "admin")
             else:
-                self._send_json(400, {"error": "Owner authentication required."})
+                self._send_json(400, {"error": "Admin authentication required."})
                 return
 
             tok = create_session_token(admin_user)
@@ -2769,6 +2916,79 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 self._send_json(st_code, res)
                 return
             self._send_json(200, build_admin_analytics_payload(days=30))
+            return
+
+        if pathname == "/api/analytics/admin-invites":
+            if not self._check_rate_limit("analytics_write", self._client_ip(), 20, 60, strike=False):
+                return
+            admin_user = self._current_admin()
+            if not admin_user:
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            email = str(body.get("email") or "").strip().lower()
+            if not email:
+                self._send_json(400, {"error": "Please enter an email address."})
+                return
+            if email == ADMIN_EMAIL:
+                self._send_json(400, {"error": "That email is already the owner."})
+                return
+            if len(email) > 254 or not _ADMIN_EMAIL_RE.match(email):
+                self._send_json(400, {"error": "Please enter a valid email address."})
+                return
+            if _is_approved_admin(store.get_user(email)):
+                self._send_json(409, {"error": "That email already has admin access."})
+                return
+            inv = store.create_admin_invite(email, created_by=admin_user["email"])
+            self._send_json(
+                200,
+                {
+                    "invite": {
+                        "code": inv["code"],
+                        "email": inv["email"],
+                        "createdBy": inv["createdBy"],
+                        "createdAt": int(inv["createdAt"]),
+                        "expiresAt": int(inv["expiresAt"]),
+                        "invitePath": f"/admin?invite={inv['code']}",
+                    },
+                    "overview": build_admin_analytics_payload(days=30),
+                },
+            )
+            return
+
+        if pathname == "/api/analytics/admin-invites/revoke":
+            if not self._check_rate_limit("analytics_write", self._client_ip(), 30, 60, strike=False):
+                return
+            if not self._current_admin():
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            code = str(body.get("code") or "").strip().upper()
+            if not code:
+                self._send_json(400, {"error": "Invite code is required."})
+                return
+            if not store.revoke_invite(code, role="admin"):
+                self._send_json(404, {"error": "Pending admin invite not found."})
+                return
+            self._send_json(200, {"overview": build_admin_analytics_payload(days=30)})
+            return
+
+        if pathname == "/api/analytics/admins/remove":
+            if not self._check_rate_limit("analytics_write", self._client_ip(), 20, 60, strike=False):
+                return
+            if not self._current_admin():
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            email = str(body.get("email") or "").strip().lower()
+            if not email:
+                self._send_json(400, {"error": "Admin email is required."})
+                return
+            if email == ADMIN_EMAIL:
+                self._send_json(403, {"error": "The owner account cannot be removed."})
+                return
+            removed = store.remove_admin(email)
+            if not removed:
+                self._send_json(404, {"error": "Invited admin not found."})
+                return
+            self._send_json(200, {"overview": build_admin_analytics_payload(days=30)})
             return
 
         # --- Privacy-safe GTM funnel, Daily Challenge & attribution event tracking (no PII/cookies) ---

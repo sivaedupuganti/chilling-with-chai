@@ -7,6 +7,7 @@ Uses atomic temp-file writes so zero external database packages are needed.
 import copy
 from contextlib import contextmanager
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -54,6 +55,8 @@ CODE_RUSH_TAGLINE = "One-word clues. Race to find your team’s words."
 
 # The owner's address is a setting of the service. The default is for local runs and matches no real account.
 ADMIN_EMAIL = (os.environ.get("ADMIN_EMAIL", "").strip() or "admin@localhost").lower()
+ADMIN_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000  # 7 days
+_ADMIN_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 # Curated starting order for daily popularity ranking.
 # Matches by game id, slug, or normalized title.
@@ -851,7 +854,14 @@ class ArcadeStore:
                 next((u for u in self.data["users"] if u["email"] == target), None)
             )
 
-    def upsert_user(self, email: str, name: str, role: str = "editor", picture: str = "") -> Dict:
+    def upsert_user(
+        self,
+        email: str,
+        name: str,
+        role: str = "editor",
+        picture: str = "",
+        admin_granted_by: Optional[str] = None,
+    ) -> Dict:
         target = (email or "").strip().lower()
         with self.lock:
             user = next((u for u in self.data["users"] if u["email"] == target), None)
@@ -863,6 +873,9 @@ class ArcadeStore:
                 # Never downgrade an admin automatically
                 if user["role"] != "admin" and role == "admin":
                     user["role"] = "admin"
+                if admin_granted_by:
+                    user["adminGrantedBy"] = admin_granted_by.strip().lower()
+                    user["adminGrantedAt"] = _now_ms()
             else:
                 user = {
                     "email": target,
@@ -871,7 +884,48 @@ class ArcadeStore:
                     "picture": picture,
                     "createdAt": _now_ms(),
                 }
+                if admin_granted_by:
+                    user["adminGrantedBy"] = admin_granted_by.strip().lower()
+                    user["adminGrantedAt"] = user["createdAt"]
                 self.data["users"].append(user)
+            self._save_locked()
+            return copy.deepcopy(user)
+
+    def grant_admin_access(self, email: str, name: str, granted_by: str, picture: str = "") -> Dict:
+        clean_granter = (granted_by or ADMIN_EMAIL).strip().lower()
+        return self.upsert_user(
+            email=email,
+            name=name,
+            role="admin",
+            picture=picture,
+            admin_granted_by=clean_granter,
+        )
+
+    def remove_admin(self, email: str) -> Optional[Dict]:
+        target = (email or "").strip().lower()
+        if not target or target == ADMIN_EMAIL:
+            return None
+        with self.lock:
+            user = next((u for u in self.data["users"] if u["email"] == target), None)
+            if (
+                not user
+                or user.get("role") != "admin"
+                or not str(user.get("adminGrantedBy") or "").strip()
+            ):
+                return None
+            user["role"] = "author"
+            user["adminGrantedBy"] = ""
+            user.pop("adminGrantedAt", None)
+            for inv in self.data["invites"]:
+                inv_email = str(inv.get("email") or "").strip().lower()
+                inv_creator = str(inv.get("createdBy") or "").strip().lower()
+                if (
+                    inv.get("role") == "admin"
+                    and (inv_email == target or inv_creator == target)
+                    and not inv.get("revoked")
+                    and not inv.get("usedBy")
+                ):
+                    inv["revoked"] = True
             self._save_locked()
             return copy.deepcopy(user)
 
@@ -879,9 +933,51 @@ class ArcadeStore:
         with self.lock:
             return copy.deepcopy(self.data["users"])
 
+    @staticmethod
+    def _is_invite_expired(inv: Dict, now_ms: Optional[int] = None) -> bool:
+        expires_at = inv.get("expiresAt")
+        if expires_at is None:
+            return False
+        now_val = _now_ms() if now_ms is None else now_ms
+        try:
+            return now_val >= int(expires_at)
+        except (TypeError, ValueError):
+            return True
+
+    @classmethod
+    def _is_valid_admin_invite(cls, inv: Dict, now_ms: Optional[int] = None) -> bool:
+        if inv.get("role") != "admin":
+            return False
+        clean_email = str(inv.get("email") or "").strip().lower()
+        if not clean_email or "@" not in clean_email:
+            return False
+        expires_at = inv.get("expiresAt")
+        if expires_at is None or isinstance(expires_at, bool):
+            return False
+        try:
+            if int(expires_at) <= 0:
+                return False
+        except (TypeError, ValueError):
+            return False
+        return not cls._is_invite_expired(inv, now_ms)
+
     def list_invites(self) -> List[Dict]:
         with self.lock:
             return copy.deepcopy(sorted(self.data["invites"], key=lambda i: -i["createdAt"]))
+
+    def list_pending_admin_invites(self) -> List[Dict]:
+        now_ms = _now_ms()
+        with self.lock:
+            pending = [
+                inv
+                for inv in self.data["invites"]
+                if inv.get("role") == "admin"
+                and not inv.get("revoked")
+                and not inv.get("usedBy")
+                and self._is_valid_admin_invite(inv, now_ms)
+            ]
+            pending.sort(key=lambda i: -int(i.get("createdAt") or 0))
+            return copy.deepcopy(pending)
 
     def create_invite(self, email: str, created_by: str, role: str = "author") -> Dict:
         clean_email = (email or "").strip().lower()
@@ -902,37 +998,115 @@ class ArcadeStore:
             self._save_locked()
             return copy.deepcopy(invite)
 
-    def revoke_invite(self, code: str) -> bool:
-        target = (code or "").strip().upper()
+    def create_admin_invite(self, email: str, created_by: str, ttl_ms: int = ADMIN_INVITE_TTL_MS) -> Dict:
+        clean_email = (email or "").strip().lower()
+        clean_creator = (created_by or ADMIN_EMAIL).strip().lower()
+        now_ms = _now_ms()
         with self.lock:
-            inv = next((i for i in self.data["invites"] if i["code"] == target), None)
+            existing_codes = {str(i.get("code") or "").upper() for i in self.data["invites"]}
+            for inv in self.data["invites"]:
+                if (
+                    inv.get("role") == "admin"
+                    and inv.get("email") == clean_email
+                    and not inv.get("revoked")
+                    and not inv.get("usedBy")
+                ):
+                    inv["revoked"] = True
+            code = ""
+            while not code or code in existing_codes:
+                code = "".join(secrets.choice(_ADMIN_INVITE_ALPHABET) for _ in range(12))
+            invite = {
+                "code": code,
+                "email": clean_email,
+                "role": "admin",
+                "createdBy": clean_creator,
+                "createdAt": now_ms,
+                "expiresAt": now_ms + max(1000, int(ttl_ms)),
+                "usedBy": None,
+                "usedAt": None,
+                "revoked": False,
+            }
+            self.data["invites"].append(invite)
+            self._save_locked()
+            return copy.deepcopy(invite)
+
+    def revoke_invite(self, code: str, role: str = "") -> bool:
+        target = (code or "").strip().upper()
+        if not target:
+            return False
+        with self.lock:
+            inv = next(
+                (
+                    i
+                    for i in self.data["invites"]
+                    if hmac.compare_digest(
+                        str(i.get("code") or "").upper().encode("utf-8"),
+                        target.encode("utf-8"),
+                    )
+                ),
+                None,
+            )
             if not inv:
+                return False
+            if role and inv.get("role") != role:
+                return False
+            if role == "admin" and (inv.get("revoked") or inv.get("usedBy")):
                 return False
             inv["revoked"] = True
             self._save_locked()
             return True
 
-    def find_active_invite(self, code: str = "", email: str = "") -> Optional[Dict]:
+    def find_active_invite(self, code: str = "", email: str = "", role: str = "") -> Optional[Dict]:
         clean_code = (code or "").strip().upper()
         clean_email = (email or "").strip().lower()
+        now_ms = _now_ms()
         with self.lock:
             for inv in self.data["invites"]:
                 if inv.get("revoked") or inv.get("usedBy"):
                     continue
-                if clean_code and inv["code"] == clean_code:
-                    return copy.deepcopy(inv)
-                if clean_email and inv.get("email") == clean_email:
+                if role and inv.get("role") != role:
+                    continue
+                if role == "admin" or inv.get("role") == "admin":
+                    if not self._is_valid_admin_invite(inv, now_ms):
+                        continue
+                elif self._is_invite_expired(inv, now_ms):
+                    continue
+                if clean_code:
+                    if hmac.compare_digest(
+                        str(inv.get("code") or "").upper().encode("utf-8"),
+                        clean_code.encode("utf-8"),
+                    ):
+                        return copy.deepcopy(inv)
+                elif clean_email and str(inv.get("email") or "").strip().lower() == clean_email:
                     return copy.deepcopy(inv)
         return None
 
-    def mark_invite_used(self, code: str, used_by_email: str) -> Optional[Dict]:
+    def mark_invite_used(self, code: str, used_by_email: str, role: str = "") -> Optional[Dict]:
         clean_code = (code or "").strip().upper()
+        now_ms = _now_ms()
         with self.lock:
-            inv = next((i for i in self.data["invites"] if i["code"] == clean_code), None)
+            inv = next(
+                (
+                    i
+                    for i in self.data["invites"]
+                    if hmac.compare_digest(
+                        str(i.get("code") or "").upper().encode("utf-8"),
+                        clean_code.encode("utf-8"),
+                    )
+                ),
+                None,
+            )
             if not inv or inv.get("revoked") or inv.get("usedBy"):
                 return None
-            inv["usedBy"] = used_by_email.lower()
-            inv["usedAt"] = _now_ms()
+            if role and inv.get("role") != role:
+                return None
+            if role == "admin" or inv.get("role") == "admin":
+                if not self._is_valid_admin_invite(inv, now_ms):
+                    return None
+            elif self._is_invite_expired(inv, now_ms):
+                return None
+            inv["usedBy"] = (used_by_email or "").strip().lower()
+            inv["usedAt"] = now_ms
             self._save_locked()
             return copy.deepcopy(inv)
 
