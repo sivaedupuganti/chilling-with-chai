@@ -206,55 +206,6 @@
   line-height: 1;
 }
 
-.game-preview {
-  display: block;
-  width: 40px;
-  height: 40px;
-  fill: var(--surface-inset);
-  stroke: var(--ink-soft);
-  stroke-width: 1.65;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.game-preview .preview-accent {
-  fill: none;
-  stroke: var(--primary);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .game-preview-visible .preview-motion {
-    animation: preview-move 4s ease-in-out infinite;
-  }
-
-  .game-preview-visible .preview-lift {
-    --preview-x: 2px;
-    --preview-y: -3px;
-  }
-
-  .game-preview-visible .preview-sway {
-    --preview-turn: 6deg;
-    transform-origin: 10px 8px;
-  }
-
-  .game-preview-visible .preview-needle {
-    --preview-turn: 55deg;
-    transform-origin: 20px 27px;
-  }
-
-  @keyframes preview-move {
-    0%, 15%, 85%, 100% { transform: none; }
-    45%, 55% {
-      transform: translate(var(--preview-x, 0), var(--preview-y, -2px))
-        rotate(var(--preview-turn, 0deg));
-    }
-  }
-
-  .game-preview-visible :is(.preview-needle, .preview-sway) {
-    --preview-y: 0px;
-  }
-}
-
 .game-card h3 {
   font-family: var(--font-display);
   font-weight: 800;

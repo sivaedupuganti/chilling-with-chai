@@ -1,112 +1,5 @@
 // Arcade Hub, join links and invites.
 
-// Decorative miniatures of the actions players take. All markup is local.
-const HUB_GAME_PREVIEWS = {
-  "great-minds": `
-    <rect x="4" y="7" width="23" height="12" rx="4"/>
-    <path d="M9 13h13"/>
-    <g class="preview-motion">
-      <rect x="13" y="21" width="23" height="12" rx="4"/>
-      <path class="preview-accent" d="m20 27 3 3 6-6"/>
-    </g>`,
-  "starshot": `
-    <path d="m8 8 1 3 3 1-3 1-1 3-1-3-3-1 3-1zM30 24v6m-3-3h6"/>
-    <g class="preview-motion preview-lift">
-      <path d="M15 22c0-8 4-13 9-15 2 6 0 12-5 17zm1-5-6 5 5 1m6 0-1 6-4-4"/>
-      <path class="preview-accent" d="m13 27-4 5m8-4-3 5"/>
-      <circle cx="20" cy="15" r="1.2"/>
-    </g>`,
-  "melody-movie-maestro": `
-    <rect x="5" y="9" width="30" height="22" rx="3"/>
-    <path d="M5 15h30m-23-5 2 5m10-5 2 5"/>
-    <g class="preview-motion">
-      <path class="preview-accent" d="M20 26v-8l6 1v5"/>
-      <ellipse class="preview-accent" cx="18" cy="26" rx="2" ry="1.5"/>
-      <ellipse class="preview-accent" cx="24" cy="24" rx="2" ry="1.5"/>
-    </g>`,
-  "trivia-showdown": `
-    <rect x="5" y="5" width="30" height="30" rx="4"/>
-    <path d="M15 14c0-5 10-5 10 0 0 3-5 3-5 6m0 4h.1M10 29h19"/>
-    <path class="preview-motion preview-accent" d="m25 27 3 3 4-5"/>`,
-  "flag-quest": `
-    <path d="M10 6v28m-4 0h10"/>
-    <g class="preview-motion preview-sway">
-      <path d="M10 8c7-4 14 4 22 0v15c-8 4-15-4-22 0Z"/>
-      <path class="preview-accent" d="M11 13c7-4 14 4 20 1M11 18c7-4 14 4 20 1"/>
-    </g>`,
-  "quick-bluff": `
-    <rect x="5" y="8" width="18" height="20" rx="3"/>
-    <path d="M9 14h10m-10 5h5"/>
-    <g class="preview-motion">
-      <rect x="19" y="13" width="16" height="20" rx="3"/>
-      <path class="preview-accent" d="m23 23 3 3 5-6"/>
-    </g>`,
-  "english-codenames": `
-    <rect x="5" y="8" width="13" height="10" rx="2"/>
-    <rect x="22" y="8" width="13" height="10" rx="2"/>
-    <rect x="22" y="22" width="13" height="10" rx="2"/>
-    <g class="preview-motion">
-      <rect x="5" y="22" width="13" height="10" rx="2"/>
-      <path class="preview-accent" d="m8 27 2 2 5-4"/>
-    </g>`,
-  "telugu-codenames": `
-    <rect x="5" y="8" width="13" height="10" rx="2"/>
-    <rect x="22" y="8" width="13" height="10" rx="2"/>
-    <rect x="5" y="22" width="13" height="10" rx="2"/>
-    <g class="preview-motion">
-      <rect x="22" y="22" width="13" height="10" rx="2"/>
-      <path class="preview-accent" d="m25 27 2 2 5-4"/>
-    </g>`,
-  "imposter-word": `
-    <path d="M4 7h21v13H15l-5 4v-4H4zM9 13h11"/>
-    <g class="preview-motion">
-      <path d="M17 19h19v12h-4v4l-5-4H17z"/>
-      <path class="preview-accent" d="M24 23c0-3 6-3 6 0 0 2-3 1-3 3m0 2h.1"/>
-    </g>`,
-  "most-likely-to": `
-    <circle cx="11" cy="20" r="4"/>
-    <circle cx="29" cy="20" r="4"/>
-    <path d="M4 32v-2a7 7 0 0 1 14 0v2Zm18 0v-2a7 7 0 0 1 14 0v2Z"/>
-    <path class="preview-motion preview-accent" d="m25 9 3 3 5-5"/>`,
-  "mind-dial": `
-    <path d="M5 27a15 15 0 0 1 30 0H5zm7-10 3 4m5-8v5m8-1-3 4"/>
-    <path class="preview-motion preview-needle preview-accent" d="M20 27l-5-9"/>
-    <circle cx="20" cy="27" r="2"/>`,
-  "hidden-artist": `
-    <rect x="5" y="7" width="30" height="26" rx="4"/>
-    <path d="m10 27 6-7 5 4"/>
-    <g class="preview-motion preview-lift">
-      <path class="preview-accent" d="m19 24 1-5L30 9l4 4-10 10zm9-13 4 4"/>
-    </g>`,
-};
-
-function renderHubGameIcon(game) {
-  const preview = Object.prototype.hasOwnProperty.call(HUB_GAME_PREVIEWS, game.id)
-    ? HUB_GAME_PREVIEWS[game.id]
-    : "";
-  return `<span class="game-icon" aria-hidden="true">${preview
-    ? `<svg class="game-preview" viewBox="0 0 40 40" focusable="false">${preview}</svg>`
-    : esc(game.icon)}</span>`;
-}
-
-let hubPreviewObserver;
-
-function disconnectHubPreviews() {
-  hubPreviewObserver?.disconnect();
-  hubPreviewObserver = null;
-}
-
-function observeHubPreviews() {
-  const previews = document.querySelectorAll("#arcade-games-grid .game-preview");
-  if (!previews.length || !("IntersectionObserver" in window)) return;
-  hubPreviewObserver = new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting, intersectionRatio } of entries) {
-      target.classList.toggle("game-preview-visible", isIntersecting && intersectionRatio >= 0.5);
-    }
-  }, { threshold: 0.5 });
-  previews.forEach(preview => hubPreviewObserver.observe(preview));
-}
-
 // Short card copy and rounded estimates for matches played with default settings.
 const HUB_GAME_CARD_DETAILS = {
   "great-minds": { description: "Fill in the blank and match your friends.", minutes: 10 },
@@ -519,7 +412,7 @@ function renderArcadeHub() {
               <article class="game-card" style="--card-accent:${esc(accent)}">
                 <div class="game-card-top">
                   <div class="game-card-top-left">
-                    ${renderHubGameIcon(g)}
+                    <span class="game-icon">${esc(g.icon)}</span>
                     ${g.id === starterGameId ? '<span class="game-start-badge">Start here</span>' : ""}
                   </div>
                 </div>
@@ -567,7 +460,6 @@ function renderArcadeHub() {
 }
 
 function bindArcadeEvents() {
-  observeHubPreviews();
   const openFeedbackHub = () => {
     clearPendingJoin();
     state.view = "feedback";
