@@ -372,9 +372,12 @@ function updateTopbar() {
     const rulesBtn = document.getElementById("btn-rules");
     const themeBtn = document.getElementById("btn-theme");
     if (inRoom) {
+      // How to play stays in the bar, so it is one tap away during a game.
+      menuBtn.before(rulesBtn);
       actions.insertBefore(muteBtn, themeBtn);
       actions.append(ingameFeedback);
     } else {
+      actions.insertBefore(rulesBtn, themeBtn);
       actions.insertBefore(ingameFeedback, rulesBtn);
       actions.insertBefore(themeBtn, muteBtn);
       menuBtn.setAttribute("aria-expanded", "false");
