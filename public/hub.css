@@ -41,6 +41,21 @@
   margin-top: 14px;
 }
 
+.news-line {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 4px;
+  color: var(--ink-soft);
+  font-size: 0.94rem;
+}
+
+.news-line span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .quick-join-card {
   background: var(--surface);
   border: 1px solid var(--border);
