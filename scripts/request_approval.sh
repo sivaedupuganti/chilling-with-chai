@@ -11,8 +11,8 @@ stop() { echo "::error::$1" >&2; exit 1; }
 
 # Without this rule GitHub would release right away instead of waiting.
 reviewers="$(gh api "$API/environments/production" --jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[].reviewer.id] | join(",")')"
-[[ -n "$reviewers" && "$reviewers" == "$GITHUB_REPOSITORY_OWNER_ID" ]] ||
-  stop "The production environment must have the repository owner as its only required reviewer. Nothing was released."
+[[ ",$reviewers," == *",$GITHUB_REPOSITORY_OWNER_ID,"* ]] ||
+  stop "The repository owner must be a required reviewer of the production environment. Nothing was released."
 
 live="$(curl -fsS --max-time 20 https://chillinwithchai.fun/api/health | python3 -c 'import json, sys; print(json.load(sys.stdin)["gitSha"])' 2>/dev/null || true)"
 git cat-file -e "$live^{commit}" 2>/dev/null || live=""

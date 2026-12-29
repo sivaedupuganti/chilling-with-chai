@@ -9,7 +9,7 @@ How a change goes from an issue to the live site, with several teams working at 
 5. **Approval.** GitHub asks Admin to approve that version, and names the issues it fixes, in the request's title and on its page. Admin tries it on Staging, then approves or rejects it on GitHub or in the GitHub mobile app.
 6. **Production.** The build that passed on Staging goes live (`publish.yml`).
 
-Admin does two things: prioritize issues and approve versions. Only Admin can approve.
+Admin does two things: prioritize issues and approve versions. Only Admin, and people Admin has added as approvers, can approve.
 
 ## The admin view
 
@@ -99,7 +99,8 @@ To check somebody else's PR, follow [`goal-validator.md`](../.agents/agents/goal
 ## Access
 
 - **The project's agents** use a GitHub account with write access and no admin rights. Contributors' agents use their owner's login and need no write access. No agent needs Google Cloud access.
-- **Admin** is the required reviewer of the `production` environment.
+- **Admin** is a required reviewer of the `production` environment. Admin can add others (GitHub allows six); one approval releases. A version is offered only while Admin is among them.
+- **To add an approver:** in `/admin`, Admin Access, invite them with their GitHub username. Then on GitHub add them as a collaborator and, once they accept, as a reviewer of `production`. A collaborator has write access. Removing their admin access in the app does not remove either one on GitHub.
 - **Google Cloud** accepts `stage.yml` on `main` for Staging only, and `publish.yml` on `main` for Production only after the approval. No keys are stored on GitHub.
 - **Staging** runs as its own account, with its own data and secrets.
 - **Production's `GITHUB_TOKEN`:** `Issues` and `Pull requests` read and write, for the admin view.

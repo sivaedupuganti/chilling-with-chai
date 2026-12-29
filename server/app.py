@@ -357,6 +357,29 @@ def _has_admin_invite_email_and_expiry(invite: Optional[Dict]) -> bool:
         return False
 
 
+_GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+_approvers_cache: Dict = {"at": 0.0, "logins": None}
+
+
+def production_approvers() -> Optional[List[str]]:
+    """Lower-case logins GitHub lets approve a release, or None if it did not say. Read only."""
+    if time.time() - _approvers_cache["at"] < 60:
+        return _approvers_cache["logins"]
+    status, data = feedback_service._github_request(
+        "GET", f"/repos/{get_github_repo()}/environments/production", timeout=4.0
+    )
+    logins = None
+    if status == 200 and isinstance(data, dict):
+        logins = [
+            str((entry.get("reviewer") or {}).get("login") or "").lower()
+            for rule in data.get("protection_rules") or []
+            if rule.get("type") == "required_reviewers"
+            for entry in rule.get("reviewers") or []
+        ]
+    _approvers_cache.update(at=time.time(), logins=logins)
+    return logins
+
+
 def build_admin_access_payload() -> Dict:
     admins: List[Dict] = []
     seen = set()
@@ -384,6 +407,7 @@ def build_admin_access_payload() -> Dict:
                     "isOwner": False,
                     "grantedBy": str(u.get("adminGrantedBy") or "").strip().lower(),
                     "grantedAt": int(u.get("adminGrantedAt") or u.get("createdAt") or 0),
+                    "githubLogin": str(u.get("githubLogin") or "") if u.get("releaseApprover") else "",
                 }
             )
             seen.add(email)
@@ -396,11 +420,33 @@ def build_admin_access_payload() -> Dict:
             "createdBy": inv.get("createdBy") or "",
             "createdAt": int(inv.get("createdAt") or 0),
             "expiresAt": int(inv.get("expiresAt") or 0),
-            "invitePath": f"/admin?invite={inv['code']}",
+            "githubLogin": inv.get("githubLogin") or "",
+            "invitePath": _admin_invite_path(inv),
         }
         for inv in store.list_pending_admin_invites()
     ]
-    return {"admins": admins, "pendingInvites": pending_invites}
+    # Ask GitHub only once somebody other than the owner has been named as an approver.
+    known = {str(u.get("githubLogin") or "") for u in store.list_users()} - {""}
+    stale: List[str] = []
+    if known:
+        approvers = production_approvers()
+        wanted = set()
+        for admin in invited_admins:
+            login = admin["githubLogin"].lower()
+            if login:
+                wanted.add(login)
+                admin["approval"] = "unknown" if approvers is None else "ready" if login in approvers else "waiting"
+        stale = sorted(login for login in known if login.lower() in (approvers or []) and login.lower() not in wanted)
+    return {
+        "admins": admins,
+        "pendingInvites": pending_invites,
+        "staleApprovers": stale,
+        "repo": get_github_repo(),
+    }
+
+
+def _admin_invite_path(invite: Dict) -> str:
+    return f"/admin?invite={invite['code']}" + ("&approve=1" if invite.get("githubLogin") else "")
 
 
 def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -> Dict:
@@ -2814,6 +2860,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                             invite.get("createdBy") or ADMIN_EMAIL,
                             info.get("picture") or "",
                         )
+                        if invite.get("githubLogin"):
+                            admin_user = store.set_release_approver(verified_email, invite["githubLogin"])
             elif invite_code:
                 if not passcode_allowed:
                     self._send_json(403, {"error": "Please sign in with Google to accept your admin invite."})
@@ -2843,6 +2891,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                     name_val or email_val.split("@")[0],
                     invite.get("createdBy") or ADMIN_EMAIL,
                 )
+                if invite.get("githubLogin"):
+                    admin_user = store.set_release_approver(email_val, invite["githubLogin"])
             elif code_val:
                 if not passcode_allowed:
                     self._send_json(403, {"error": "Please sign in with an approved Google account."})
@@ -2935,10 +2985,21 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             if len(email) > 254 or not _ADMIN_EMAIL_RE.match(email):
                 self._send_json(400, {"error": "Please enter a valid email address."})
                 return
-            if _is_approved_admin(store.get_user(email)):
-                self._send_json(409, {"error": "That email already has admin access."})
+            github_login = str(body.get("githubLogin") or "").strip().lstrip("@")
+            if github_login and admin_user["email"] != ADMIN_EMAIL:
+                self._send_json(403, {"error": "Only the owner can choose who approves releases."})
                 return
-            inv = store.create_admin_invite(email, created_by=admin_user["email"])
+            if github_login and not _GITHUB_LOGIN_RE.match(github_login):
+                self._send_json(400, {"error": "That is not a GitHub username."})
+                return
+            if _is_approved_admin(store.get_user(email)):
+                if not github_login:
+                    self._send_json(409, {"error": "That email already has admin access."})
+                    return
+                store.set_release_approver(email, github_login)
+                self._send_json(200, {"overview": build_admin_analytics_payload(days=30)})
+                return
+            inv = store.create_admin_invite(email, created_by=admin_user["email"], github_login=github_login)
             self._send_json(
                 200,
                 {
@@ -2948,7 +3009,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                         "createdBy": inv["createdBy"],
                         "createdAt": int(inv["createdAt"]),
                         "expiresAt": int(inv["expiresAt"]),
-                        "invitePath": f"/admin?invite={inv['code']}",
+                        "githubLogin": inv["githubLogin"],
+                        "invitePath": _admin_invite_path(inv),
                     },
                     "overview": build_admin_analytics_payload(days=30),
                 },

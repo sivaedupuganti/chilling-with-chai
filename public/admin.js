@@ -32,6 +32,8 @@
     inviteFromUrl: false,
     adminAccessExpanded: false,
     inviteEmailInput: "",
+    inviteApprover: false,
+    inviteGithubInput: "",
     lastCreatedInvite: null,
     openVersionIds: {}, // which "Version details" are open: { staging, production }
     sortBy: "rank", // rank | plays | p7 | r7 | rd7 | p30 | pop | live
@@ -156,6 +158,7 @@
       adminState.inviteCode = code;
       adminState.inviteFromUrl = true;
       adminState.inviteMode = true;
+      adminState.inviteApprover = /[?&]approve=1(&|$)/.test(window.location?.search || "");
     }
   }
 
@@ -424,7 +427,11 @@
           <h1>Arcade Admin</h1>
           ${
             hasInviteBanner
-              ? `<div class="admin-invite-banner" role="status">You are invited as an admin. Sign in to accept.</div>`
+              ? `<div class="admin-invite-banner" role="status">${
+                  adminState.inviteApprover
+                    ? "You are invited to help run the arcade and approve releases. Sign in with the invited account; the next screen shows what to do."
+                    : "You are invited as an admin. Sign in to accept."
+                }</div>`
               : `<p class="admin-auth-sub">This view is restricted to the owner and invited admins.</p>`
           }
           ${adminState.error ? `<div class="admin-alert-err">${esc(adminState.error)}</div>` : ""}
@@ -2157,6 +2164,7 @@
         </div>
 
         ${adminState.error ? `<div class="admin-alert-err" role="alert">${esc(adminState.error)}</div>` : ""}
+        ${renderApproverCard(d.adminAccess)}
 
         ${!hasOverview
           ? (adminState.loading ? `<div class="admin-loading" role="status">Loading analytics...</div>` : "")
@@ -2421,6 +2429,38 @@
     `;
   }
 
+  // What an invited approver has to do next. GitHub, not this app, decides whether they can approve.
+  function renderApproverCard(adminAccess) {
+    const email = String(adminState.config?.user?.email || "").toLowerCase();
+    const me = (adminAccess?.admins || []).find((a) => String(a.email || "").toLowerCase() === email);
+    if (!email || !me?.githubLogin) return "";
+    const repo = `https://github.com/${adminAccess.repo}`;
+    const who = `<strong>@${esc(me.githubLogin)}</strong>`;
+    const phone = "Turn on notifications in the GitHub mobile app, so you hear when a release waits.";
+    const each = `When a release waits, try it on <a href="https://great-minds-staging-4tmq3f3fcq-uc.a.run.app" target="_blank" rel="noopener">Staging ↗</a>, then approve or reject it on <a href="${esc(repo)}/actions/workflows/publish.yml" target="_blank" rel="noopener">GitHub ↗</a>.`;
+    const ready = me.approval === "ready";
+    const title = ready
+      ? "You can approve releases"
+      : me.approval === "waiting"
+      ? "Finish setting up release approval"
+      : "Release approval: GitHub did not answer, so your status is not known";
+    const steps = ready
+      ? [each, phone]
+      : [
+          `The owner adds your GitHub account ${who} to the project.`,
+          `<a href="${esc(repo)}/invitations" target="_blank" rel="noopener">Accept the GitHub invitation ↗</a> while signed in as ${who}.`,
+          "The owner then adds you as a release approver. This card changes when that is done.",
+          phone,
+          each,
+        ];
+    return `
+      <div class="admin-panel admin-approver-card" role="status">
+        <h2>${esc(title)}</h2>
+        <ol>${steps.map((step) => `<li>${step}</li>`).join("")}</ol>
+      </div>
+    `;
+  }
+
   function renderAdminAccessPanel(adminAccess) {
     const admins = Array.isArray(adminAccess?.admins) ? adminAccess.admins : [];
     const pending = Array.isArray(adminAccess?.pendingInvites) ? adminAccess.pendingInvites : [];
@@ -2431,6 +2471,10 @@
     const created = adminState.lastCreatedInvite;
     const busyCreate = adminState.busyKey === "admin-invite-create";
     const currentEmail = String(adminState.config?.user?.email || "").toLowerCase();
+    const viewerIsOwner = admins.some((a) => a.isOwner && String(a.email || "").toLowerCase() === currentEmail);
+    const repo = `https://github.com/${adminAccess?.repo || ""}`;
+    const addLinks = `<a href="${esc(repo)}/settings/access" target="_blank" rel="noopener">add them to the project ↗</a>, and after they accept, <a href="${esc(repo)}/settings/environments" target="_blank" rel="noopener">add them as a reviewer of production ↗</a>`;
+    const stale = viewerIsOwner ? adminAccess?.staleApprovers || [] : [];
 
     return `
       <div class="admin-panel admin-collapsible admin-access-panel ${isOpen ? "is-open" : ""}">
@@ -2464,7 +2508,19 @@
                        ${busyCreate ? "Inviting..." : "Invite Admin"}
                      </button>
                    </div>
+                   ${
+                     viewerIsOwner
+                       ? `<label class="field-label" for="admin-invite-github">GitHub username, only if they should approve releases</label>
+                          <input id="admin-invite-github" class="text-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" value="${esc(adminState.inviteGithubInput)}" data-admin-invite-email />
+                          <p class="admin-muted">Approving needs write access to the project on GitHub. For someone who is already an admin, enter their email and username here.</p>`
+                       : ""
+                   }
                  </form>
+                 ${
+                   stale.length
+                     ? `<div class="admin-alert-err">GitHub still lets ${esc(stale.map((l) => `@${l}`).join(", "))} approve releases. <a href="${esc(repo)}/settings/environments" target="_blank" rel="noopener">Remove them as reviewer ↗</a> and <a href="${esc(repo)}/settings/access" target="_blank" rel="noopener">from the project ↗</a>.</div>`
+                     : ""
+                 }
 
                  ${
                    created && created.code
@@ -2477,6 +2533,7 @@
                             <code class="admin-invite-link-text">${esc(buildInviteUrl(created.invitePath || `/admin?invite=${created.code}`))}</code>
                             <button type="button" class="btn btn-ghost btn-sm" data-copy-invite="${esc(created.code)}" data-copy-path="${esc(created.invitePath || `/admin?invite=${created.code}`)}">Copy Link</button>
                           </div>
+                          ${created.githubLogin ? `<div>So that @${esc(created.githubLogin)} can approve: ${addLinks}.</div>` : ""}
                         </div>`
                      : ""
                  }
@@ -2499,6 +2556,17 @@
                                  ${isSelf && !isOwner ? `<span class="admin-count-pill">You</span>` : ""}
                                </div>
                                <div class="admin-access-meta">${esc(email)}${!isOwner && a.grantedBy ? ` · Invited by ${esc(a.grantedBy)}` : ""}</div>
+                               ${
+                                 a.githubLogin
+                                   ? `<div class="admin-access-meta">@${esc(a.githubLogin)} · ${
+                                       a.approval === "ready"
+                                         ? "Can approve releases"
+                                         : a.approval === "waiting"
+                                         ? `Cannot approve yet${viewerIsOwner ? `: ${addLinks}` : ""}`
+                                         : "Approval status unknown"
+                                     }</div>`
+                                   : ""
+                               }
                              </div>
                              <div class="admin-access-actions">
                                ${
@@ -2531,7 +2599,7 @@
                                         <strong>${esc(inv.email)}</strong>
                                         <code class="admin-room-code">${esc(code)}</code>
                                       </div>
-                                      <div class="admin-access-meta">Invited by ${esc(inv.createdBy || "owner")} · ${esc(fmtExpiry(inv.expiresAt))}</div>
+                                      <div class="admin-access-meta">Invited by ${esc(inv.createdBy || "owner")} · ${esc(fmtExpiry(inv.expiresAt))}${inv.githubLogin ? ` · To approve releases as @${esc(inv.githubLogin)}` : ""}</div>
                                     </div>
                                     <div class="admin-access-actions">
                                       <button type="button" class="btn btn-ghost btn-xs" data-copy-invite="${esc(code)}" data-copy-path="${esc(inv.invitePath || `/admin?invite=${code}`)}">Copy Link</button>
@@ -2672,7 +2740,8 @@
 
     document.querySelectorAll("[data-admin-invite-email]").forEach((el) =>
       el.addEventListener("input", () => {
-        adminState.inviteEmailInput = el.value;
+        if (el.id === "admin-invite-github") adminState.inviteGithubInput = el.value;
+        else adminState.inviteEmailInput = el.value;
       })
     );
 
@@ -2686,7 +2755,9 @@
       repaint();
       const res = await apiJson("/api/analytics/admin-invites", {
         method: "POST",
-        body: JSON.stringify({ email }),
+        body: JSON.stringify(
+          adminState.inviteGithubInput.trim() ? { email, githubLogin: adminState.inviteGithubInput.trim() } : { email }
+        ),
       });
       adminState.busyKey = "";
       if (!res.ok) {
@@ -2696,11 +2767,12 @@
         return;
       }
       adminState.inviteEmailInput = "";
+      adminState.inviteGithubInput = "";
       adminState.lastCreatedInvite = res.data?.invite || null;
       if (res.data?.overview) {
         adminState.data = res.data.overview;
       }
-      showAdminToast(`Admin invite created for ${email}.`);
+      showAdminToast(res.data?.invite ? `Admin invite created for ${email}.` : `${email} is now named to approve releases.`);
       repaint();
     });
 
