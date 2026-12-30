@@ -843,6 +843,38 @@ class TestInsightsEndpointsAndPrivacy(unittest.TestCase):
         self.assertEqual(resp_gone, {"type": "session_expired"})
 
 
+    def test_removed_player_with_an_open_stream_never_becomes_host(self):
+        import queue
+
+        _, cr = app_mod.handle_action({"type": "create_room", "clientId": "h-host", "gameId": "great-minds", "testRoom": True})
+        code = cr["code"]
+        self.addCleanup(app_mod.rooms.pop, code, None)
+        self.addCleanup(app_mod.subscribers.pop, code, None)
+        app_mod.handle_action({"type": "join_room", "code": code, "clientId": "h-p1", "name": "Asha"})
+        stream = queue.Queue()
+        with app_mod.state_lock:
+            app_mod.subscribers[code] = [("h-p1", stream)]
+            # The player held host for a while, so they are also remembered as a screen.
+            app_mod.rooms[code]["_displayIds"] = ["h-p1"]
+        app_mod.handle_action({"type": "kick_player", "code": code, "clientId": "h-host", "playerId": "h-p1"})
+
+        self.assertFalse(stream.empty(), "the removed player is still told")
+        with app_mod.state_lock:
+            room = app_mod.rooms[code]
+            app_mod.ensure_room_host(room)
+            self.assertEqual(room["hostId"], "h-host")
+            self.assertFalse(app_mod._is_room_member(room, "h-p1"))
+
+        # Joining again on the same screen, they get the next update on the stream that stayed open.
+        app_mod.handle_action({"type": "join_as_player", "code": code, "clientId": "h-p1", "name": "Asha"})
+        while not stream.empty():
+            stream.get_nowait()
+        app_mod.handle_action({"type": "join_room", "code": code, "clientId": "h-p2", "name": "Bala"})
+        self.assertFalse(stream.empty(), "a player who joined again gets updates")
+        with app_mod.state_lock:
+            self.assertTrue(app_mod._is_room_member(app_mod.rooms[code], "h-p1"))
+
+
 class TestInsightsFrontendRendering(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_admin_ui_renders_insights_range_toggle_and_zero_denominators(self):

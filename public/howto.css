@@ -1,0 +1,120 @@
+/* How to play in three pictures. One step at a time when narrow, all three when wide. */
+.howto {
+  container-type: inline-size;
+  width: 100%;
+}
+
+.howto-steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.howto-step {
+  display: none;
+  text-align: center;
+}
+
+.howto-step.is-shown {
+  display: block;
+}
+
+.howto-step p {
+  margin: 6px 0 0;
+  color: var(--ink);
+  font-size: 0.94rem;
+  line-height: 1.4;
+  min-height: 2.8em;
+}
+
+.howto-number {
+  font-weight: 800;
+}
+
+.howto-art {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+.howto-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.howto-nav .btn {
+  min-height: 44px;
+  min-width: 64px;
+  padding-inline: 12px;
+}
+
+.howto-count {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+@container (min-width: 640px) {
+  .howto-steps { grid-template-columns: repeat(3, 1fr); }
+  .howto-step { display: block; }
+  .howto-nav { display: none; }
+}
+
+.howto-art .hp-screen { fill: var(--surface-inset); stroke: var(--border-strong); stroke-width: 2; }
+.howto-art .hp-stand { fill: var(--border-strong); }
+.howto-art .hp-card { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1; }
+.howto-art .hp-primary { fill: #4f46e5; }
+.howto-art .hp-teal { fill: #0f766e; }
+.howto-art .hp-coral { fill: #be123c; }
+.howto-art .hp-gold { fill: #b45309; }
+.howto-art .hp-dark { fill: #111827; stroke: var(--border-strong); stroke-width: 1; }
+.howto-art .hp-flag-a { fill: #ff9933; }
+.howto-art .hp-flag-b { fill: #ffffff; }
+.howto-art .hp-flag-c { fill: #138808; }
+.howto-art .hp-needle { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+.howto-art text { font-family: var(--font-body); font-weight: 700; }
+.howto-art .hp-text-ink { fill: var(--ink); }
+.howto-art .hp-text-soft { fill: var(--ink-soft); }
+.howto-art .hp-text-on { fill: #ffffff; }
+
+.howto-art .hp-tap {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  animation: howto-tap 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes howto-tap {
+  50% { transform: scale(1.35); opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .howto-art .hp-tap { animation: none; }
+}
+
+.topbar--room .topbar-right > #btn-rules {
+  width: 44px;
+  height: 44px;
+}
+
+.topbar--room .topbar-right > #btn-rules .topbar-action-label {
+  display: none;
+}
+
+.rule-full {
+  margin-top: 10px;
+}
+
+.rule-full summary {
+  line-height: 44px;
+  cursor: pointer;
+  font-weight: 700;
+}
