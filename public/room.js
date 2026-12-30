@@ -817,7 +817,53 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+// Quick Bluff: who wrote what and how it did. The server sends writers and votes only after voting.
+function renderVoteResults(room) {
+  const entries = [...(room.voteEntries || [])].sort((a, b) => b.votes - a.votes);
+  if (!entries.length) return "";
+  const names = Object.fromEntries(room.players.map((p) => [p.id, p]));
+  const top = entries[0].votes;
+  const rows = entries
+    .map((e) => {
+      const writer = names[e.playerId];
+      const won = top > 0 && e.votes === top;
+      return `
+        <li class="qb-result ${won ? "qb-result-win" : ""}">
+          <div class="qb-result-text">${won ? `<span class="qb-result-badge">Winner</span>` : ""}"${esc(e.text)}"</div>
+          <div class="qb-result-meta">
+            <span><span class="mini-dot" style="background:${esc(writer?.color || "#94a3b8")}"></span> by <strong>${esc(writer?.name || "a player who left")}</strong></span>
+            <span>${e.votes} vote${e.votes === 1 ? "" : "s"}${e.votes ? ` · +${e.votes * 2}` : ""}</span>
+          </div>
+        </li>`;
+    })
+    .join("");
+  return `
+    ${top > 0 ? "" : `<p class="qb-no-votes">No votes this round</p>`}
+    <ol class="qb-results">${rows}</ol>`;
+}
+
+function renderQuickBluffScored(room) {
+  const wide = window.matchMedia("(min-width: 900px)").matches;
+  return `
+    <section class="stage-stack">
+      <div class="reveal-banner">
+        <div class="pill pill-code" style="margin-bottom:8px;">Round ${room.round} Complete</div>
+        <h2>${esc(room.currentPrompt?.text || "The answers")}</h2>
+      </div>
+      ${renderVoteResults(room)}
+      <details class="all-scores" ${wide ? "open" : ""}>
+        <summary>Scores</summary>
+        ${renderLeaderboard(room)}
+      </details>
+      <div class="host-controls ${room.isHost ? "host-controls-sticky" : ""}">
+        ${room.isHost ? `<button id="btn-next-round" class="btn btn-gold btn-lg">Next Round →</button>` : `<span class="pill pill-round">Waiting for host...</span>`}
+      </div>
+    </section>
+  `;
+}
+
 function renderScored(room) {
+  if (room.template === "prompt-vote") return renderQuickBluffScored(room);
   const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
   let badgeText = `Round ${room.round} Complete`;
   let nextBtnText = "Next Round →";

@@ -2818,3 +2818,57 @@ code {
   text-align: center;
   color: var(--ink-soft);
 }
+
+/* Quick Bluff results: every answer with its writer and votes. */
+.qb-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qb-result {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.qb-result-win {
+  background: var(--gold-soft);
+  border-color: var(--gold-border);
+}
+
+.qb-result-text {
+  font-weight: 800;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.qb-result-badge {
+  display: inline-block;
+  margin-right: 8px;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.qb-result-meta {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 0.9rem;
+}
+
+.qb-no-votes {
+  margin: 0;
+  color: var(--text-muted);
+  font-weight: 700;
+}

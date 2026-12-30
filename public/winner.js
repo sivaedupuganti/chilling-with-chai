@@ -518,6 +518,7 @@ function renderFinished(room) {
         <h1 class="winner-title">${esc(info.winnerHeading)}</h1>
         <p class="victory-stat">${esc(info.funStat)}</p>
       </div>
+      ${room.template === "prompt-vote" ? renderVoteResults(room) : ""}
       ${renderTopScores(room, info)}
       ${renderAfterGame(room)}
       ${room.template === "most-likely" ? renderMostLikelyTitles(room) : ""}
