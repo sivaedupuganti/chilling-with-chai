@@ -24,6 +24,6 @@ Change the live page in the browser (styles, or moving what is there). One rough
 
 ## Where it goes
 - The result goes on the issue as a text comment: steps, what was expected, what happened, and what was not tested.
-- Screens go on one private page per release, before and after side by side. Images can't be attached to GitHub issues from a command line.
+- Screens of a release go on the private Staging report, which is the same page for every release, before and after side by side. Images can't be attached to GitHub issues from a command line.
 - Simulated phones are not real phones or TVs: say so.
 - A security problem is never written on an issue or a page others can see. Report it as `SECURITY.md` says.

@@ -35,8 +35,9 @@
     inviteApprover: false,
     inviteGithubInput: "",
     hostSilentInput: null, // what Admin is typing; null shows the saved value
+    stagingReportInput: null, // the same for the link to the Staging report
     lastCreatedInvite: null,
-    openVersionIds: {}, // which "Version details" are open: { staging, production }
+    openVersionIds: {}, // which "Version details" are open: { staging, production, report }
     sortBy: "rank", // rank | plays | p7 | r7 | rd7 | p30 | pop | live
     sortDir: "asc",
     insightsRange: 30, // 7 | 30
@@ -225,7 +226,7 @@
       adminState.config?.authenticated &&
       !adminState.signingOut &&
       !adminState.busyKey &&
-      !document.activeElement?.matches?.("[data-reject-reason], [data-admin-invite-email], [data-host-silent]") && // a redraw would interrupt a phone keyboard
+      !document.activeElement?.matches?.("[data-reject-reason], [data-admin-invite-email], [data-host-silent], [data-staging-report]") && // a redraw would interrupt a phone keyboard
       document.visibilityState !== "hidden"
     ) {
       fetchOverview({ silent: true });
@@ -252,7 +253,7 @@
     if (!container) return;
     // Keep the cursor where Admin is typing: the redraw replaces the input.
     const active = document.activeElement;
-    const typing = active?.matches?.("[data-reject-reason], [data-admin-invite-email], [data-host-silent]") ? active : null;
+    const typing = active?.matches?.("[data-reject-reason], [data-admin-invite-email], [data-host-silent], [data-staging-report]") ? active : null;
     const cursor = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
     const focusSelector = typing ? "" : captureFocusSelector(active);
     container.innerHTML = renderInner();
@@ -1433,21 +1434,17 @@
     });
 
     const pipelineRows = [];
-    const rowByPrNum = new Map();
+    const prNumsInRows = new Set();
     const pendingIssues = [];
 
     openIssues.forEach((issue) => {
       const num = Number(issue.number || 0);
       const pr = num > 0 ? prByIssueNum.get(num) || null : null;
       const isPrio = Boolean(issue.isPrioritized || issue.priority);
-      const shared = pr ? rowByPrNum.get(Number(pr.number)) : null;
-      if (shared) {
-        // One PR can fix several issues: show them as one row, because they ship together.
-        shared.otherIssues.push(issue);
-      } else if (isPrio || pr || issue.claim?.owner) {
-        const row = { issue, pr, otherIssues: [] };
-        pipelineRows.push(row);
-        if (pr) rowByPrNum.set(Number(pr.number), row);
+      if (isPrio || pr || issue.claim?.owner) {
+        // One row for each issue: a PR that fixes several is on several rows.
+        pipelineRows.push({ issue, pr });
+        if (pr) prNumsInRows.add(Number(pr.number));
       } else {
         pendingIssues.push(issue);
       }
@@ -1461,13 +1458,15 @@
 
     // Merging closes the issue, but the work is only done once a version that has it is live.
     const isWaitingForLive = (pr) => pr.live === false;
+    // The approval counts too, so that it can still be found when Staging does not answer.
+    const isInRelease = (pr) => isWaitingForLive(pr) && (pr.onStaging || ["ready", "publishing"].includes(pr.release?.state));
     mergedPrs.filter(isWaitingForLive).forEach((pr) => {
-      const [issue, ...otherIssues] = closedIssuesForPr(pr);
-      pipelineRows.push({ issue: issue || { title: pr.title }, pr, otherIssues, stage: "merged" });
+      const issues = closedIssuesForPr(pr);
+      (issues.length ? issues : [{ title: pr.title }]).forEach((issue) => pipelineRows.push({ issue, pr, stage: "merged" }));
     });
 
     // Work is tracked by issue, so a PR without an open issue is a mistake to fix, not a row.
-    const orphanPrs = openPrs.filter((pr) => !rowByPrNum.has(Number(pr.number)));
+    const orphanPrs = openPrs.filter((pr) => !prNumsInRows.has(Number(pr.number)));
 
     const stageOf = (row) => {
       if (row.stage === "merged") return "merged";
@@ -1488,36 +1487,16 @@
 
     pipelineRows.forEach((row) => {
       row.stage = stageOf(row);
-      const items = [row.issue, ...(row.otherIssues || [])].filter(Boolean);
-      if (items.length > 1 && row.pr) {
-        const linked = issueNumbersForPr(row.pr);
-        const rankOf = (it) => {
-          const num = Number(it?.number || 0);
-          const idx = linked.indexOf(num);
-          return idx >= 0 ? idx : linked.length + num;
-        };
-        items.sort((a, b) => rankOf(a) - rankOf(b));
-      }
-      row.issues = items;
     });
-
-    const rowPriorityRank = (row) => {
-      const items = row.issues?.length ? row.issues : [row.issue].filter(Boolean);
-      return items.length ? Math.min(...items.map(priorityRank)) : 99;
-    };
-    const rowTopVotes = (row) => {
-      const items = row.issues?.length ? row.issues : [row.issue].filter(Boolean);
-      return items.reduce((max, it) => Math.max(max, Number(it?.votes || 0)), 0);
-    };
 
     pipelineRows.sort((a, b) => {
       const sDiff = stageRank[a.stage] - stageRank[b.stage];
       if (sDiff !== 0) return sDiff;
-      const pDiff = rowPriorityRank(a) - rowPriorityRank(b);
+      const pDiff = priorityRank(a.issue) - priorityRank(b.issue);
       if (pDiff !== 0) return pDiff;
-      const vDiff = rowTopVotes(b) - rowTopVotes(a);
+      const vDiff = Number(b.issue?.votes || 0) - Number(a.issue?.votes || 0);
       if (vDiff !== 0) return vDiff;
-      return Number(a.issues?.[0]?.number || a.pr?.number || 0) - Number(b.issues?.[0]?.number || b.pr?.number || 0);
+      return Number(a.issue?.number || a.pr?.number || 0) - Number(b.issue?.number || b.pr?.number || 0);
     });
 
     const NEW_ISSUE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -1716,7 +1695,9 @@
       publishing: "Publish is running",
       "not-released": "Not released",
     };
+    // Admin approves the whole release once, so its state is in the Staging card and not on each PR.
     const renderReleaseState = (pr) => {
+      if (isInRelease(pr)) return `<span class="admin-meta-chip">On Staging</span>`;
       const { state = "", url = "" } = pr.release || {};
       const label = releaseLabels[state];
       if (!label) return `<span class="admin-meta-chip">Merged, not live yet</span>`;
@@ -1734,11 +1715,28 @@
         })
         .join(" ");
 
+    const renderReportForm = () => {
+      const saved = dep.stagingReportUrl || "";
+      const busy = adminState.busyKey === "staging-report";
+      return `
+        <details class="admin-env-sub admin-env-ids" data-version-ids="report" ${adminState.openVersionIds.report ? "open" : ""}>
+          <summary>${saved ? "Change the Staging report link" : "Add the Staging report link"}</summary>
+          <form id="admin-staging-report-form" class="admin-invite-form" novalidate>
+            <label class="field-label" for="admin-staging-report">Link to the Staging report</label>
+            <div class="admin-invite-form-row">
+              <input id="admin-staging-report" class="text-input" type="url" inputmode="url" maxlength="300" placeholder="https://" value="${esc(adminState.stagingReportInput ?? saved)}" aria-describedby="admin-staging-report-help" data-staging-report />
+              <button type="submit" class="btn btn-ghost" ${busy ? "disabled" : ""}>${busy ? "Saving..." : "Save"}</button>
+            </div>
+            <p id="admin-staging-report-help" class="admin-muted">Every release uses the same page. Only signed-in admins see this link. Leave it empty to remove it.</p>
+          </form>
+        </details>`;
+    };
+
     const renderVersions = () => {
       const upToDate = sameVersion(stagingSha, gitSha);
-      const stagedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && pr.onStaging);
+      const stagedPrs = mergedPrs.filter(isInRelease);
       // The same state as in the list, so that nobody is asked to approve twice.
-      const queuedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && !pr.onStaging);
+      const queuedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && !isInRelease(pr));
       const paused = Boolean(dep.releasePaused);
       const releases = stagedPrs.map((pr) => pr.release).filter((release) => releaseLabels[release?.state]);
       const release = releases.find(({ state }) => state === "ready") || releases[0];
@@ -1751,6 +1749,14 @@
         dep.updateUrl && release?.state !== "publishing" && (queuedPrs.length > 0 || paused)
           ? `<a class="btn btn-ghost btn-xs" href="${esc(dep.updateUrl)}" target="_blank" rel="noopener">Update release ↗</a>`
           : "";
+      // The tester updates one page for every release and posts the results once it is ready.
+      const reportUrl = dep.stagingReportUrl || "";
+      const reportIsReady = stagedPrs.some((pr) => (pr.linkedIssueNumbers || []).some((n) => (dep.stagingChecks || {})[n]));
+      const reportLink = !reportUrl || !release || !stagingSha // without a version, nobody can say which one the page shows
+        ? ""
+        : reportIsReady
+        ? `<a class="btn btn-ghost btn-xs" href="${esc(reportUrl)}" target="_blank" rel="noopener">Staging report ↗</a>`
+        : `<span class="admin-muted">Staging report is not ready yet</span>`;
       // The release's own button comes before the queued PRs, so that it does not read as one of theirs.
       return `
         <div class="admin-env-strip">
@@ -1769,6 +1775,8 @@
                   ? `<span class="admin-prio-pill is-p1">${dep.stagingReachable ? "Version unknown" : "Staging unreachable"}</span>`
                   : upToDate
                   ? `<span class="admin-safe-deploy-pill">✓ Same version as Production</span>`
+                  : release?.state === "ready"
+                  ? `<strong>${releaseLabels.ready}</strong>`
                   : `<strong>This version is not live yet</strong>`
               }
             </div>
@@ -1777,19 +1785,20 @@
                 ? `<ul class="admin-env-prs" aria-label="PRs in this version">${stagedPrs
                     .map(
                       (pr) =>
-                        `<li><a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a> <span>${esc(pr.title)}</span> ${renderStagingChecks(pr)} ${renderReleaseState(pr)}</li>`
+                        `<li><a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a> <span>${esc(pr.title)}</span> ${renderStagingChecks(pr)}</li>`
                     )
                     .join("")}</ul>`
                 : ""
             }
             ${
-              stagingSha
+              stagingSha || release
                 ? `<div class="admin-env-sub admin-env-sub-actions">
-                     ${renderVersionIds("staging", ["Commit", stagingSha.slice(0, 7)])}
-                     ${upToDate ? "" : releaseLink}
+                     ${stagingSha ? renderVersionIds("staging", ["Commit", stagingSha.slice(0, 7)]) : ""}
+                     ${upToDate ? "" : `<div class="admin-env-release-links">${reportLink}${releaseLink}</div>`}
                    </div>`
                 : ""
             }
+            ${renderReportForm()}
             ${paused ? `<p class="admin-env-sub">No new version is cut until you update the release.</p>` : ""}
             ${
               queuedPrs.length > 0
@@ -1901,15 +1910,14 @@
                      </thead>
                      <tbody>
                        ${visiblePipelineRows
-                         .map(({ issue, pr, stage, otherIssues, issues }) => {
-                           const rowIssues = issues?.length ? issues : [issue, ...(otherIssues || [])].filter(Boolean);
+                         .map(({ issue, pr, stage }) => {
                            const isMerged = stage === "merged";
                            const isIssueRework = (it) =>
                              Boolean(
                                it?.needsRework ||
                                  (it?.labels || []).some((l) => String(l).toLowerCase() === "needs-rework")
                              );
-                           const needsRework = rowIssues.some(isIssueRework);
+                           const needsRework = isIssueRework(issue);
 
                            const renderIssueEntry = (it, fallbackSummary = "") => {
                              const itNum = Number(it?.number || 0);
@@ -1973,31 +1981,8 @@
                                 </div>`;
                            };
 
-                           const hasAnyIssueSummary = rowIssues.some((it) => Boolean(it?.summary));
-                           const itemCell =
-                             rowIssues.length > 1
-                               ? `<div class="admin-rel-issue-list">
-                                    ${rowIssues
-                                      .map((it) => `<div class="admin-rel-issue-item">${renderIssueEntry(it)}</div>`)
-                                      .join("")}
-                                  </div>
-                                  ${!hasAnyIssueSummary && pr?.summary ? `<div class="admin-rel-summary">${esc(pr.summary)}</div>` : ""}`
-                               : renderIssueEntry(rowIssues[0], pr?.summary || "");
-
-                           const prioCell =
-                             rowIssues.length > 1
-                               ? `<div class="admin-rel-prio-list">
-                                    ${rowIssues
-                                      .map((it) => {
-                                        const itNum = Number(it?.number || 0);
-                                        return `<div class="admin-rel-prio-item">
-                                          ${itNum > 0 ? `<a class="admin-rel-prio-num" href="${esc(it.url)}" target="_blank" rel="noopener">#${esc(itNum)}</a>` : ""}
-                                          ${renderIssuePriority(it)}
-                                        </div>`;
-                                      })
-                                      .join("")}
-                                  </div>`
-                               : renderIssuePriority(rowIssues[0]);
+                           const itemCell = renderIssueEntry(issue, pr?.summary || "");
+                           const prioCell = renderIssuePriority(issue);
 
                            const stageCell = `
                              <div class="admin-rel-cell-stack">
@@ -2880,6 +2865,31 @@
         adminState.data = res.data;
         adminState.hostSilentInput = null;
         showAdminToast(`A silent host is now replaced after ${res.data.hostSilent.seconds} seconds.`);
+      } else {
+        showAdminToast(res.data?.error || "Could not save. Please try again.", true);
+      }
+      repaint();
+    });
+
+    const stagingReport = document.getElementById("admin-staging-report");
+    stagingReport?.addEventListener("input", () => {
+      adminState.stagingReportInput = stagingReport.value;
+    });
+    document.getElementById("admin-staging-report-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const url = String(stagingReport.value).trim();
+      adminState.busyKey = "staging-report";
+      repaint();
+      const res = await apiJson("/api/analytics/staging-report", {
+        method: "POST",
+        body: JSON.stringify({ url }),
+      }).catch(() => ({ ok: false }));
+      adminState.busyKey = "";
+      if (res.ok) {
+        adminState.data = res.data;
+        adminState.stagingReportInput = null;
+        adminState.openVersionIds.report = false;
+        showAdminToast(url ? "The Staging report link is saved." : "The Staging report link is removed.");
       } else {
         showAdminToast(res.data?.error || "Could not save. Please try again.", true);
       }

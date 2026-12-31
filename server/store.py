@@ -890,6 +890,18 @@ class ArcadeStore:
             self._save_locked()
         return True
 
+    def staging_report_url(self) -> str:
+        return str((self.data.get("settings") or {}).get("stagingReportUrl") or "")
+
+    def set_staging_report_url(self, url: object) -> bool:
+        """Save the private link to the Staging tester's page. An empty one removes it."""
+        if not isinstance(url, str) or len(url) > 300 or (url and not re.fullmatch(r"https://[\w.-]+(?::\d+)?/[^\s\"'<>]*", url)):
+            return False
+        with self.lock:
+            self.data.setdefault("settings", {})["stagingReportUrl"] = url
+            self._save_locked()
+        return True
+
     # --- Users & Invites ---
     def get_user(self, email: str) -> Optional[Dict]:
         target = (email or "").strip().lower()
