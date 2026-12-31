@@ -1,6 +1,7 @@
 """Unit and HTTP integration tests for Imposter Word (Issue #29 rework)."""
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -511,6 +512,27 @@ class TestImposterGameLogicAndPrivacy(unittest.TestCase):
         # Once p4 posts, turn advances to p5
         self.assertTrue(imposter_submit_clue(room, "p4", "warm"))
         self.assertEqual(room["imposter"]["speakingOrder"][room["imposter"]["speakerIndex"]], "p5")
+
+
+class TestImposterScoreboardLayout(unittest.TestCase):
+    def test_imposter_scoreboard_centers_leaderboard_and_heading_inside_stage_card(self):
+        root = Path(__file__).resolve().parent.parent
+        imposter_css = (root / "public" / "imposter.css").read_text(encoding="utf-8")
+        imposter_js = (root / "public" / "imposter.js").read_text(encoding="utf-8")
+
+        self.assertIn('<section class="imp-stage">', imposter_js)
+        self.assertIn("<h3>Scoreboard</h3>", imposter_js)
+        self.assertIn("${renderLeaderboard(room)}", imposter_js)
+
+        lb_match = re.search(r"(?m)^\.imp-stage\s+\.panel-card\s+\.leaderboard\s*\{([^}]*)\}", imposter_css)
+        self.assertIsNotNone(lb_match, "Expected .imp-stage .panel-card .leaderboard rule in public/imposter.css")
+        self.assertRegex(lb_match.group(1), r"margin(?:-inline)?:\s*(?:0\s+)?auto\s*;")
+
+        h3_match = re.search(r"(?m)^\.imp-stage\s*>\s*\.panel-card\s*>\s*h3\s*\{([^}]*)\}", imposter_css)
+        self.assertIsNotNone(h3_match, "Expected .imp-stage > .panel-card > h3 rule in public/imposter.css")
+        h3_body = h3_match.group(1)
+        self.assertIn("max-width: 720px", h3_body)
+        self.assertRegex(h3_body, r"margin(?:-inline)?:\s*(?:0\s+)?auto\s*;")
 
 
 if __name__ == "__main__":

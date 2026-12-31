@@ -603,6 +603,16 @@
   color: var(--ink-soft);
 }
 
+.imp-stage .panel-card .leaderboard {
+  margin-inline: auto;
+}
+
+.imp-stage > .panel-card > h3 {
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+
 html[data-theme="dark"] .imp-seg-btn.is-active {
   background: #4f46e5;
   border-color: #4f46e5;
