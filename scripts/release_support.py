@@ -194,9 +194,9 @@ def _active_claim_comments(repo: str, number: int) -> List[Dict[str, Any]]:
         if not trusted and (comment.get("user") or {}).get("login") != "github-actions[bot]":
             continue
         body = str(comment.get("body") or "")
-        if CLAIM_RELEASED_MARK in body:
+        if body.startswith(CLAIM_RELEASED_MARK):
             active = []
-        elif _CLAIM_MARK_RE.search(body):
+        elif _CLAIM_MARK_RE.match(body):
             active.append(comment)
     return active
 

@@ -298,6 +298,28 @@ def _scrub_secrets(text: str) -> str:
     return _SECRET_SCRUB_RE.sub("[redacted]", str(text or ""))
 
 
+def _player_text(text: str) -> str:
+    """Player text as it may appear on GitHub: no hidden comments, HTML, mentions or links."""
+    out = str(text or "").replace("<", "‹").replace(">", "›").replace("](", "] (")
+    return re.sub(r"(@|https?:(?=//)|www(?=\.))", "\\1\u200b", out, flags=re.I)
+
+
+def clean_player_note(details: str, contact: str = "") -> Tuple[str, str, str]:
+    """The checks of a new report, for a note added to an existing one: (details, contact, why it is refused)."""
+    clean_details, blocked = sanitize_creator_input(_scrub_secrets(details), max_len=1600)
+    clean_contact, contact_blocked = sanitize_creator_input(_scrub_secrets(contact), max_len=80)
+    if blocked or contact_blocked:
+        return "", "", "Input blocked by security filters."
+    kid_ok, reason = check_kids_friendly(f"{clean_details} {clean_contact}")
+    if not kid_ok:
+        return "", "", f"Please keep feedback family-friendly. {reason}"
+    if _SPAM_URL_RE.search(clean_details):
+        return "", "", "External links aren't allowed in feedback reports."
+    if _SPAM_PROMO_RE.search(clean_details):
+        return "", "", "Promotional or spam content is not allowed."
+    return clean_details, re.sub(r"\s+", " ", clean_contact), ""
+
+
 def _stem_token(tok: str) -> str:
     if len(tok) > 5 and tok.endswith("ing"):
         tok = tok[:-3]
@@ -409,6 +431,7 @@ def format_context_markdown(context: Dict[str, Any]) -> str:
     if not context:
         return "_No game or device context attached (omitted by player for privacy)._"
 
+    context = {k: _player_text(v).replace("`", "'") if isinstance(v, str) else v for k, v in context.items()}
     rows: List[Tuple[str, str]] = []
     if context.get("gameTitle") or context.get("gameId"):
         g_label = context.get("gameTitle") or context.get("gameId")
@@ -458,7 +481,7 @@ def format_context_markdown(context: Dict[str, Any]) -> str:
         lines.append("")
         lines.append("**Recent Client Errors:**")
         for err in context["recentErrors"]:
-            lines.append(f"- `{err.replace('`', '')}`")
+            lines.append(f"- `{_player_text(err).replace('`', '')}`")
 
     return "\n".join(lines) if lines else "_No context attached._"
 
@@ -474,20 +497,20 @@ def build_issue_body(
     game_meta = (context.get("gameTitle") or context.get("gameId") or "").strip()
     meta_lines = [f"<!-- chai-votes: {max(1, int(votes))} -->"]
     if game_meta:
-        meta_lines.append(f"<!-- chai-game: {game_meta.replace('-->', '')} -->")
+        meta_lines.append(f"<!-- chai-game: {_player_text(game_meta)} -->")
 
     body_parts = [
         "\n".join(meta_lines),
         f"**Type:** {kind_label} · 👍 **Player Votes:** {max(1, int(votes))}",
         "",
         "### Description",
-        details.strip() if details.strip() else "_No additional description provided._",
+        _player_text(details.strip()) if details.strip() else "_No additional description provided._",
         "",
         "### Player-Selected Context",
         format_context_markdown(context),
     ]
     if contact:
-        body_parts.extend(["", f"**Submitted by:** {contact}"])
+        body_parts.extend(["", f"**Submitted by:** {_player_text(contact)}"])
     body_parts.extend(["", "---", "_Submitted seamlessly from Chilling with Chai._"])
     return "\n".join(body_parts)
 
@@ -506,15 +529,16 @@ def build_upvote_comment(
         if is_auto_merge
         else f"👍 **+1 Player Upvote (now {new_votes} player votes)**"
     )
-    parts = [header]
+    parts = [header, "\n_The text below was written by a player, not by the team._"]
     if title and is_auto_merge:
-        parts.append(f"\n**Player's title:** {title}")
+        parts.append(f"\n**Player's title:** {_player_text(title)}")
     if details and details.strip():
-        parts.append(f"\n**Additional details:**\n{details.strip()}")
+        quoted = "\n".join(f"> {line}" for line in _player_text(details.strip()).splitlines())
+        parts.append(f"\n**Additional details:**\n{quoted}")
     if context:
         parts.append("\n<details>\n<summary>Player-selected context</summary>\n\n" + format_context_markdown(context) + "\n\n</details>")
     if contact:
-        parts.append(f"\n_From: {contact}_")
+        parts.append(f"\n_From: {_player_text(contact)}_")
     return "\n".join(parts)
 
 
@@ -1754,14 +1778,23 @@ class GitHubFeedbackService:
         context: Optional[Dict] = None,
         contact: str = "",
         is_auto_merge: bool = False,
+        actor_key: str = "",
     ) -> Tuple[int, Dict[str, Any]]:
         clean_id = str(issue_id or "").strip()
         if not clean_id:
             return 400, {"error": "Missing issue ID."}
+        client_id = str(client_id or "").strip()
+        if not client_id or len(client_id) > 120:
+            return 400, {"error": "Could not add your vote. Please reload the page and try again."}
+        extra_details, contact, refused = clean_player_note(extra_details, contact)
+        if refused:
+            return 400, {"error": refused}
 
         st = self._get_store()
         repo = get_github_repo()
         sanitized_ctx = sanitize_feedback_context(context)
+        if sanitized_ctx and not check_kids_friendly(json.dumps(sanitized_ctx))[0]:
+            sanitized_ctx = {}
 
         # Accept numeric GitHub issue numbers ("42") or prefixed IDs ("gh-42", "local-xxxx")
         if clean_id.isdigit():
@@ -1801,7 +1834,14 @@ class GitHubFeedbackService:
         target = next((i for i in gh_issues if i["number"] == issue_num), None)
         if not target:
             st_get, raw_issue = self._github_request("GET", f"/repos/{repo}/issues/{issue_num}", require_token=False)
-            if st_get == 200 and isinstance(raw_issue, dict):
+            # Only what the public list could show: never a PR, a closed issue or the page of pending work.
+            if (
+                st_get == 200
+                and isinstance(raw_issue, dict)
+                and "pull_request" not in raw_issue
+                and raw_issue.get("state") == "open"
+                and PENDING_LABEL not in label_names(raw_issue.get("labels"))
+            ):
                 target = normalize_github_issue(raw_issue, repo)
         if not target:
             return 404, {"error": f"GitHub issue #{issue_num} not found."}
@@ -1841,7 +1881,9 @@ class GitHubFeedbackService:
                 #    (avoids spamming GitHub issue threads on plain +1 upvotes)
                 has_substantive_note = len(str(extra_details or "").strip()) >= 15
                 has_error_ctx = bool(sanitized_ctx.get("recentErrors"))
-                if has_substantive_note or has_error_ctx:
+                note_key = f"note:{actor_key or client_id}"
+                if (has_substantive_note or has_error_ctx) and self._check_create_quota(note_key)[0]:
+                    self._record_create(note_key)
                     comment_body = build_upvote_comment(
                         kind=target.get("kind") or "feature",
                         title=extra_title,
@@ -1963,6 +2005,7 @@ class GitHubFeedbackService:
                 context=sanitized_ctx,
                 contact=clean_contact,
                 is_auto_merge=True,
+                actor_key=actor_key,
             )
             if status == 200:
                 up_resp["autoUpvoted"] = True
@@ -1997,6 +2040,7 @@ class GitHubFeedbackService:
                     context=sanitized_ctx,
                     contact=clean_contact,
                     is_auto_merge=True,
+                    actor_key=actor_key,
                 )
                 if status == 200:
                     up_resp["autoUpvoted"] = True

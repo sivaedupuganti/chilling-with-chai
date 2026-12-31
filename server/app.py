@@ -3478,7 +3478,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             return
 
         if pathname == "/api/feedback/upvote":
-            if not self._check_rate_limit("feedback_upvote", self._client_ip(), 100, 60, strike=False):
+            client_ip = self._client_ip()
+            if not self._check_rate_limit("feedback_upvote", client_ip, 30, 60, strike=False):
                 return
             ctx = body.get("context") if isinstance(body.get("context"), dict) else None
             status, resp = feedback_service.upvote_issue(
@@ -3488,6 +3489,7 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 context=ctx,
                 contact=str(body.get("contact") or ""),
                 is_auto_merge=False,
+                actor_key=client_ip,
             )
             self._send_json(status, resp)
             return
