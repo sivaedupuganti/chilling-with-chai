@@ -10,7 +10,7 @@ How a change goes from an issue to the live site, with several teams working at 
 4. **PR.** It says `Fixes #N` for each issue it fixes. GitHub runs the unit tests and plays every game (`tests.yml`).
 5. **Check and merge.** Another agent, never the one that wrote it, reviews the code, runs the PR's version where it may, makes any other checks it can, writes down what it tried, and merges it. A PR that passes is merged without asking Admin, also when it changes how the site looks, except for the ones only Admin merges ([Rules](#rules)). The full check starts as soon as the PR is ready (`pending.yml`). An hourly run picks up the rest, including PRs from forks, which are read and never run. Contributors' agents may review a ready PR too, and only comment. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
 6. **Cut.** Staging holds one locked release at a time. Every hour, if no release waits for Admin and the app has changed, the latest `main` is cut: it goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) and every game is played there end to end (`cut.yml` starts `stage.yml`). Changes to documents or agent instructions alone are not cut.
-7. **Evidence.** [`staging-tester.md`](../.agents/agents/staging-tester.md) updates the private [Staging report](#the-staging-report-link) for that commit: the end-to-end results, then before and after for each issue in the release, each marked pass, fail or not tested. The result also goes on each issue in text. A fail becomes a new issue and does not block the approval.
+7. **Evidence.** [`staging-tester.md`](../.agents/agents/staging-tester.md) makes one private page for that commit: the end-to-end results, then before and after for each issue in the release, each marked pass, fail or not tested. The result also goes on each issue in text. A fail becomes a new issue and does not block the approval.
 8. **Approval.** GitHub asks Admin to approve that commit, and names the issues it fixes. Admin approves or rejects it on GitHub or in the GitHub mobile app. Merges go on meanwhile and are queued for the next release.
 9. **Production.** The build that passed on Staging goes live (`publish.yml`).
 
@@ -72,7 +72,7 @@ Except for the jobs GitHub runs, these are run by the project's agents. A change
 
 ### The Staging report link
 
-The Staging tester updates one private page for every release, so its link stays the same. Admin adds it once, in the Staging card under **Add the Staging report link**. The site stores it and sends it only to signed-in admins. Never put it on GitHub, which is public.
+The private page of step 7 is the same one for every release: the Staging tester publishes each new report as a new version of it, never as a new page. So its link stays the same. Admin adds it once, in the Staging card under **Add the Staging report link**. The site stores it and sends it only to signed-in admins. Never put it on GitHub, which is public.
 
 **Staging report**, which opens the evidence page, appears next to the release's button once the tester has posted a result for the version on Staging. Until then the page can still show the version before, so the card says that the report is not ready.
 
