@@ -33,9 +33,19 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", text)
         self.assertNotIn("ref: ${{", text)
 
-    def test_every_change_to_main_goes_to_staging_and_then_asks_for_approval(self):
+    def test_the_hourly_cut_only_starts_staging(self):
+        text = read("cut.yml")
+        self.assertIn("\n  schedule:\n", text)
+        self.assertIn("release_train.py cut", text)
+        self.assertIn("workflows/stage.yml/dispatches", text)
+        self.assertNotIn("id-token", text)
+        self.assertNotIn("${{ secrets", text)
+
+    def test_staging_takes_a_version_only_when_started_and_then_asks_for_approval(self):
         text = read("stage.yml")
-        self.assertIn("\non:\n  push:\n    branches: [main]\n", text)
+        self.assertIn("\non:\n  workflow_dispatch:\n", text)
+        self.assertNotIn("\n  push:\n", text)
+        self.assertIn("release_train.py update-check", text)
         login_job, ask_job = text.split("  ask-for-approval:")
         self.assertIn("    needs: stage\n", ask_job)
         self.assertIn("publish.yml/dispatches", ask_job)

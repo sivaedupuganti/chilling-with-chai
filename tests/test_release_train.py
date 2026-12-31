@@ -1,0 +1,56 @@
+import unittest
+
+from scripts import release_train as train
+
+LIVE, HEAD = "a" * 40, "c" * 40
+ORDER = ["a" * 7, "b" * 7, "c" * 7]
+
+
+def older(a, b):
+    return ORDER.index(a[:7]) <= ORDER.index(b[:7])
+
+
+def publish(sha, status="completed", conclusion="success", minute=0):
+    return {"display_title": f"Publish #1 something · {sha[:7]}", "status": status, "conclusion": conclusion,
+            "created_at": f"2026-12-31T09:{minute:02}:00Z"}
+
+
+def cut(publish_runs=(), stage_runs=(), changed=("public/app.js",), live=LIVE):
+    return train.decide(HEAD, live, list(publish_runs), list(stage_runs), list(changed), older)[0]
+
+
+class TestReleaseTrain(unittest.TestCase):
+    def test_cuts_when_nothing_waits(self):
+        self.assertTrue(cut([publish(LIVE)]))
+
+    def test_a_waiting_or_running_release_locks_staging(self):
+        self.assertFalse(cut([publish("b" * 7, "waiting", None)]))
+        self.assertFalse(cut([publish("b" * 7, "in_progress", None)]))
+
+    def test_nothing_is_cut_after_a_rejection_until_admin_asks(self):
+        self.assertFalse(cut([publish(LIVE), publish("b" * 7, conclusion="failure", minute=5)]))
+
+    def test_a_replaced_request_does_not_count(self):
+        self.assertTrue(cut([publish(LIVE), publish("b" * 7, conclusion="cancelled", minute=5)]))
+
+    def test_going_back_to_an_older_version_pauses(self):
+        self.assertFalse(cut([publish("b" * 7), publish(LIVE, minute=5)]))
+        self.assertTrue(cut([publish(LIVE), publish("b" * 7, minute=5)], live="b" * 40))
+
+    def test_documents_alone_are_not_cut(self):
+        self.assertFalse(cut(changed=["docs/RELEASE_PROCESS.md", ".agents/agents/staging-tester.md", "tests/test_x.py"]))
+        self.assertTrue(cut(changed=[], live=""))  # the live site did not answer
+
+    def test_waits_for_a_running_test_and_for_main_to_move_after_a_failure(self):
+        self.assertFalse(cut(stage_runs=[{"status": "in_progress", "head_sha": "b" * 40}]))
+        failed = {"status": "completed", "conclusion": "failure", "created_at": "1"}
+        self.assertFalse(cut(stage_runs=[{**failed, "head_sha": HEAD}]))
+        self.assertTrue(cut(stage_runs=[{**failed, "head_sha": "b" * 40}]))
+
+    def test_an_update_is_refused_only_while_publishing(self):
+        self.assertTrue(train.publishing([publish(LIVE, "in_progress", None)]))
+        self.assertFalse(train.publishing([publish(LIVE, "waiting", None), publish(LIVE)]))
+
+
+if __name__ == "__main__":
+    unittest.main()

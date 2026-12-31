@@ -183,7 +183,8 @@ def with_release_state(merged_prs: List[Dict], live_sha: str, staging_sha: str, 
             else:
                 state = "testing"
             return {"state": state, "url": run["url"]}
-        return {"state": "", "url": ""}
+        # No run includes it, so it waits for the next cut.
+        return {"state": "queued" if runs else "", "url": ""}
 
     out = []
     for pr in merged_prs:
@@ -552,6 +553,10 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
         release_runs = feedback_service.list_release_runs(force_refresh=force_refresh)
     except Exception:
         release_runs = []
+    try:
+        staging_checks = feedback_service.list_staging_checks(staging["gitSha"], force_refresh=force_refresh)
+    except Exception:
+        staging_checks = {}
 
     return {
         "generatedAt": now_ms,
@@ -585,6 +590,8 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "stagingGitSha": staging["gitSha"],
             "stagingReachable": staging["reachable"],
             "approvalUrl": f"https://github.com/{get_github_repo()}/actions/workflows/publish.yml",
+            "updateUrl": f"https://github.com/{get_github_repo()}/actions/workflows/stage.yml",
+            "stagingChecks": staging_checks,
             "openPrs": open_prs,
             "mergedPrs": with_release_state(
                 merged_prs, get_deploy_git_info()["gitSha"], staging["gitSha"], release_runs

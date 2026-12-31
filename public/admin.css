@@ -853,6 +853,16 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
   border-color: rgba(16, 185, 129, 0.45);
 }
 
+.admin-release-state.is-check-pass {
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+html[data-theme="dark"] .admin-release-state.is-check-pass {
+  color: #6ee7b7;
+}
+
+.admin-release-state.is-check-fail,
 .admin-release-state.is-failed,
 .admin-release-state.is-not-released {
   color: #be123c;

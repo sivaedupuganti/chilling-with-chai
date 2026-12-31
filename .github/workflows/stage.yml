@@ -1,12 +1,11 @@
 name: Deploy Staging
 
-# Every change to `main` goes to Staging, and every game is played there. A version that passes is
-# offered to the owner for Production (publish.yml).
+# Puts `main` on Staging and plays every game there. A version that passes is offered to the owner for
+# Production (publish.yml). cut.yml starts this when no release waits. Run by hand, it is Admin's
+# "Update release": the latest `main` replaces the waiting one.
 #
 # Google Cloud only accepts this file on `main`, and the account it signs in as can only change Staging.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions: {}
@@ -20,12 +19,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      actions: read # is a release going live?
       contents: read
       id-token: write # signs in to Google Cloud without a stored key
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Not while a release is going live
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_train.py update-check
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
           project_id: great-minds-party-8472
@@ -55,3 +59,19 @@ jobs:
         run: |
           title="$(python3 scripts/release_changes.py --title "$GITHUB_SHA" || true)"
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/dispatches" -f ref=main -f "inputs[version]=$GITHUB_SHA" -f "inputs[title]=$title"
+      - name: Start the Staging tester
+        env:
+          TEST_URL: ${{ secrets.STAGING_CHECK_URL }}
+          TEST_TOKEN: ${{ secrets.STAGING_CHECK_TOKEN }}
+        run: |
+          if [ -z "$TEST_URL" ] || [ -z "$TEST_TOKEN" ]; then
+            echo "::warning::STAGING_CHECK_URL or STAGING_CHECK_TOKEN is not set, so the hourly run tests this release."
+            exit 0
+          fi
+          # The answer stays out of this public log.
+          status="$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' -X POST "$TEST_URL" \
+            -H "Authorization: Bearer $TEST_TOKEN" \
+            -H 'anthropic-version: 2023-06-01' \
+            -H 'Content-Type: application/json' \
+            -d "{\"text\": \"Release $GITHUB_SHA\"}" || true)"
+          [ "$status" = 200 ] || echo "::warning::The tester did not start (HTTP $status). The hourly run tests this release."

@@ -583,6 +583,9 @@ def extract_issue_priority(labels: List[str]) -> str:
     return ""
 
 
+# The first line of the Staging tester's comment on an issue (.agents/agents/staging-tester.md).
+STAGING_CHECK_LINE = re.compile(r"\*\*Staging check\*\* of version ([0-9a-f]{7,40}): \*{0,2}(pass|fail|not tested)\b", re.I)
+
 def _pr_issue_fields(branch: str, title: str, body: str) -> Dict[str, Any]:
     linked = linked_issue_numbers(branch, title, body)
     return {
@@ -838,6 +841,7 @@ class GitHubFeedbackService:
         self._merged_pr_cache_at: float = 0.0
         self._merged_pr_cache_valid: bool = False
         self._merged_pr_cache_repo: str = ""
+        self._staging_checks_cache: Tuple[float, List[Dict]] = (0.0, [])
         self._release_runs_cache: List[Dict[str, str]] = []
         self._release_runs_cache_at: float = 0.0
         self._closed_issues_cache: List[Dict] = []
@@ -1135,6 +1139,37 @@ class GitHubFeedbackService:
             self._release_runs_cache = runs
             self._release_runs_cache_at = time.time()
         return list(runs)
+
+    def list_staging_checks(self, staging_sha: str, force_refresh: bool = False) -> Dict[str, Dict[str, str]]:
+        """The Staging tester's result for each issue, for the version on Staging.
+
+        Anyone can comment on a public repository, so only comments of people with write access count.
+        """
+        if not staging_sha:
+            return {}
+        with self._lock:
+            fresh = time.time() - self._staging_checks_cache[0] < CACHE_TTL_SEC
+            comments = self._staging_checks_cache[1]
+        if force_refresh or not fresh:
+            status, data = self._github_request(
+                "GET",
+                f"/repos/{get_github_repo()}/issues/comments?sort=created&direction=desc&per_page=100",
+                timeout=6.0,
+            )
+            if status == 200 and isinstance(data, list):
+                comments = data
+                with self._lock:
+                    self._staging_checks_cache = (time.time(), data)
+        checks: Dict[str, Dict[str, str]] = {}
+        for raw in comments:  # newest first
+            found = STAGING_CHECK_LINE.match(str(raw.get("body") or ""))
+            if not found or str(raw.get("author_association") or "") not in WRITE_ASSOCIATIONS:
+                continue
+            version, result = found[1], found[2].lower()
+            issue = str(raw.get("issue_url") or "").rsplit("/", 1)[-1]
+            if issue not in checks and staging_sha.startswith(version[:7]):
+                checks[issue] = {"result": result, "url": str(raw.get("html_url") or "")}
+        return checks
 
     def list_closed_issues(self, limit: int = 20, force_refresh: bool = False) -> Dict[str, Any]:
         """List recently closed GitHub issues (excluding PRs) for the /admin Done section."""

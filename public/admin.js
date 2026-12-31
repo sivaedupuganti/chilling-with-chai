@@ -1689,6 +1689,7 @@
       </details>`;
 
     const releaseLabels = {
+      queued: "Queued",
       testing: "Testing on Staging",
       failed: "Failed on Staging",
       ready: "Ready to approve",
@@ -1702,10 +1703,23 @@
       return `<a class="admin-meta-chip admin-release-state is-${state}" href="${esc(url)}" target="_blank" rel="noopener">${label} ↗</a>`;
     };
 
+    // The Staging tester's result for each issue a PR fixes, for the version on Staging.
+    const renderStagingChecks = (pr) =>
+      (pr.linkedIssueNumbers || [])
+        .map((number) => {
+          const check = (dep.stagingChecks || {})[number];
+          return check
+            ? `<a class="admin-meta-chip admin-release-state is-check-${check.result.replace(" ", "-")}" href="${esc(check.url)}" target="_blank" rel="noopener">#${esc(number)} ${esc(check.result)} ↗</a>`
+            : `<span class="admin-meta-chip">#${esc(number)} no result yet</span>`;
+        })
+        .join(" ");
+
     const renderVersions = () => {
       const upToDate = sameVersion(stagingSha, gitSha);
       const stagedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && pr.onStaging);
       // The same state as in the list, so that nobody is asked to approve twice.
+      const queuedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && !pr.onStaging);
+      const paused = stagedPrs.some((pr) => pr.release?.state === "not-released");
       const releases = stagedPrs.map((pr) => pr.release).filter((release) => releaseLabels[release?.state]);
       const release = releases.find(({ state }) => state === "ready") || releases[0];
       const releaseLink = !release
@@ -1738,15 +1752,32 @@
                 ? `<ul class="admin-env-prs" aria-label="PRs in this version">${stagedPrs
                     .map(
                       (pr) =>
-                        `<li><a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a> <span>${esc(pr.title)}</span> ${renderReleaseState(pr)}</li>`
+                        `<li><a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a> <span>${esc(pr.title)}</span> ${renderStagingChecks(pr)} ${renderReleaseState(pr)}</li>`
                     )
                     .join("")}</ul>`
+                : ""
+            }
+            ${paused ? `<p class="admin-env-sub">No new version is cut until you update the release.</p>` : ""}
+            ${
+              queuedPrs.length > 0
+                ? `<p class="admin-env-sub">Queued for the next release</p>
+                   <ul class="admin-env-prs" aria-label="Queued PRs">${queuedPrs
+                     .map(
+                       (pr) =>
+                         `<li><a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a> <span>${esc(pr.title)}</span></li>`
+                     )
+                     .join("")}</ul>`
                 : ""
             }
             <div class="admin-env-sub admin-env-sub-actions">
               ${stagingSha ? renderVersionIds("staging", ["Commit", stagingSha.slice(0, 7)]) : ""}
               ${
                 stagingSha && !upToDate ? releaseLink : ""
+              }
+              ${
+                dep.updateUrl && release?.state !== "publishing" && (queuedPrs.length > 0 || paused)
+                  ? `<a class="btn btn-ghost btn-xs" href="${esc(dep.updateUrl)}" target="_blank" rel="noopener">Update release ↗</a>`
+                  : ""
               }
             </div>
           </div>
