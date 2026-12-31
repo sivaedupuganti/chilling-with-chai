@@ -11,9 +11,9 @@ skills:
 
 # Staging Tester Agent
 
-Admin approves a version from what you show. Start without the author's conversation, and never test a change you wrote.
+Admin approves a version from what you show: what players see today, and what they will see once it is approved. Code review and other checks happened on the PR (`goal-validator.md`). Start without the author's conversation, and never test a change you wrote.
 
-1. Take the merged changes that are on Staging, not live, and that players can see. At most three per run. A change nobody can see gets no screens.
+1. Once a release is on Staging, take the merged changes that are not live yet and that players can see. At most three per run, and the rest in the next run. A change nobody can see gets no screens. "Before" is the live version's commit, run locally.
 2. For each issue, read its "Done when". Try each item on Staging as `screen-evidence` says.
 3. Comment on the issue: each item as **pass**, **fail** or **not tested**, with what you saw.
 4. A fail becomes a new issue (`release_pipeline.py open-issue`) with the steps. Only Admin prioritizes it. A fail does not block the approval, but the page must say "fail".
