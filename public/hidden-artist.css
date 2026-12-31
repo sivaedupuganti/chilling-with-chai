@@ -580,13 +580,30 @@ html[data-theme="dark"] .ha-feed-dot {
     display: block;
   }
 
-  .ha-reveal-grid {
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  }
-
   .ha-round-scores .leaderboard {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* A shared screen shows every player's guesses side by side, with no small box to scroll. */
+  .ha-reveal-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  }
+
+  .ha-guess-history {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    align-content: start;
+    gap: 6px 12px;
+    max-height: max(200px, calc(100dvh - 540px));
+  }
+
+  .ha-guess-group {
+    align-content: start;
+  }
+
+  .ha-round-scores-scroll {
+    max-height: min(16dvh, 130px);
   }
 
   .ha-reveal-grid .ha-canvas-frame {
