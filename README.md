@@ -9,7 +9,7 @@ Play live at **[chillinwithchai.fun](https://chillinwithchai.fun)**.
 - **No player accounts required**: Open a game on the TV or laptop, scan the QR code (or type the 4-letter room code) on any phone, and play instantly.
 - **Built for big living-room parties**: Supports up to **40 players per game** (hard cap **50**) on the same shared Wi-Fi network without throttling or room caps.
 - **Auto spell-check built in**: Both **Think Alike** and **Shooting Stars** automatically fix typos and match spelling variants while protecting distinct valid words.
-- **Releases run on GitHub, without downtime**: Every change to `main` is tried on Staging, the owner approves that version, and GitHub releases the same build with a Blue/Green switch. Per-room snapshots, silent SSE reconnects and a ~2-second rollback keep active games alive across updates.
+- **Releases run on GitHub, without downtime**: One locked release at a time is tried on Staging, the owner approves it, and GitHub releases the same build with a Blue/Green switch. Per-room snapshots, silent SSE reconnects and a ~2-second rollback keep active games alive across updates.
 - **Owner Admin & Issue Triage**: Single owner-only dashboard on Production (`/admin`) with real-time analytics, GitHub issue priority triage (`P0`/`P1`/`prioritized`), and what is on Staging, waiting for approval or live.
 - **Built-in player feedback**: Tap **Help improve** in the top bar anytime mid-game to suggest features or report bugs straight to GitHub Issues — similar asks auto-upvote without interrupting your round.
 
@@ -113,7 +113,7 @@ Before an issue is prioritized, an agent checks that a bug is real, or mocks up 
 1. **Claim.** The owner prioritizes an issue in the [admin view](https://chillinwithchai.fun/admin#releases), and a team or contributor claims it.
 2. **PR.** GitHub runs the unit tests and plays every game.
 3. **Check and merge.** An agent that did not write the change confirms that it does what the issue asked for, and merges it.
-4. **Staging.** `main` goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) by itself, and every game is played there. An agent then records before and after for each issue in the release.
+4. **Staging.** When no release waits for the owner, the latest `main` is cut to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) within the hour, and every game is played there. An agent then records before and after for each issue in the release.
 5. **Approve.** GitHub names the issues in that version. The owner reads that evidence, tries it on Staging if they want, then approves or rejects it on GitHub.
 6. **Production.** The same build goes live. If a check fails after the switch, the previous version comes back.
 
@@ -122,7 +122,7 @@ The rules, and what happens when a step fails, are in [`docs/RELEASE_PROCESS.md`
 | Workflow | What it does | Starts |
 | --- | --- | --- |
 | [`tests.yml`](./.github/workflows/tests.yml) | Runs the unit tests and plays every game | On every PR |
-| [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game and asks for approval | When `main` changes |
+| [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game and asks for approval | Hourly when no release waits, or by hand |
 | [`publish.yml`](./.github/workflows/publish.yml) | Waits for the owner's approval, then releases that version | After Staging passes, or by hand to go back to an older version |
 | [`check.yml`](./.github/workflows/check.yml) | Puts a ready PR on the page of pending work at once | When a PR is ready |
 | [`pending.yml`](./.github/workflows/pending.yml) | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work), frees old claims and starts due PR checks | Every 30 minutes, and on changes |

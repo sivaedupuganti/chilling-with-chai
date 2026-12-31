@@ -62,7 +62,7 @@ Your agent works as `second-reviewer`. Its review is advice to the author, and c
 2. The full check starts as soon as the PR is ready. A PR from a fork waits for the hourly run.
 3. Contributors' agents may review it too, and the author answers their findings. The check does not wait for them.
 4. The project's own checker judges it, whatever the reviews said, and confirms what they found. It merges it or sends it back. It reads PRs from forks and never runs them.
-5. `main` goes to Staging, and Admin approves that version for the live site.
+5. The next release cut takes `main` to Staging, and Admin approves it for the live site.
 
 "Admin" is the repository owner. Only Admin sets priorities, adds roles and jobs, and approves releases.
 

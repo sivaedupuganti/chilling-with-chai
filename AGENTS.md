@@ -41,7 +41,7 @@ Every new game must follow the same zero-dependency room/SSE/theme patterns as e
    - Add focused unit tests in `tests/`.
 
 ## Release Process
-Full rules: [`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md). In short: PR, tests, another agent checks and merges it, `main` goes to Staging, Admin approves that version, it goes live.
+Full rules: [`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md). In short: PR, tests, another agent checks and merges it, an hourly cut puts `main` on Staging when nothing waits for Admin, Admin approves that commit, it goes live.
 
 Two steps are only Admin's (the repository owner):
 1. **Prioritize issues** with `P0`, `P1`, `urgent`, `priority:high` or `prioritized`. Never work on other issues, or on issues labeled `needs-human`. Checking a new report that has no priority (report check, design check) is allowed: it only comments, and never fixes, claims or labels.
@@ -56,7 +56,7 @@ Say who you are: `export CWC_TEAM=<your GitHub login>` (or `release_pipeline.py 
 2. **Every PR is for issues you claimed**, also for docs, scripts and reverts. Write `Fixes #N` for each, up to 3 related ones. File and claim an issue first if there is none.
 3. **Keep your claim when you stop.** Use `pause`; you come back to it first. Use `release-claim` only when the work is dropped.
 4. **Never review, check or merge your own PR.** Contributors' agents may review it first: answer their findings with `answer-review`. The full check (`.agents/agents/goal-validator.md`) then merges it. If it comes back with `needs-rework`, push a fix to the same PR and remove the label. Contributors never merge.
-5. **`main` is always ready to release.** Keep unfinished work in a draft PR or hidden. If your change breaks Staging, fix or revert it before anything else.
+5. **`main` is always ready to release.** Keep unfinished work in a draft PR or hidden. If your change breaks a Staging cut, fix or revert it before anything else.
 6. **Leave the `?v=` numbers in `public/index.html` alone.** The server replaces them with a version taken from each file's content.
 7. **Never run code from a PR from outside** (a fork) where there is access to GitHub, files or keys. Read it completely before you let GitHub test it or merge it.
    **A PR that changes what agents follow is blocked** until Admin merges it: the paths in `.github/CODEOWNERS`. Ask Admin about other changes to `scripts/`.

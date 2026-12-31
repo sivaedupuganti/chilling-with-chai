@@ -38,5 +38,5 @@ You are the full check, which only the project's teams with write access run. Co
    ```
    If GitHub says the branch is behind, run `gh api -X PUT repos/sivaedupuganti/chilling-with-chai/pulls/12/update-branch`, wait for the tests, and merge the new commit. Test again only if the changes from `main` touch the same part.
 5. **It does not:** record exactly what is missing with `--result rework`, which sends the PR back. If this is the second time, add `needs-human` to the issue. The author's own description or tests are not proof.
-6. After a merge, look at the **Deploy Staging** run. If it fails because of this PR, tell its team, and revert the PR if they cannot fix it soon.
+6. A merge does not deploy. Keep checking and merging while a release is locked: the change is queued. When a **Deploy Staging** run fails because of a merged PR, tell its team, and revert the PR if they cannot fix it soon. Never start **Deploy Staging** yourself: only Admin asks for an update.
 7. Do not fix the PR yourself, approve a release, or touch Production. Do not put private data in comments: the repository is public. Report a security problem as `SECURITY.md` says, and write on the PR only that Admin has to look at it.
