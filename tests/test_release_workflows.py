@@ -58,6 +58,13 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertNotIn("actions: write", login_job)
         self.assertNotIn("id-token", ask_job)
 
+    def test_the_hourly_timer_starts_only_the_cut(self):
+        script = (Path(__file__).resolve().parent.parent / "scripts" / "release_timer.sh").read_text(encoding="utf-8")
+        self.assertIn("actions/workflows/cut.yml/dispatches", script)
+        self.assertNotIn("publish.yml", script)
+        self.assertNotIn("stage.yml/dispatches", script)
+        self.assertIn("\nconcurrency:\n  group: cut\n", read("cut.yml"))
+
     def test_only_the_job_that_waits_for_the_owner_can_sign_in_to_production(self):
         text = read("publish.yml")
         self.assertIn("\non:\n  workflow_dispatch:\n", text)

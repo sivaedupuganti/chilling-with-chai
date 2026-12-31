@@ -9,7 +9,7 @@ How a change goes from an issue to the live site, with several teams working at 
 3. **Prioritize and claim.** Admin prioritizes issues in the [admin view](https://chillinwithchai.fun/admin#releases). A team or contributor claims one, so nobody else works on it.
 4. **PR.** It says `Fixes #N` for each issue it fixes. GitHub runs the unit tests and plays every game (`tests.yml`).
 5. **Check and merge.** Another agent, never the one that wrote it, reviews the code, runs the PR's version where it may, makes any other checks it can, writes down what it tried, and merges it. A PR that passes is merged without asking Admin, also when it changes how the site looks, except for the ones only Admin merges ([Rules](#rules)). The full check starts as soon as the PR is ready (`pending.yml`). An hourly run picks up the rest, including PRs from forks, which are read and never run. Contributors' agents may review a ready PR too, and only comment. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
-6. **Cut.** Staging holds one locked release at a time. Every hour, if no release waits for Admin and the app has changed, the latest `main` is cut: it goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) and every game is played there end to end (`cut.yml` starts `stage.yml`). Changes to documents or agent instructions alone are not cut.
+6. **Cut.** Staging holds one locked release at a time. Every hour, if no release waits for Admin and the app has changed, the latest `main` is cut: it goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) and every game is played there end to end (`cut.yml` starts `stage.yml`). [Google Cloud Scheduler](#the-hourly-timer) starts `cut.yml`. Changes to documents or agent instructions alone are not cut.
 7. **Evidence.** [`staging-tester.md`](../.agents/agents/staging-tester.md) makes one private page for that commit: the end-to-end results, then before and after for each issue in the release, each marked pass, fail or not tested. The result also goes on each issue in text. A fail becomes a new issue and does not block the approval.
 8. **Approval.** GitHub asks Admin to approve that commit, and names the issues it fixes. Admin approves or rejects it on GitHub or in the GitHub mobile app. Merges go on meanwhile and are queued for the next release.
 9. **Production.** The build that passed on Staging goes live (`publish.yml`).
@@ -38,7 +38,7 @@ Every job that runs on a schedule, and what it does. A job does nothing when not
 | **Check new reports** | Hourly, at :05 | Checks up to three new issues (report or design check). It only comments |
 | **Pending work** (`pending.yml`, run by GitHub) | Hourly, at :07 and :37, and when something changes | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work) and starts the check of a ready PR |
 | **Fix issues** (Team Masala) | Every 2 hours, at :18 | Claims prioritized issues and opens PRs |
-| **Cut** (`cut.yml`, run by GitHub) | Hourly, at :23. GitHub's timer can be late | Puts `main` on Staging when no release waits and the app changed |
+| **Cut** (`cut.yml`, run by GitHub) | Hourly, at :23, started by [Google Cloud Scheduler](#the-hourly-timer) | Puts `main` on Staging when no release waits and the app changed |
 | **Staging tester** | Hourly, at :35 | Tests a new release before and after, and sends Admin the report |
 | **Check a PR** | As soon as a PR is ready | The full check, and the merge |
 | **Backup PR check** | Hourly, at :48 | Catches any PR that was not checked when it became ready |
@@ -55,6 +55,18 @@ Every job that runs on a schedule, and what it does. A job does nothing when not
 | **Security review** ([`security-reviewer.md`](../.agents/agents/security-reviewer.md)) | Every 3.5 days, no fixed time | Reports privately to Admin. It is listed on the page of pending work when due |
 
 Except for the jobs GitHub runs, these are run by the project's agents. A change to a job or its time changes this section in the same PR.
+
+## The hourly timer
+
+GitHub does not start scheduled workflows reliably, so a Google Cloud Scheduler job (`release-cut`) starts `cut.yml` every hour. GitHub's own timer stays as a backup.
+
+Admin sets it up once:
+
+1. On GitHub, make a [fine-grained token](https://github.com/settings/personal-access-tokens/new): only this repository, **Actions: Read and write** and nothing else, expiring in a year or less.
+2. On a computer signed in to Google Cloud, run `./scripts/release_timer.sh` and paste the token.
+3. Check that a new run of [the cut](https://github.com/sivaedupuganti/chilling-with-chai/actions/workflows/cut.yml) appears.
+
+When the token expires, the job fails and releases wait for GitHub's timer: repeat the steps. The token can start, cancel and delete workflow runs, which includes **Update release**, but it cannot approve a release. People with access to the Google Cloud project can read it from the job. To stop the timer: `gcloud scheduler jobs pause release-cut --location us-central1 --project great-minds-party-8472`.
 
 ## The admin view
 
