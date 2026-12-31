@@ -15,7 +15,9 @@ import re
 import time
 from typing import Dict, List, Optional, Tuple
 
+from server.hidden_artist_bank import HIDDEN_ARTIST_PACKS, HIDDEN_ARTIST_WORDS
 from server.security import check_kids_friendly
+from server.spell_fix import is_known_english_word
 
 TEMPLATE = "hidden-artist"
 STEP_PICK = "pick"
@@ -42,6 +44,27 @@ MAX_STROKES = 120
 MAX_POINTS_PER_CHUNK = 300
 MAX_POINTS_PER_ROUND = 3600
 MAX_GUESS_LENGTH = 36
+MAX_GUESSES_PER_PLAYER = 60
+
+# Equivalent names for the same drawing.
+ANSWER_EQUIVALENTS = (
+    ("airplane", "aeroplane"),
+    ("bicycle", "bike"),
+    ("donut", "doughnut"),
+    ("elevator", "lift"),
+    ("ladybug", "ladybird"),
+    ("mailbox", "letterbox"),
+    ("present", "gift"),
+    ("saree", "sari"),
+    ("sofa", "couch"),
+    ("stroller", "pushchair"),
+    ("tv", "television"),
+)
+ANSWER_ALIASES = {
+    word: tuple(alias for alias in group if alias != word)
+    for group in ANSWER_EQUIVALENTS
+    for word in group
+}
 MAX_FEED_ITEMS = 10
 MAX_ARTIST_BONUS = 10
 GUESS_BASE_POINTS = 4
@@ -80,6 +103,7 @@ def new_state() -> Dict:
         "strokeSeq": 0,
         "pointCount": 0,
         "guessFeed": [],
+        "guessHistory": {},
         "solvedIds": [],
         "lastFeedback": {},
         "roundPoints": {},
@@ -229,6 +253,40 @@ def _damerau_levenshtein(a: str, b: str, limit: int = 2) -> int:
         prev_prev = prev
         prev = cur
     return prev[-1]
+
+
+_DRAWABLE_WORDS = frozenset(
+    _normalize_guess(card["word"])
+    for cards in (HIDDEN_ARTIST_WORDS, *HIDDEN_ARTIST_PACKS.values())
+    for card in cards
+)
+
+
+def _matches_close_answer(guess: str, word: str) -> bool:
+    guess = _normalize_guess(guess)
+    word = _normalize_guess(word)
+    if guess in ANSWER_ALIASES.get(word, ()):
+        return True
+    if len(word) < 5 or len(guess) < 4 or guess in _DRAWABLE_WORDS:
+        return False
+    # Keep simple plural variants. For other edits, check the changed word
+    # in the bundled vocabulary so a different word does not score as a typo.
+    if " " not in guess and " " not in word and (guess == word + "s" or word == guess + "s"):
+        return True
+    guess_words = guess.split()
+    answer_words = word.split()
+    if len(guess_words) != len(answer_words):
+        return False
+    edits = [(g, a) for g, a in zip(guess_words, answer_words) if g != a]
+    if len(edits) != 1:
+        return False
+    guessed, answer = edits[0]
+    # Substitutions still receive the private hint.
+    return (
+        (len(guessed) != len(answer) or sorted(guessed) == sorted(answer))
+        and _damerau_levenshtein(guessed, answer, limit=1) == 1
+        and not is_known_english_word(guessed)
+    )
 
 
 def _word_bases(word: str) -> set:
@@ -428,6 +486,7 @@ def _reset_round_draw_state(room: Dict, state: Dict) -> None:
     state["strokeSeq"] = int(state.get("strokeSeq") or 0) + 1
     state["pointCount"] = 0
     state["guessFeed"] = []
+    state["guessHistory"] = {}
     state["solvedIds"] = []
     state["lastFeedback"] = {}
     state["roundPoints"] = {}
@@ -684,6 +743,39 @@ def _guesser_points(room: Dict, state: Dict) -> int:
     return (10, 8, 6)[order] if order < 3 else 5
 
 
+def _award_solve(room: Dict, state: Dict, player: Dict, points: int) -> None:
+    pid = player["id"]
+    state["solvedIds"].append(pid)
+    player["locked"] = True
+    player["answer"] = ""  # The secret word never goes in player.answer.
+    player["score"] = int(player.get("score") or 0) + points
+    player["lastDelta"] = points
+    round_points = state.setdefault("roundPoints", {})
+    round_points[pid] = points
+
+    total_guessers = max(1, int(state.get("roundGuesserCount") or 1))
+    new_bonus = min(MAX_ARTIST_BONUS, max(1, int(MAX_ARTIST_BONUS * len(state["solvedIds"]) / total_guessers + 0.5)))
+    delta = new_bonus - int(state.get("artistPoints") or 0)
+    artist = next((p for p in room["players"] if p["id"] == state["artistId"]), None)
+    if artist and delta > 0:
+        artist["score"] = int(artist.get("score") or 0) + delta
+        artist["lastDelta"] = new_bonus
+        round_points[artist["id"]] = new_bonus
+    state["artistPoints"] = new_bonus
+
+
+def _remember_guess(state: Dict, player: Dict, seq: int, text: str, correct: bool) -> None:
+    history = state.setdefault("guessHistory", {}).setdefault(player["id"], {
+        "playerId": player["id"],
+        "name": player["name"],
+        "guesses": [],
+    })
+    guesses = history["guesses"]
+    guesses.append({"seq": seq, "text": text, "status": "correct" if correct else "missed"})
+    if len(guesses) > MAX_GUESSES_PER_PLAYER:
+        del guesses[0]
+
+
 def submit_guess(room: Dict, player: Dict, raw_guess: str) -> Tuple[bool, str, bool]:
     """Handle one guess. Returns (accepted, outcome, is_public_broadcast)."""
     state = room.get("hiddenArtist")
@@ -695,38 +787,29 @@ def submit_guess(room: Dict, player: Dict, raw_guess: str) -> Tuple[bool, str, b
     if not clean:
         return False, "", False
 
-    seq_prev = int((state["lastFeedback"].get(player["id"]) or {}).get("seq") or 0)
-    seq = seq_prev + 1
-    outcome = classify_guess(clean, state["secretWord"])
+    previous_feedback = state["lastFeedback"].get(player["id"]) or {}
+    previous_guesses = (state.get("guessHistory") or {}).get(player["id"], {}).get("guesses", [])
+    last_saved_seq = previous_guesses[-1]["seq"] if previous_guesses else 0
+    seq = max(int(previous_feedback.get("seq") or 0), last_saved_seq) + 1
+    word = state["secretWord"]
+    outcome = classify_guess(clean, word)
+    safe, _reason = check_kids_friendly(clean)
+    if safe and room["settings"].get("acceptCloseAnswers", True) and _matches_close_answer(clean, word):
+        outcome = "correct"
+    if safe:
+        _remember_guess(state, player, seq, clean, outcome == "correct")
     now = _now_ms()
 
     if outcome == "correct":
         pts = _guesser_points(room, state)
-        state["solvedIds"].append(player["id"])
-        player["locked"] = True
-        player["answer"] = ""  # Never store or leak secret word in player.answer during writing.
-        player["score"] = int(player.get("score") or 0) + pts
-        player["lastDelta"] = pts
+        _award_solve(room, state, player, pts)
         player["answeredAtMs"] = now
-        round_pts = state.setdefault("roundPoints", {})
-        round_pts[player["id"]] = int(round_pts.get(player["id"]) or 0) + pts
         state["lastFeedback"][player["id"]] = {
             "status": "correct",
             "points": pts,
             "guess": "",
             "seq": seq,
         }
-        # Recompute artist bonus incrementally (scaled fairly for 3..40 players, capped at 10).
-        solved = len(state["solvedIds"])
-        total_guessers = max(1, int(state.get("roundGuesserCount") or 1))
-        new_artist_pts = min(MAX_ARTIST_BONUS, max(1, int((MAX_ARTIST_BONUS * solved) / total_guessers + 0.5)))
-        delta = new_artist_pts - int(state.get("artistPoints") or 0)
-        artist = next((p for p in room["players"] if p["id"] == state["artistId"]), None)
-        if artist and delta > 0:
-            artist["score"] = int(artist.get("score") or 0) + delta
-            artist["lastDelta"] = new_artist_pts
-            round_pts[artist["id"]] = int(round_pts.get(artist["id"]) or 0) + delta
-        state["artistPoints"] = new_artist_pts
 
         feed = state.setdefault("guessFeed", [])
         feed.append({
@@ -760,8 +843,8 @@ def submit_guess(room: Dict, player: Dict, raw_guess: str) -> Tuple[bool, str, b
         "guess": clean,
         "seq": seq,
     }
-    safe, _reason = check_kids_friendly(clean)
-    is_public = safe and not _contains_secret_word(clean, state["secretWord"])
+    equivalent_words = (word, *ANSWER_ALIASES.get(_normalize_guess(word), ()))
+    is_public = safe and not any(_contains_secret_word(clean, target) for target in equivalent_words)
     if is_public:
         feed = state.setdefault("guessFeed", [])
         feed.append({
@@ -792,10 +875,7 @@ def all_guessers_solved(room: Dict) -> bool:
     return all(p["id"] in solved for p in connected_guessers)
 
 
-def finish_round(room: Dict) -> bool:
-    state = room.get("hiddenArtist")
-    if not state or state["step"] != STEP_DRAW:
-        return False
+def _round_result(room: Dict, state: Dict) -> Dict:
     names = {p["id"]: p for p in room["players"]}
     solved_entries = []
     for pid in state.get("solvedIds") or []:
@@ -807,7 +887,7 @@ def finish_round(room: Dict) -> bool:
                 "color": p["color"],
                 "points": int(p.get("lastDelta") or 0),
             })
-    state["result"] = {
+    return {
         "word": state["secretWord"],
         "artistId": state["artistId"],
         "artistName": names[state["artistId"]]["name"] if state["artistId"] in names else "",
@@ -816,8 +896,33 @@ def finish_round(room: Dict) -> bool:
         "totalGuessers": int(state.get("roundGuesserCount") or 0),
         "solved": solved_entries,
     }
+
+
+def finish_round(room: Dict) -> bool:
+    state = room.get("hiddenArtist")
+    if not state or state["step"] != STEP_DRAW:
+        return False
+    state["result"] = _round_result(room, state)
     state["wordChoices"] = []
     room["roundEndsAt"] = None
+    room["updatedAt"] = _now_ms()
+    return True
+
+
+def count_guess(room: Dict, player_id: str, seq: int, round_number: int) -> bool:
+    state = room.get("hiddenArtist")
+    if not state or room["phase"] not in ("scored", "reveal") or room["round"] != round_number:
+        return False
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player or player_id in state["solvedIds"] or player_id == state["artistId"]:
+        return False
+    history = (state.get("guessHistory") or {}).get(player_id, {})
+    entry = next((g for g in history.get("guesses", []) if g["seq"] == seq), None)
+    if not entry or entry["status"] != "missed":
+        return False
+    entry["status"] = "counted"
+    _award_solve(room, state, player, GUESS_BASE_POINTS)
+    state["result"] = _round_result(room, state)
     room["updatedAt"] = _now_ms()
     return True
 
@@ -915,4 +1020,9 @@ def serialize_for_client(room: Dict, viewer_id: str, writing: bool) -> Dict:
         "myFeedback": dict(state["lastFeedback"][viewer_id]) if viewer_id in state.get("lastFeedback", {}) else None,
         "artistPoints": int(state.get("artistPoints") or 0),
         "result": None if writing else state.get("result"),
+        "guessHistory": (
+            list((state.get("guessHistory") or {}).values())
+            if not writing and state.get("result")
+            else []
+        ),
     }

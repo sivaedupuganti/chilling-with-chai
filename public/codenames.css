@@ -946,3 +946,8 @@ html[data-theme="dark"] .cn-leg-assassin {
   color: #fecaca;
   border: 1px solid #475569;
 }
+
+/* On a player's screen the buttons come first, so keep the two teams level (#254). */
+.cn-lobby--player .cn-role-btns {
+  margin-top: 0;
+}

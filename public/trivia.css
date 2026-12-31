@@ -1,6 +1,14 @@
 /* =========================================================
    Trivia & Prompt Vote UI
    ========================================================= */
+.trivia-question-text {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 3.2vw, 2.1rem);
+  font-weight: 900;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
 .trivia-options {
   width: 100%;
   max-width: 720px;
@@ -11,6 +19,7 @@
 
 .trivia-btn {
   appearance: none;
+  min-width: 0;
   border: 1.5px solid var(--border);
   background: var(--surface);
   color: var(--ink);
@@ -26,6 +35,11 @@
   gap: 12px;
   box-shadow: var(--shadow-xs);
   transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.trivia-option-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .trivia-btn:hover {
@@ -299,5 +313,138 @@ html[data-theme="dark"] .vote-status {
   .host-audio-card.needs-tap #btn-host-audio-play {
     animation: none;
     box-shadow: 0 0 0 4px var(--tint-border);
+  }
+}
+
+/* =========================================================
+   Team Blitz (Compact Phone-First Rapid-Fire Layout)
+   ========================================================= */
+.view-root:has(> .stage-stack--blitz) {
+  justify-content: flex-start;
+  padding-top: clamp(10px, 2vw, 28px);
+  padding-bottom: clamp(12px, 2vw, 24px);
+}
+
+.stage-stack--blitz {
+  gap: 10px;
+}
+
+.stage-stack--blitz .blitz-hud {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+}
+
+.stage-stack--blitz .blitz-team {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.stage-stack--blitz .blitz-score {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.stage-stack--blitz .blitz-score-unit {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.stage-stack--blitz .blitz-timer {
+  flex: 1;
+  min-width: 56px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stage-stack--blitz .blitz-timer .timer-bar {
+  height: 6px;
+}
+
+.stage-stack--blitz .blitz-timer .timer-num {
+  font-size: 1.05rem;
+  min-width: 34px;
+}
+
+.stage-stack--blitz .cue-card-flag {
+  padding: clamp(12px, 2.2vw, 24px) clamp(14px, 3vw, 32px);
+  border-radius: var(--radius-lg);
+}
+
+.stage-stack--blitz .trivia-question-text {
+  font-size: clamp(1.12rem, 3vw, 1.9rem);
+}
+
+.stage-stack--blitz .trivia-options {
+  gap: 8px;
+}
+
+.stage-stack--blitz .trivia-btn {
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 0.96rem;
+  line-height: 1.25;
+  gap: 10px;
+}
+
+.stage-stack--blitz .trivia-letter {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+}
+
+.stage-stack--blitz .blitz-result {
+  width: 100%;
+  max-width: 720px;
+  text-align: center;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.blitz-wait-note {
+  width: 100%;
+  max-width: 720px;
+  text-align: center;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+@media (max-width: 360px) {
+  .stage-stack--blitz .blitz-hud {
+    gap: 8px;
+    padding: 6px 10px;
   }
 }

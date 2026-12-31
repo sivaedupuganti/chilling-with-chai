@@ -44,6 +44,18 @@ function renderCodenamesLobby(room) {
       <span><strong>Team setup (min 4 players):</strong> Each team needs at least <strong>1 Spymaster</strong> and <strong>1 Operative</strong> to start.</span>
     </div>
   `;
+  const redRoleBtns = me
+            ? `<div class="cn-role-btns">
+                 <button class="btn btn-sm ${me.team === "red" && me.cnRole === "spymaster" ? "btn-red-solid" : "btn-ghost"}" data-cn-team="red" data-cn-role="spymaster">🔑 Be Red Spymaster</button>
+                 <button class="btn btn-sm ${me.team === "red" && me.cnRole !== "spymaster" ? "btn-red-solid" : "btn-ghost"}" data-cn-team="red" data-cn-role="operative">👥 Join Red Team</button>
+               </div>`
+            : "";
+  const blueRoleBtns = me
+            ? `<div class="cn-role-btns">
+                 <button class="btn btn-sm ${me.team === "blue" && me.cnRole === "spymaster" ? "btn-blue-solid" : "btn-ghost"}" data-cn-team="blue" data-cn-role="spymaster">🔑 Be Blue Spymaster</button>
+                 <button class="btn btn-sm ${me.team === "blue" && me.cnRole !== "spymaster" ? "btn-blue-solid" : "btn-ghost"}" data-cn-team="blue" data-cn-role="operative">👥 Join Blue Team</button>
+               </div>`
+            : "";
   const teams = `
     <div class="cn-teams-grid">
       <div class="panel-card cn-team-card cn-team-red">
@@ -51,6 +63,7 @@ function renderCodenamesLobby(room) {
           <h3>🔴 Red Team${isTelugu ? ` <span class="cn-te-sub">ఎరుపు జట్టు</span>` : ""}</h3>
           <span class="cn-count-pill">${redPlayers.length}</span>
         </div>
+        ${room.isHost ? "" : redRoleBtns}
         <div class="cn-role-section">
           <div class="cn-role-label">🔑 Spymaster (Clue-Giver)</div>
           <div class="players-grid">${redSpy.length ? redSpy.map(renderMember).join("") : `<div class="cn-empty-slot">No Spymaster yet</div>`}</div>
@@ -59,14 +72,7 @@ function renderCodenamesLobby(room) {
           <div class="cn-role-label">👥 Operatives (Guessers)</div>
           <div class="players-grid">${redOps.length ? redOps.map(renderMember).join("") : `<div class="cn-empty-slot">No operatives yet</div>`}</div>
         </div>
-        ${
-          me
-            ? `<div class="cn-role-btns">
-                 <button class="btn btn-sm ${me.team === "red" && me.cnRole === "spymaster" ? "btn-red-solid" : "btn-ghost"}" data-cn-team="red" data-cn-role="spymaster">🔑 Be Red Spymaster</button>
-                 <button class="btn btn-sm ${me.team === "red" && me.cnRole !== "spymaster" ? "btn-red-solid" : "btn-ghost"}" data-cn-team="red" data-cn-role="operative">👥 Join Red Team</button>
-               </div>`
-            : ""
-        }
+        ${room.isHost ? redRoleBtns : ""}
       </div>
 
       <div class="panel-card cn-team-card cn-team-blue">
@@ -74,6 +80,7 @@ function renderCodenamesLobby(room) {
           <h3>🔵 Blue Team${isTelugu ? ` <span class="cn-te-sub">నీలం జట్టు</span>` : ""}</h3>
           <span class="cn-count-pill">${bluePlayers.length}</span>
         </div>
+        ${room.isHost ? "" : blueRoleBtns}
         <div class="cn-role-section">
           <div class="cn-role-label">🔑 Spymaster (Clue-Giver)</div>
           <div class="players-grid">${blueSpy.length ? blueSpy.map(renderMember).join("") : `<div class="cn-empty-slot">No Spymaster yet</div>`}</div>
@@ -82,14 +89,7 @@ function renderCodenamesLobby(room) {
           <div class="cn-role-label">👥 Operatives (Guessers)</div>
           <div class="players-grid">${blueOps.length ? blueOps.map(renderMember).join("") : `<div class="cn-empty-slot">No operatives yet</div>`}</div>
         </div>
-        ${
-          me
-            ? `<div class="cn-role-btns">
-                 <button class="btn btn-sm ${me.team === "blue" && me.cnRole === "spymaster" ? "btn-blue-solid" : "btn-ghost"}" data-cn-team="blue" data-cn-role="spymaster">🔑 Be Blue Spymaster</button>
-                 <button class="btn btn-sm ${me.team === "blue" && me.cnRole !== "spymaster" ? "btn-blue-solid" : "btn-ghost"}" data-cn-team="blue" data-cn-role="operative">👥 Join Blue Team</button>
-               </div>`
-            : ""
-        }
+        ${room.isHost ? blueRoleBtns : ""}
       </div>
     </div>
   `;
@@ -107,41 +107,34 @@ function renderCodenamesLobby(room) {
 
   const joinUrl = buildJoinUrl(room.code);
   const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 170) : "";
+  const myStep = canStart ? "Waiting for the host to start" : "Pick your team and role";
   return `
     <section class="cn-lobby cn-lobby--player">
-      <div class="cn-lobby-top">
-        <div class="panel-card cn-join-card">
-          <div class="qr-box">${qrSvg}</div>
-          <div class="qr-label">Scan QR or enter code</div>
-          <div class="room-code-big">${esc(room.code)}</div>
-          ${renderShareLinkBlock(room)}
-          <div class="join-hint">Each player should join on their phone so the <strong>Spymaster</strong> gets a private key grid!</div>
+      <div class="panel-card cn-header-card">
+        <div class="cn-brand-row">
+          <span class="cn-emoji">${esc(room.gameIcon || "🕵️")}</span>
+          <div>
+            <h2>${esc(room.gameTitle || (isTelugu ? "తెలుగు Code Rush" : "Code Rush"))}</h2>
+            ${me ? `<p>You're in, <strong>${esc(me.name)}</strong>!</p>` : ""}
+          </div>
         </div>
-
-        <div class="panel-card cn-header-card">
-          <div class="cn-brand-row">
-            <span class="cn-emoji">${esc(room.gameIcon || "🕵️")}</span>
-            <div>
-              <h2>${esc(room.gameTitle || (isTelugu ? "తెలుగు Code Rush" : "Code Rush"))}</h2>
-              <p>${esc(room.gameTagline || "Two teams, separate Spymaster & Team views!")}</p>
-            </div>
-          </div>
-          ${rules}
-          ${renderHostJoinCta(
-            me,
-            "Enter your name to play on this device and pick a team below. (Spymasters should use their own phone to keep the key private.)"
-          )}
-          <div class="cn-lobby-actions">
-            <div class="lobby-waiting-status">
-              <span class="join-link-live-dot" aria-hidden="true"></span>
-              <span>${canStart ? "All teams ready — waiting for host to start…" : `${esc(startBlockReason)} — pick your team &amp; role below`}</span>
-            </div>
-          </div>
+        ${me ? "" : renderHostJoinCta(me, "Enter your name, then pick a team. Spymasters need their own phone.")}
+        <div class="lobby-waiting-status">
+          <span class="join-link-live-dot" aria-hidden="true"></span>
+          <span>${me ? myStep : "Join to pick a team"}${canStart ? "" : `. ${esc(startBlockReason)}`}</span>
         </div>
       </div>
 
-      ${typeof renderLobbyHowto === "function" ? renderLobbyHowto(room) : ""}
       ${teams}
+      ${typeof renderLobbyHowto === "function" ? renderLobbyHowto(room) : ""}
+
+      <div class="panel-card cn-join-card">
+        <div class="qr-box">${qrSvg}</div>
+        <div class="qr-label">Scan QR or enter code</div>
+        <div class="room-code-big">${esc(room.code)}</div>
+        ${renderShareLinkBlock(room)}
+        ${rules}
+      </div>
     </section>
   `;
 }

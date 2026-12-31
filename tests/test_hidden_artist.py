@@ -111,6 +111,7 @@ class TestHiddenArtist(unittest.TestCase):
         room["hiddenArtist"]["step"] = hidden_artist.STEP_DRAW
         room["roundEndsAt"] = hidden_artist._now_ms() + 45000
 
+        room["settings"]["acceptCloseAnswers"] = False
         ok, outcome, is_pub = hidden_artist.submit_guess(room, guessers[0], "Elephnt")
         self.assertTrue(ok)
         self.assertEqual(outcome, "almost")
@@ -136,6 +137,116 @@ class TestHiddenArtist(unittest.TestCase):
         self.assertTrue(all_active_players_locked(room))
         artist_player = next(p for p in room["players"] if p["id"] == artist)
         self.assertEqual(artist_player["lastDelta"], 10)
+
+    def test_close_answers_and_reveal_only_history(self):
+        room = new_room(players=4)
+        state = room["hiddenArtist"]
+        artist = state["artistId"]
+        first, second, third = [p for p in room["players"] if p["id"] != artist]
+        hidden_artist.pick_word(room, artist, 0)
+        state["secretWord"] = "Airplane"
+
+        self.assertEqual(hidden_artist.submit_guess(room, first, "A bicycle")[1], "wrong")
+        self.assertEqual(hidden_artist.submit_guess(room, first, "Aeroplane")[1], "correct")
+        self.assertEqual(hidden_artist.submit_guess(room, second, "Airplnae")[1], "correct")
+        self.assertEqual(hidden_artist.submit_guess(room, third, "Airplaze")[1], "almost")
+        self.assertEqual(hidden_artist.submit_guess(room, third, "fuck")[1], "wrong")
+
+        for viewer in ("tv", artist, first["id"], third["id"]):
+            self.assertEqual(serialize_room_for_client(room, viewer)["hiddenArtist"]["guessHistory"], [])
+        self.assertNotIn("Aeroplane", json.dumps(serialize_room_for_client(room, third["id"])))
+        enter_reveal(room)
+        history = serialize_room_for_client(room, "tv")["hiddenArtist"]["guessHistory"]
+        self.assertEqual(
+            {group["playerId"]: [(g["text"], g["status"]) for g in group["guesses"]] for group in history},
+            {
+                first["id"]: [("A bicycle", "missed"), ("Aeroplane", "correct")],
+                second["id"]: [("Airplnae", "correct")],
+                third["id"]: [("Airplaze", "missed")],
+            },
+        )
+
+    def test_close_answer_edit_does_not_score_another_word(self):
+        for word, guess in (
+            ("Coral", "coal"),
+            ("Sword", "word"),
+            ("Glove", "love"),
+            ("Monkey", "money"),
+            ("Coral Reef", "coal reef"),
+        ):
+            with self.subTest(word=word, guess=guess):
+                room = new_room(players=3)
+                state = room["hiddenArtist"]
+                artist = state["artistId"]
+                guesser = next(p for p in room["players"] if p["id"] != artist)
+                hidden_artist.pick_word(room, artist, 0)
+                state["secretWord"] = word
+
+                self.assertNotEqual(hidden_artist.submit_guess(room, guesser, guess)[1], "correct")
+                self.assertEqual(guesser["score"], 0)
+                self.assertEqual(state["solvedIds"], [])
+
+    def test_close_answer_accepts_typos_and_simple_plurals(self):
+        for guess, word in (
+            ("airplnae", "Airplane"),
+            ("airplan", "Airplane"),
+            ("airplaane", "Airplane"),
+            ("airplanes", "Airplane"),
+            ("ice crem", "Ice Cream"),
+        ):
+            with self.subTest(guess=guess, word=word):
+                self.assertTrue(hidden_artist._matches_close_answer(guess, word))
+
+    def test_only_host_can_count_current_round_guess_once(self):
+        host, artist, guesser, other = ("ha-count-host-identity", "ha-count-artist-identity",
+                                        "ha-count-guesser-identity", "ha-count-other-identity")
+
+        def act(kind, caller=host, **extra):
+            return app_mod.handle_action({"type": kind, "code": code, "clientId": caller, **extra})
+
+        status, created = app_mod.handle_action({
+            "type": "create_room", "gameId": "hidden-artist", "clientId": host, "testRoom": True,
+        })
+        self.assertEqual(status, 200)
+        code = created["code"]
+        self.addCleanup(app_mod.rooms.pop, code, None)
+        for player in (artist, guesser, other, "ha-count-fourth-identity"):
+            self.assertEqual(act("join_room", player, name=player[:18])[0], 200)
+        self.assertEqual(act("update_settings", acceptCloseAnswers=False)[0], 200)
+        self.assertEqual(act("start_game")[0], 200)
+        self.assertEqual(act("ha_pick_word", artist, index=0)[0], 200)
+        state = app_mod.rooms[code]["hiddenArtist"]
+        state["secretWord"] = "Sofa"
+        self.assertNotEqual(act("submit_answer", guesser, answer="Couch")[1]["outcome"], "correct")
+        self.assertEqual(act("ha_count_guess", playerId=guesser, guessSeq=1, round=1)[0], 200)
+        self.assertEqual(state["solvedIds"], [])
+        self.assertEqual(act("leave_room", guesser)[0], 200)
+        self.assertEqual(act("join_room", guesser, name="Returning player")[0], 200)
+        status, reply = act("submit_answer", guesser, answer="Settee")
+        self.assertEqual(status, 200, reply)
+        self.assertIn(reply.get("outcome"), ("almost", "wrong"), reply)
+        self.assertEqual(act("reveal_now")[0], 200)
+        history = act("rejoin")[1]["room"]["hiddenArtist"]["guessHistory"]
+        public_id = history[0]["playerId"]
+        self.assertNotEqual(public_id, guesser)
+
+        self.assertEqual([guess["seq"] for guess in history[0]["guesses"]], [1, 2])
+        guess = {"playerId": public_id, "guessSeq": 2, "round": 1}
+        self.assertEqual(act("ha_count_guess", other, **guess)[0], 403)
+        self.assertEqual(act("ha_count_guess", **{**guess, "round": 2})[0], 200)
+        self.assertEqual(state["solvedIds"], [])
+        for _ in range(2):
+            self.assertEqual(act("ha_count_guess", **guess)[0], 200)
+        reveal = act("rejoin", other)[1]["room"]
+        self.assertEqual(
+            [guess["status"] for guess in reveal["hiddenArtist"]["guessHistory"][0]["guesses"]],
+            ["missed", "counted"],
+        )
+        self.assertEqual(reveal["hiddenArtist"]["result"]["artistPoints"], 3)
+        self.assertEqual(reveal["hiddenArtist"]["result"]["solvedCount"], 1)
+        self.assertEqual(next(p["score"] for p in reveal["players"] if p["id"] == public_id), 4)
+        self.assertEqual(act("next_round")[0], 200)
+        self.assertEqual(state["guessHistory"], {})
 
     def test_classify_guess_multi_word_and_edges(self):
         self.assertEqual(hidden_artist.classify_guess("Ice Cream", "ice cream"), "correct")

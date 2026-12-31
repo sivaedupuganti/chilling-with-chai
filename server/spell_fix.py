@@ -1277,6 +1277,11 @@ class _SpellIndex:
 _INDEX = _SpellIndex()
 
 
+def is_known_english_word(word: str) -> bool:
+    """Check the game's bundled English vocabulary, including common inflections."""
+    return _INDEX.is_known_word(word)
+
+
 def _strip_accents(text: str) -> str:
     nfkd = unicodedata.normalize("NFKD", str(text or ""))
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch))

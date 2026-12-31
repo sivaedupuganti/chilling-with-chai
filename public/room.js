@@ -500,9 +500,12 @@ function renderWriting(room) {
   const totalCount = room.players.length;
   const showControls = room.isHost || !me;
   const template = room.template || "blank-slate";
+  const isLightning = template === "trivia" && Boolean(room.settings?.lightningMode);
 
   let promptHtml = "";
   let inputHtml = "";
+  let blitzHudHtml = "";
+  let blitzResultHtml = "";
 
   if (template === "blank-slate") {
     promptHtml = renderCueCard(room.currentPrompt, me ? (me.locked ? me.answer : state.draftAnswer) : "");
@@ -549,39 +552,52 @@ function renderWriting(room) {
     const activeTeam = room.activeTurnTeam || "";
     const activeMeta = TEAM_META[activeTeam];
     const s = room.settings || {};
-    const isLightning = Boolean(s.lightningMode);
-    const lStats = room.lightningTurnStats;
     const lLog = Array.isArray(room.lightningLog) ? room.lightningLog : [];
-    const turnBanner =
-      (s.alternatingTurns || isLightning) && activeMeta
-        ? `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:8px;">
-             <span class="tint-pill ${activeMeta.tint}" style="padding:6px 14px;border-radius:999px;font-weight:800;font-size:0.82rem;letter-spacing:0.04em;">
-               ${activeMeta.icon} ${activeMeta.label.toUpperCase()} TEAM'S ${isLightning ? "LIGHTNING " : ""}TURN
-             </span>
-             ${
-               isLightning && lStats
-                 ? `<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;font-size:0.82rem;font-weight:700;color:var(--ink-soft);">
-                      <span>✓ ${lStats.correct} right</span>
-                      <span>• ${lStats.answered} answered</span>
-                      <span>• +${lStats.points} pts</span>
-                      ${lStats.streak >= 2 ? `<span style="color:#d97706;">• 🔥 ${lStats.streak} streak</span>` : ""}
-                    </div>`
-                 : ""
-             }
-           </div>`
-        : "";
-    const lastFeedback =
-      isLightning && lLog.length
-        ? `<div class="tint-card ${lLog[0].correct ? "tint-green" : "tint-red"}" style="text-align:center;padding:6px 12px;margin-bottom:8px;border-radius:10px;font-size:0.82rem;font-weight:700;">
-             ${lLog[0].correct ? `✓ Correct! +${lLog[0].points} pts${lLog[0].streakBonus ? " 🔥 Streak!" : ""}` : `✗ Missed! Answer was: ${esc(lLog[0].rightAnswer || "")}`}
-           </div>`
-        : "";
-    promptHtml = `${turnBanner}${lastFeedback}${renderHostAudioCard(room, false)}<div class="cue-card cue-card-flag"><div class="cue-card-eyebrow">${esc(room.gameTitle)}</div>${flagHtml}<div style="font-family:var(--font-display); font-size:clamp(1.25rem,3.2vw,2.1rem); font-weight:900;">${esc(room.currentPrompt?.text || "")}</div></div>`;
+    const activeScore = activeTeam ? Number(room.teamScores?.[activeTeam] || 0) : 0;
+
+    if (isLightning) {
+      blitzHudHtml = `
+        <div class="blitz-hud">
+          ${activeMeta ? `<span class="blitz-team tint-pill ${activeMeta.tint}"><span aria-hidden="true">${activeMeta.icon}</span> ${esc(activeMeta.label)} Team</span>` : ""}
+          ${activeTeam ? `<span class="blitz-score">${activeScore} <span class="blitz-score-unit">pts</span></span>` : ""}
+          ${
+            room.roundEndsAt
+              ? `<div class="blitz-timer">
+                   <div class="timer-bar"><div id="timer-fill" class="timer-fill" style="width:100%"></div></div>
+                   <div id="timer-num" class="timer-num">${room.settings.timerSeconds}s</div>
+                 </div>`
+              : ""
+          }
+        </div>
+      `;
+      if (lLog.length) {
+        const lastItem = lLog[0];
+        const lastResultText = lastItem.correct
+          ? `✓ Right! +${lastItem.points} pts${lastItem.streakBonus ? " 🔥 Streak!" : ""}`
+          : `✗ Missed! It was ${esc(lastItem.rightAnswer || "")}`;
+        blitzResultHtml = `<div class="blitz-result tint-card ${lastItem.correct ? "tint-green" : "tint-red"}" role="status">${lastResultText}</div>`;
+      }
+      promptHtml = `${renderHostAudioCard(room, false)}<div class="cue-card cue-card-flag">${flagHtml}<div class="trivia-question-text">${esc(room.currentPrompt?.text || "")}</div></div>`;
+    } else {
+      const turnBanner =
+        s.alternatingTurns && activeMeta
+          ? `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:8px;">
+               <span class="tint-pill ${activeMeta.tint}" style="padding:6px 14px;border-radius:999px;font-weight:800;font-size:0.82rem;letter-spacing:0.04em;">
+                 ${activeMeta.icon} ${activeMeta.label.toUpperCase()} TEAM'S TURN
+               </span>
+             </div>`
+          : "";
+      promptHtml = `${turnBanner}${renderHostAudioCard(room, false)}<div class="cue-card cue-card-flag"><div class="cue-card-eyebrow">${esc(room.gameTitle)}</div>${flagHtml}<div class="trivia-question-text">${esc(room.currentPrompt?.text || "")}</div></div>`;
+    }
+
     const options = room.currentPrompt?.options || [];
     const isWrongTurn = Boolean(me && (s.alternatingTurns || isLightning) && activeTeam && me.team !== activeTeam);
     const isNotScribe = Boolean(me && s.scribeMode && me.teamRole !== "scribe");
     const teamScribe = me && s.scribeMode
       ? room.players.find((p) => p.team === me.team && p.teamRole === "scribe")
+      : null;
+    const activeScribe = s.scribeMode && activeTeam
+      ? room.players.find((p) => p.team === activeTeam && p.teamRole === "scribe")
       : null;
     if (me && !isWrongTurn && !isNotScribe) {
       inputHtml = `<div class="trivia-options">${options
@@ -589,23 +605,25 @@ function renderWriting(room) {
           (opt, idx) => `
           <button class="trivia-btn ${!isLightning && String(me.answer) === String(idx) ? "chosen" : ""}" data-trivia-idx="${idx}">
             <span class="trivia-letter">${"ABCD"[idx]}</span>
-            <span>${esc(opt)}</span>
+            <span class="trivia-option-text">${esc(opt)}</span>
           </button>
         `
         )
         .join("")}</div>`;
     } else {
       const waitMsg = isWrongTurn
-        ? `Waiting for ${activeMeta ? activeMeta.label : "active"} Team's ${isLightning ? "lightning " : ""}turn...`
+        ? isLightning
+          ? `Waiting for ${activeMeta ? activeMeta.label : "active"} Team${activeScribe ? ` (${esc(activeScribe.name)})` : ""}…`
+          : `Waiting for ${activeMeta ? activeMeta.label : "active"} Team's turn...`
         : isNotScribe
-        ? `Discuss with your team! Your Scribe (${teamScribe ? esc(teamScribe.name) : "assigned scribe"}) locks in the answer.`
+        ? `Discuss with your team! Your Scribe (${teamScribe ? esc(teamScribe.name) : "assigned scribe"}) is answering.`
         : "";
       inputHtml = `${
         waitMsg
-          ? `<div style="text-align:center;padding:10px 14px;margin-bottom:8px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border);color:var(--ink-soft);font-size:0.88rem;font-weight:600;">${waitMsg}</div>`
+          ? `<div class="blitz-wait-note">${waitMsg}</div>`
           : ""
       }<div class="trivia-options">${options
-        .map((opt, idx) => `<div class="trivia-btn" style="cursor:default;opacity:0.85;"><span class="trivia-letter">${"ABCD"[idx]}</span><span>${esc(opt)}</span></div>`)
+        .map((opt, idx) => `<div class="trivia-btn" style="cursor:default;opacity:0.85;"><span class="trivia-letter">${"ABCD"[idx]}</span><span class="trivia-option-text">${esc(opt)}</span></div>`)
         .join("")}</div>`;
     }
   }
@@ -614,21 +632,13 @@ function renderWriting(room) {
   const hostControlsHtml = showControls
     ? `<div class="host-controls${isLargeParty ? " host-controls-sticky" : ""}">
         <button id="btn-skip-prompt" class="btn btn-ghost">↻ Skip Card</button>
-        <button id="btn-reveal-now" class="btn btn-gold">${template === "prompt-vote" ? "Start Voting" : room.settings?.lightningMode ? "End Team Turn →" : "Reveal Answers Now"}</button>
+        <button id="btn-reveal-now" class="btn btn-gold">${template === "prompt-vote" ? "Start Voting" : isLightning ? "End Team Turn →" : "Reveal Answers Now"}</button>
       </div>`
     : "";
 
-  return `
-    <section class="stage-stack">
-      ${room.teamScores ? renderTeamScoreBanner(room) : ""}
-      ${
-        room.roundEndsAt
-          ? `<div class="timer-wrap"><div class="timer-bar"><div id="timer-fill" class="timer-fill" style="width:100%"></div></div><div id="timer-num" class="timer-num">${room.settings.timerSeconds}s</div></div>`
-          : ""
-      }
-      ${promptHtml}
-      ${inputHtml}
-      <div class="status-strip">
+  const statusStripHtml = isLightning
+    ? ""
+    : `<div class="status-strip">
         <div class="status-header"><span>LOCKED IN</span><span>${lockedCount} / ${totalCount}</span></div>
         <div class="player-grid">
           ${room.players
@@ -645,7 +655,23 @@ function renderWriting(room) {
             )
             .join("")}
         </div>
-      </div>
+      </div>`;
+
+  return `
+    <section class="stage-stack${isLightning ? " stage-stack--blitz" : ""}">
+      ${
+        isLightning
+          ? blitzHudHtml
+          : `${room.teamScores ? renderTeamScoreBanner(room) : ""}${
+              room.roundEndsAt
+                ? `<div class="timer-wrap"><div class="timer-bar"><div id="timer-fill" class="timer-fill" style="width:100%"></div></div><div id="timer-num" class="timer-num">${room.settings.timerSeconds}s</div></div>`
+                : ""
+            }`
+      }
+      ${promptHtml}
+      ${inputHtml}
+      ${blitzResultHtml}
+      ${statusStripHtml}
       ${hostControlsHtml}
     </section>
   `;
