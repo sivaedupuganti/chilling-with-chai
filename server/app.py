@@ -259,6 +259,9 @@ SERVER_STARTED_AT = time.time()
 RECENT_PLAY_SECONDS = 15 * 60
 # Browsers replace a stream that was silent for STREAM_SILENT_MS (public/connection.js), so keep this well below it.
 SSE_PING_SECONDS = 5
+# A phone that loses its signal keeps its stream open for many minutes, so the host's page also says
+# it is there. Long enough to ride out a short drop or a glance at another app.
+HOST_SILENT_SECONDS = 60
 is_draining = False
 
 
@@ -1029,6 +1032,41 @@ def ensure_room_host(room: Dict, leaving: str = "") -> None:
         room["hostId"] = players[0] if players else next(iter(connected_ids))
 
 
+# room code -> (the host who was last heard from, when). Not saved with the room.
+host_seen: Dict[str, Tuple[str, float]] = {}
+
+
+def hear_from_host(room: Dict, client_id: str) -> None:
+    player = next((p for p in room["players"] if p["id"] == client_id), None)
+    if client_id == room.get("hostId"):
+        host_seen[room["code"]] = (client_id, time.monotonic())
+    if player and not player.get("connected", True) and not player.get("left"):
+        player["connected"] = True
+        broadcast_room(room)
+
+
+def drop_silent_host(room: Dict) -> None:
+    """Hand the room on when the host's page has not been heard from, though its stream is open."""
+    seen = host_seen.get(room["code"])
+    host = room.get("hostId")
+    if not seen or seen[0] != host or time.monotonic() - seen[1] < HOST_SILENT_SECONDS:
+        return
+    ensure_room_host(room, leaving=host)
+    if room["hostId"] == host:
+        return
+    player = next((p for p in room["players"] if p["id"] == host), None)
+    if player:
+        player["connected"] = False
+    else:
+        # A screen that only showed the room can still come back and watch.
+        displays = room.setdefault("_displayIds", [])
+        if host not in displays and len(displays) < MAX_SSE_SEEN_PER_ROOM:
+            displays.append(host)
+    # The next host has to be heard from too.
+    host_seen[room["code"]] = (room["hostId"], time.monotonic())
+    broadcast_room(room)
+
+
 def trigger_starshot_live_validation(room: Dict, player_id: str, force: bool = False) -> bool:
     """Spawn a non-blocking background thread to validate an unlisted Starshot answer in real time."""
     if not force and not room.get("settings", {}).get("liveValidation", True):
@@ -1206,6 +1244,12 @@ def handle_action(
     code = str(data.get("code") or "").upper().strip()
 
     with state_lock:
+        if action_type == "host_alive":
+            room = rooms.get(code)
+            if room and _is_room_member(room, client_id):
+                hear_from_host(room, client_id)
+            return 200, {"type": "ok"}
+
         if action_type == "create_room":
             if len(rooms) >= MAX_ROOMS:
                 return 503, {"type": "error", "message": "Arcade is at room capacity right now. Please try again shortly."}
@@ -2808,6 +2852,10 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                         # A real message, because browsers hide ": comment" lines from the page.
                         self.wfile.write(b'data: {"type": "ping"}\n\n')
                         self.wfile.flush()
+                    with state_lock:
+                        live = rooms.get(code)
+                        if live:
+                            drop_silent_host(live)
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
             finally:

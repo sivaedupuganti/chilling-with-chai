@@ -2,6 +2,7 @@
 
 import queue
 import unittest
+from unittest import mock
 
 from server import app as app_mod
 from server.identity import public_id
@@ -37,6 +38,23 @@ class HostHandoverTests(unittest.TestCase):
 
     def test_only_the_host_can_choose(self):
         self._act("leave_room", ASHA, playerId=public_id(BEN))
+        self.assertEqual(self.room["hostId"], HOST)
+
+    def test_a_silent_host_is_replaced_though_the_stream_is_open(self):
+        self.addCleanup(app_mod.host_seen.pop, self.code, None)
+        with mock.patch.object(app_mod.time, "monotonic", return_value=1000.0):
+            self._act("host_alive", HOST)
+        with mock.patch.object(app_mod.time, "monotonic", return_value=1000.0 + app_mod.HOST_SILENT_SECONDS - 1):
+            app_mod.drop_silent_host(self.room)
+        self.assertEqual(self.room["hostId"], HOST)
+        with mock.patch.object(app_mod.time, "monotonic", return_value=1000.0 + app_mod.HOST_SILENT_SECONDS):
+            app_mod.drop_silent_host(self.room)
+        self.assertIn(self.room["hostId"], (ASHA, BEN))
+        # The screen that hosted can still come back.
+        self.assertEqual(self._act("rejoin", HOST)[1]["type"], "state")
+
+    def test_a_room_whose_host_never_reported_is_left_alone(self):
+        app_mod.drop_silent_host(self.room)
         self.assertEqual(self.room["hostId"], HOST)
 
 
