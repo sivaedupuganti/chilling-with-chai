@@ -35,9 +35,9 @@
     inviteApprover: false,
     inviteGithubInput: "",
     hostSilentInput: null, // what Admin is typing; null shows the saved value
-    stagingReportInput: null, // the same for the link to the Staging report
+    stagingReportInput: null, // the same for the link to the screens of the Staging report
     lastCreatedInvite: null,
-    openVersionIds: {}, // which "Version details" are open: { staging, production, report }
+    openVersionIds: {}, // which "Version details" are open: { staging, production, results, report }
     sortBy: "rank", // rank | plays | p7 | r7 | rd7 | p30 | pop | live
     sortDir: "asc",
     insightsRange: 30, // 7 | 30
@@ -1715,14 +1715,62 @@
         })
         .join(" ");
 
+    // The tester writes short lists with **bold** and `code`. Everything else is shown as plain text.
+    const renderReportText = (text) =>
+      String(text || "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const item = /^[-*] /.test(line);
+          const html = esc(item ? line.slice(2) : line)
+            .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+            .replace(/`(.+?)`/g, "<code>$1</code>");
+          return `<p class="${item ? "is-item" : ""}">${html}</p>`;
+        })
+        .join("");
+
+    const renderStagingReport = (prs) => {
+      const numbers = [...new Set(prs.flatMap((pr) => issueNumbersForPr(pr)))];
+      const checks = dep.stagingChecks || {};
+      const found = numbers.filter((n) => checks[n]);
+      if (!found.length) return `<p class="admin-env-sub">Staging report is not ready yet</p>`;
+      const counts = ["fail", "not tested", "pass"]
+        .map((result) => [found.filter((n) => checks[n].result === result).length, result])
+        .concat([[numbers.length - found.length, "no result yet"]])
+        .filter(([count]) => count > 0)
+        .map(([count, result]) => `${count} ${result}`)
+        .join(", ");
+      const titleOf = (n) => closedByNum.get(n)?.title || prs.find((pr) => issueNumbersForPr(pr).includes(n)).title;
+      return `
+        <details class="admin-env-sub admin-env-ids admin-staging-report" data-version-ids="results" ${adminState.openVersionIds.results ? "open" : ""}>
+          <summary><strong>Staging report</strong>: ${counts}</summary>
+          ${numbers
+            .map((n) => {
+              const check = checks[n];
+              return `
+                <section>
+                  <h3>#${esc(n)} ${esc(titleOf(n))}</h3>
+                  ${
+                    check
+                      ? `<a class="admin-meta-chip admin-release-state is-check-${check.result.replace(" ", "-")}" href="${esc(check.url)}" target="_blank" rel="noopener">${esc(check.result)} ↗</a>
+                         ${renderReportText(check.text)}`
+                      : `<span class="admin-meta-chip">no result yet</span>`
+                  }
+                </section>`;
+            })
+            .join("")}
+        </details>`;
+    };
+
     const renderReportForm = () => {
       const saved = dep.stagingReportUrl || "";
       const busy = adminState.busyKey === "staging-report";
       return `
         <details class="admin-env-sub admin-env-ids" data-version-ids="report" ${adminState.openVersionIds.report ? "open" : ""}>
-          <summary>${saved ? "Change the Staging report link" : "Add the Staging report link"}</summary>
+          <summary>${saved ? "Change the link to the screens" : "Add the link to the screens"}</summary>
           <form id="admin-staging-report-form" class="admin-invite-form" novalidate>
-            <label class="field-label" for="admin-staging-report">Link to the Staging report</label>
+            <label class="field-label" for="admin-staging-report">Link to the tester's page with screens</label>
             <div class="admin-invite-form-row">
               <input id="admin-staging-report" class="text-input" type="url" inputmode="url" maxlength="300" placeholder="https://" value="${esc(adminState.stagingReportInput ?? saved)}" aria-describedby="admin-staging-report-help" data-staging-report />
               <button type="submit" class="btn btn-ghost" ${busy ? "disabled" : ""}>${busy ? "Saving..." : "Save"}</button>
@@ -1752,11 +1800,10 @@
       // The tester updates one page for every release and posts the results once it is ready.
       const reportUrl = dep.stagingReportUrl || "";
       const reportIsReady = stagedPrs.some((pr) => (pr.linkedIssueNumbers || []).some((n) => (dep.stagingChecks || {})[n]));
-      const reportLink = !reportUrl || !release || !stagingSha // without a version, nobody can say which one the page shows
-        ? ""
-        : reportIsReady
-        ? `<a class="btn btn-ghost btn-xs" href="${esc(reportUrl)}" target="_blank" rel="noopener">Staging report ↗</a>`
-        : `<span class="admin-muted">Staging report is not ready yet</span>`;
+      const reportLink =
+        reportUrl && release && reportIsReady
+          ? `<a class="btn btn-ghost btn-xs" href="${esc(reportUrl)}" target="_blank" rel="noopener">Screens ↗</a>`
+          : "";
       // The release's own button comes before the queued PRs, so that it does not read as one of theirs.
       return `
         <div class="admin-env-strip">
@@ -1798,6 +1845,7 @@
                    </div>`
                 : ""
             }
+            ${stagingSha && !upToDate && stagedPrs.length > 0 ? renderStagingReport(stagedPrs) : ""}
             ${renderReportForm()}
             ${paused ? `<p class="admin-env-sub">No new version is cut until you update the release.</p>` : ""}
             ${
@@ -2889,7 +2937,7 @@
         adminState.data = res.data;
         adminState.stagingReportInput = null;
         adminState.openVersionIds.report = false;
-        showAdminToast(url ? "The Staging report link is saved." : "The Staging report link is removed.");
+        showAdminToast(url ? "The link to the screens is saved." : "The link to the screens is removed.");
       } else {
         showAdminToast(res.data?.error || "Could not save. Please try again.", true);
       }

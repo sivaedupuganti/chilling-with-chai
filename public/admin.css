@@ -813,7 +813,7 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
   line-height: 1.4;
 }
 
-.admin-env-sub a:not(.btn) {
+.admin-env-sub a:not(.btn, .admin-meta-chip) {
   color: var(--primary);
   font-weight: 600;
   text-decoration: none;
@@ -888,6 +888,39 @@ html[data-theme="dark"] .admin-release-state.is-not-released {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.admin-staging-report section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.admin-staging-report h3 {
+  margin: 0 0 6px;
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
+.admin-staging-report a.admin-meta-chip {
+  text-decoration: none;
+}
+
+.admin-staging-report p {
+  margin: 6px 0 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.admin-staging-report p.is-item {
+  padding-left: 14px;
+  position: relative;
+}
+
+.admin-staging-report p.is-item::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
 }
 
 .admin-env-ids .admin-invite-form {

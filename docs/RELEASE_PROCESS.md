@@ -71,11 +71,11 @@ Except for the jobs GitHub runs, these are run by the project's agents. A change
 | **Rejected Issues** | Issues Admin rejected, each with its reason and a **Reopen** button |
 | **Done Requests** | Closed issues, and merged PRs that are live |
 
-### The Staging report link
+### The Staging report
 
-The private page of step 7 is the same one for every release: the Staging tester publishes each new report as a new version of it, never as a new page. So its link stays the same. Admin adds it once, in the Staging card under **Add the Staging report link**. The site stores it and sends it only to signed-in admins. Never put it on GitHub, which is public.
+The Staging card shows the **Staging report** of the release by itself: the result of each issue, and what the tester tried, saw and did not test. It comes from the tester's comments on the issues for exactly the version on Staging. Until the first one is there, the card says that the report is not ready.
 
-**Staging report**, which opens the evidence page, appears next to the release's button once the tester has posted a result for the version on Staging. Until then the page can still show the version before, so the card says that the report is not ready.
+The screens are on a private page, because GitHub is public. The private page of step 7 is the same one for every release: the Staging tester publishes each new report as a new version of it, never as a new page. So its link stays the same. Admin adds it once, in the Staging card under **Add the link to the screens**. The site stores it and sends it only to signed-in admins. Never put it on GitHub. **Screens** then appears next to the release's button once the version on Staging has a result, because until then the page can still show the version before.
 
 ### Rejecting an issue
 

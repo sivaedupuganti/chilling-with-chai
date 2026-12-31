@@ -1165,7 +1165,7 @@ class GitHubFeedbackService:
         return list(runs)
 
     def list_staging_checks(self, staging_sha: str, force_refresh: bool = False) -> Dict[str, Dict[str, str]]:
-        """The Staging tester's result for each issue, for the version on Staging.
+        """The Staging tester's result for each issue, with what was tried, for the version on Staging.
 
         Anyone can comment on a public repository, so only comments of people with write access count.
         """
@@ -1192,7 +1192,8 @@ class GitHubFeedbackService:
             version, result = found[1], found[2].lower()
             issue = str(raw.get("issue_url") or "").rsplit("/", 1)[-1]
             if issue not in checks and staging_sha.startswith(version[:7]):
-                checks[issue] = {"result": result, "url": str(raw.get("html_url") or "")}
+                text = str(raw["body"]).partition("\n")[2].replace("_Team Masala_", "").strip()
+                checks[issue] = {"result": result, "url": str(raw.get("html_url") or ""), "text": text[:4000]}
         return checks
 
     def list_closed_issues(self, limit: int = 20, force_refresh: bool = False) -> Dict[str, Any]:

@@ -227,13 +227,19 @@ class TestAdminAnalytics(unittest.TestCase):
             const report = 'href="https://reports.example/page"';
 
             (async () => {
-              const checked = { stagingChecks: { 11: { result: "pass", url: "comment" } } };
+              const checked = { stagingChecks: {
+                11: { result: "pass", url: "comment", text: "- **pass**: `bed` scores\n<img src=x>" },
+                12: { result: "fail", url: "comment", text: "Hidden button." },
+              } };
               const ready = await page("ready", checked);
               assert.equal(count(ready, "Ready to approve"), 1);
               assert.equal(count(ready, "Approve on GitHub"), 1);
               assert.equal(count(ready, 'href="release-run"'), 1);
               assert.equal(count(ready, ">On Staging<"), 3);
               assert.equal(count(ready, report), 1);
+              assert.ok(ready.includes("<strong>Staging report</strong>: 1 fail, 1 pass, 1 no result yet</summary>"));
+              assert.ok(ready.includes('<p class="is-item"><strong>pass</strong>: <code>bed</code> scores</p><p class="">&lt;img src=x&gt;</p>'));
+              assert.ok(ready.includes("Hidden button."));
 
               const publishing = await page("publishing", checked);
               assert.equal(count(publishing, "Publish is running"), 1);
@@ -245,7 +251,7 @@ class TestAdminAnalytics(unittest.TestCase):
               assert.equal(count(untested, "Staging report is not ready yet"), 1);
 
               const unset = await page("ready", { ...checked, stagingReportUrl: "" });
-              assert.ok(unset.includes("Add the Staging report link") && !unset.includes("not ready yet"));
+              assert.ok(unset.includes("Add the link to the screens") && unset.includes("Hidden button."));
 
               // The approval can still be found when Staging does not answer.
               const pr = { number: 1, title: "Change", url: "pr", live: false, onStaging: false, release: { state: "ready", url: "release-run" } };
@@ -524,13 +530,14 @@ class TestAdminAnalytics(unittest.TestCase):
         service = app_mod.feedback_service.__class__()
         comments = [
             comment(5, "**Staging check** of version abc1234: pass"),
-            comment(6, "**Staging check** of version abc1234: **fail**. The button is hidden."),
+            comment(6, "**Staging check** of version abc1234: **fail**. The button is hidden.\n\n- **fail**: on a phone\n\n_Team Masala_"),
             comment(7, "**Staging check** of version abc1234: pass", who="NONE"),
             comment(8, "**Staging check** of version 9999999: pass"),
         ]
         with unittest.mock.patch.object(service, "_github_request", return_value=(200, comments)):
             checks = service.list_staging_checks("abc1234" + "0" * 33)
         self.assertEqual({n: c["result"] for n, c in checks.items()}, {"5": "pass", "6": "fail"})
+        self.assertEqual([checks[n]["text"] for n in ("5", "6")], ["", "- **fail**: on a phone"])
 
     def test_merged_work_says_what_its_release_is_waiting_for(self):
         def run(workflow, letter, status, conclusion="", minute=0):

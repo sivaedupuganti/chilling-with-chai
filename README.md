@@ -142,7 +142,7 @@ Production hosts the single owner-only Admin dashboard (secured via Google Sign-
 
 - **📊 Analytics (`/admin#analytics`)**: Live active rooms, players, SSE connections, 30-day game activity trends, daily Arcade Hub ranking recalculation, and deployment capacity health. "Replace a silent host after (seconds)" sets how long a room waits for a host who went silent (60 unless changed).
 - **🚀 Issues & Releases (`/admin#releases`)**, explained in the [release guide](./docs/RELEASE_PROCESS.md#the-admin-view):
-  - **1 · Staging** and **2 · Production**: The PRs that are on Staging but not live yet, with the test result of each issue. The state of the release appears once, with the **Staging report** and **Approve on GitHub** (or what the release is doing now). The PRs queued for the next release are listed below that button, because it is not for them.
+  - **1 · Staging** and **2 · Production**: The PRs that are on Staging but not live yet, with the test result of each issue. The **Staging report** says what the tester tried and saw. The state of the release appears once, with **Approve on GitHub** (or what the release is doing now). The PRs queued for the next release are listed below that button, because it is not for them.
   - **New Issues** and **Older Unprioritized Issues**: Label player feedback `P0`, `P1` or `prioritized`, so the teams pick up only owner-approved work. **Reject** closes an issue as "not planned" with a required reason that is posted on GitHub; rejected issues are listed with their reason and can be reopened. Claimed issues and issues with an open PR cannot be rejected.
   - **Work in Progress** and **Done Requests**: Who works on what, with one row per issue. Merged work counts as done only once it is live.
 
