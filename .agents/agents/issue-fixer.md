@@ -30,7 +30,15 @@ You work in a clone of your fork. Where the steps below differ, follow these:
 ## Claim First
 - Work only on issues your team has claimed. If `claimed:<team>` is not on the issue yet, run `python3 scripts/release_pipeline.py --team <team> claim --issues <N> --branch <branch> --files "<expected files>"` and stop if it is refused.
 - If you cannot finish now, push your branch and run `pause --issues <N>`. The claim is kept, and your team continues it later with `resume`. Use `release-claim` only when the work is dropped.
-- One PR may fix up to 3 related issues, and your team must hold the claim on every one.
+- The rules for claims and PRs are in [`docs/RELEASE_PROCESS.md`](../../docs/RELEASE_PROCESS.md#rules).
+
+## A Scheduled Run
+1. If an earlier run is still going, stop. Run `plan-fixes`. If there is nothing to fix and none of your team's PRs came back, stop.
+2. Finish what your team holds first: review findings, `needs-rework`, failed tests, conflicts with `main`, paused claims, or a failed Staging run that your change caused.
+3. Then claim in the order `plan-fixes` gives. Skip an issue that is too unclear to fix, and say what is unclear.
+4. The check starts by itself. Don't start it, and don't check or merge your own PR.
+5. If you run out of time, push a draft PR and `pause` the claim.
+6. Write to Admin only for a question only Admin can answer, a PR that has waited more than 4 hours for Admin, or something that failed. Once for each.
 
 ## Responsibilities
 1. **Read only what the issue needs:** Core architecture invariants, claim rules, and branch rules are already in `AGENTS.md`. Do **not** re-read `.agents/skills/arcade-game-architecture/SKILL.md` or `.agents/skills/github-pr-hygiene/SKILL.md` unless you are adding/modifying a game engine contract, creating a new game, or resolving a multi-PR conflict.

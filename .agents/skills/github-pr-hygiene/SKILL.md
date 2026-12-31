@@ -22,10 +22,10 @@ Repository: `sivaedupuganti/chilling-with-chai`.
 | `claimed:<login>` | Someone holds this issue | Work on it only if it is your claim |
 | `paused` | The holder will come back to it | Leave it alone unless it is your claim |
 
-**Hard rule:** NEVER pick up an unlabeled or plain `bug`/`enhancement` issue. Only work on issues explicitly selected by the owner (`P0`, `P1`, `urgent`, `priority:high`, `prioritized`, or `needs-rework`).
+**The rules** for priorities, claims, PRs and merges are in [`docs/RELEASE_PROCESS.md`](../../../docs/RELEASE_PROCESS.md#rules). An issue without one of these labels is never picked up.
 
 ## Claims
-A claim is held by a GitHub login (`CWC_TEAM`), with a team name of your choice in `CWC_TEAM_NAME`. Claims without a PR expire after 6 hours. Set `CWC_TEAM` or pass `--team` before the command.
+A claim is held by a GitHub login (`CWC_TEAM`), with a team name of your choice in `CWC_TEAM_NAME`. Set `CWC_TEAM` or pass `--team` before the command.
 
 ```bash
 python3 scripts/release_pipeline.py --team <team> plan-fixes
@@ -35,10 +35,7 @@ python3 scripts/release_pipeline.py --team <team> resume --issues 12
 python3 scripts/release_pipeline.py --team <team> release-claim --issues 12  # the work is dropped
 ```
 
-- Claim before you start. A claim without a PR expires after 6 hours.
-- Every PR must link at least one issue, and its opener must hold the claim on every linked issue.
-- A PR may fix up to 3 related issues, each with its own `Fixes #<N>`.
-- Never use `--as-admin` on your own. It is only for something Admin asked for.
+Never use `--as-admin` on your own. It is only for something Admin asked for.
 
 ## Independent Branch & PR-to-PR Conflict Check
 1. Always branch cleanly from `origin/main` (`fix/issue-<N>`, or `fix/issue-<N>-r2` if a prior rejected branch exists remotely — never stack PRs on each other and never force-push).
@@ -47,4 +44,4 @@ python3 scripts/release_pipeline.py --team <team> release-claim --issues 12  # t
    git merge-tree --write-tree origin/<other-branch> HEAD
    ```
    If non-zero (e.g., two PRs appended helpers/CSS at the exact same EOF line), relocate your new helper/CSS near its own feature section while keeping your branch independent of `main`, re-run tests, and re-verify `git merge-tree` exits `0`.
-3. Open a PR with `release_pipeline.py --team <team> open-pr` (never `gh pr create`), ready for review (drafts are not merged), with `Fixes #<N>` for each issue and a concise 1–2 sentence plain-English summary of the user-facing change (plus how any `needs-rework` feedback was addressed). Never merge your own PR.
+3. Open a PR with `release_pipeline.py --team <team> open-pr` (never `gh pr create`), ready for review (drafts are not merged), with `Fixes #<N>` for each issue and a concise 1–2 sentence plain-English summary of the user-facing change (plus how any `needs-rework` feedback was addressed).

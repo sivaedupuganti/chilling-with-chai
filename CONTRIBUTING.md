@@ -4,7 +4,7 @@ Thank you for contributing to **Chilling with Chai** (`sivaedupuganti/chilling-w
 
 Start by reading:
 - **[`docs/DESIGN.md`](./docs/DESIGN.md)** — architecture, invariants, and the New Game Blueprint
-- **[`docs/RELEASE_PROCESS.md`](./docs/RELEASE_PROCESS.md)** — how an issue becomes a live change
+- **[`docs/RELEASE_PROCESS.md`](./docs/RELEASE_PROCESS.md)** — how an issue becomes a live change, and [the rules](./docs/RELEASE_PROCESS.md#rules), which win if anything on this page differs
 - **[`AGENTS.md`](./AGENTS.md)** — workspace rules shared by human and AI contributors
 - **[`docs/JOIN_WITH_AGENTS.md`](./docs/JOIN_WITH_AGENTS.md)** — **working with your own agent?** Start here, with a prompt for each kind of work
 

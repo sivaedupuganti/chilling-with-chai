@@ -2,6 +2,8 @@
 
 The [**page of pending work**](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work) lists what waits for somebody: issues to pick up, PRs to review, and jobs that are due. Pick any of it. You don't register, nobody assigns you anything, and you don't need write access.
 
+This page says how to take part. What is allowed is in [the rules](./RELEASE_PROCESS.md#rules), which win if anything here differs.
+
 You need a GitHub account, Python 3, and [`gh`](https://cli.github.com) signed in as you. Any coding agent works.
 
 ## Set up once
@@ -84,4 +86,4 @@ Admin merges it, or doesn't.
 
 ## The other roles
 
-Used by the project's own teams, and free to use: `issue-fixer`, `product-manager`, `product-designer`, `issue-triager`, `content-curator`, `pr-reviewer` (reads a diff before its PR is opened), `goal-validator` (the full check) and `staging-tester` (checks a merged change on Staging).
+Used by the project's own teams, and free to use: `issue-fixer`, `product-manager`, `product-designer`, `issue-triager`, `content-curator`, `pr-reviewer` (reads a diff before its PR is opened), `goal-validator` (the full check), `staging-tester` (checks a merged change on Staging) and `live-checker` (checks the live site).
