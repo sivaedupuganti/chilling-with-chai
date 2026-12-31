@@ -11,7 +11,7 @@ How a change goes from an issue to the live site, with several teams working at 
 5. **Check and merge.** Another agent, never the one that wrote it, reviews the code, runs the PR's version where it may, makes any other checks it can, writes down what it tried, and merges it. A PR that passes is merged without asking Admin, also when it changes how the site looks, except for the ones only Admin merges ([Rules](#rules)). The full check starts as soon as the PR is ready (`pending.yml`). An hourly run picks up the rest, including PRs from forks, which are read and never run. Contributors' agents may review a ready PR too, and only comment. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
 6. **Cut.** Staging holds one locked release at a time. Every hour, if no release waits for Admin and the app has changed, the latest `main` is cut: it goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) and every game is played there end to end (`cut.yml` starts `stage.yml`). Changes to documents or agent instructions alone are not cut.
 7. **Evidence.** [`staging-tester.md`](../.agents/agents/staging-tester.md) makes one private page for that commit: the end-to-end results, then before and after for each issue in the release, each marked pass, fail or not tested. The result also goes on each issue in text. A fail becomes a new issue and does not block the approval.
-8. **Approval.** GitHub asks Admin to approve that commit, and names the issues it fixes. Admin approves or rejects it on GitHub or in the GitHub mobile app. Merges go on meanwhile and are queued for the next release.
+8. **Approval.** Once each issue has a result, GitHub asks Admin to approve that commit. The request names the issues it fixes, with what failed or was not tested first. After 2 hours without all results, it comes anyway. Admin approves or rejects it on GitHub or in the GitHub mobile app. Merges go on meanwhile and are queued for the next release.
 9. **Production.** The build that passed on Staging goes live (`publish.yml`).
 
 ## The locked release
@@ -19,11 +19,12 @@ How a change goes from an issue to the live site, with several teams working at 
 | State | Meaning | What ends it |
 | --- | --- | --- |
 | **Open** | Nothing waits for Admin | The next cut |
-| **Locked** | A commit is on Staging and waits for Admin | Approve, reject, or **Update release** |
+| **Testing** | A commit is on Staging, and its changes are being tested there | The request for approval, after 2 hours at most, or **Update release** |
+| **Locked** | The tested commit waits for Admin | Approve, reject, or **Update release** |
 | **Publishing** | The approved commit is going live | Live, or a failure |
 | **Paused** | Admin rejected it, publishing failed, or the live site was taken back through **Publish** | **Update release**, once it is fixed or reverted |
 
-**Update release** runs **Deploy Staging** by hand: it cuts the latest `main` in place of the waiting release, and new evidence is made. It is not possible while publishing. An urgent fix uses it, and ships together with everything merged before it.
+**Update release** runs **Deploy Staging** by hand: it cuts the latest `main` in place of the waiting release, and new evidence is made. The older request is cancelled as soon as the new version passes every game. It is not possible while publishing. An urgent fix uses it, and ships together with everything merged before it.
 
 Admin does two things: prioritize issues and approve versions. Only Admin, and people Admin has added as approvers, can approve. No agent approves a version.
 
@@ -86,7 +87,7 @@ GitHub closes an issue when its PR is merged, but here the work stays in **Work 
 | Label | Meaning |
 | --- | --- |
 | **Queued** | It is merged and waits for the next cut |
-| **Testing on Staging** | The version with this PR is being deployed or played |
+| **Testing on Staging** | The version with this PR is being deployed or played, or its changes are being tested |
 | **Failed on Staging** | It did not pass, so it is not offered for approval |
 | **Ready to approve** | It waits for Admin |
 | **Publish is running** | The approval request is being prepared, or the approved version is going live |
@@ -95,11 +96,13 @@ GitHub closes an issue when its PR is merged, but here the work stays in **Work 
 
 ## Approve a version
 
-1. Open **Approve on GitHub** in the admin view, or the request in the GitHub mobile app. Its title names up to three issues and ends with the version. Its page lists every issue and PR that is new since the live version.
-2. Read the evidence page for this version: the end-to-end results, and before and after for each issue in the release. Try those changes on [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) if you want to. A change that is not tested yet says so or has no result.
+1. Open **Approve on GitHub** in the admin view, or the request in the GitHub mobile app. Its title names up to three issues and ends with the version. Its page lists every issue and PR that is new since the live version, each with its test result: **pass**, **fail** or **not tested**. Fails are also counted in the title.
+2. Read the evidence page for this version: the end-to-end results, and before and after for each issue in the release. Try those changes on [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) if you want to. The Staging tester sends it to Admin in the project, because the screens are not public.
 3. Choose **Review deployments**, tick **production**, then **Approve and deploy** or **Reject**.
 
 Approving releases everything in the list. The request stays until Admin decides; only **Update release** replaces it.
+
+**To approve without waiting for the tests:** in **Actions, Publish, Run workflow**, enter the full commit id that is on Staging and leave the title empty. The request comes right away and is not sent a second time.
 
 ## Rules
 

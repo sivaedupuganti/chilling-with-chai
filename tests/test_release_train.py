@@ -51,6 +51,24 @@ class TestReleaseTrain(unittest.TestCase):
         self.assertTrue(train.publishing([publish(LIVE, "in_progress", None)]))
         self.assertFalse(train.publishing([publish(LIVE, "waiting", None), publish(LIVE)]))
 
+    def test_a_version_is_not_offered_twice(self):
+        self.assertTrue(train.offered([publish(HEAD, "waiting", None)], HEAD))
+        self.assertTrue(train.offered([publish(HEAD)], HEAD))
+        self.assertFalse(train.offered([publish(LIVE)], HEAD))
+        for ended in ("failure", "cancelled"):  # rejected, failed or replaced: Update release may offer it again
+            self.assertFalse(train.offered([publish(LIVE), publish(HEAD, conclusion=ended, minute=5)], HEAD), ended)
+        self.assertFalse(train.offered([publish(HEAD), publish(LIVE, minute=5)], HEAD))  # went back since
+
+    def test_an_update_withdraws_the_older_request_but_not_one_to_go_back(self):
+        def withdrawn(live, *shas):
+            runs = [publish(sha, "waiting", None) for sha in shas] + [publish(live)]
+            return [train.version_of(r)[0] for r in train.replaced(runs, live, HEAD, older)]
+
+        self.assertEqual(withdrawn(LIVE, "b" * 7), ["b"])
+        self.assertEqual(withdrawn("b" * 40, "a" * 7), [])
+        self.assertEqual(withdrawn(LIVE, HEAD), [])
+        self.assertEqual(train.replaced([publish("b" * 7, "waiting", None)], "", HEAD, older), [])
+
 
 if __name__ == "__main__":
     unittest.main()

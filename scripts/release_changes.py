@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Say what is new between two versions of `main`: the issues, with their PRs.
+"""Say what is new between two versions of `main`: the issues, with their PRs and the Staging tester's results.
 
-release_changes.py OLD NEW     Markdown list for the approval page (request_approval.sh)
+release_changes.py OLD NEW     Markdown list for the approval page (request_approval.sh). With a third word, `removed`,
+                               it leaves the test results out: going back takes these changes away
 release_changes.py --title NEW  One line for the title of the approval request, compared with the live site (stage.yml)
+release_changes.py --wait NEW   Wait until each issue has a result, for 2 hours at most (stage.yml)
 """
 
 from __future__ import annotations
@@ -12,17 +14,20 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts import release_support as support  # noqa: E402
-from server.claims import declared_issue_numbers  # noqa: E402
+from server.claims import WRITE_ASSOCIATIONS, declared_issue_numbers  # noqa: E402
+from server.github_feedback import STAGING_CHECK_LINE  # noqa: E402
 
 LIVE_URL = "https://chillinwithchai.fun/api/health"
 MAX_TITLE_ISSUES = 3
+WAIT_SECONDS, ASK_EVERY_SECONDS = 2 * 60 * 60, 2 * 60
 
 
 def _get(repo: str, path: str) -> Dict[str, Any]:
@@ -58,9 +63,74 @@ def changes(repo: str, old: str, new: str) -> List[Dict[str, Any]]:
     return found
 
 
+def staging_check(repo: str, issue: int, version: str) -> Dict[str, str]:
+    """The Staging tester's newest result for this issue and version. Empty when there is none.
+
+    Anyone can comment on a public repository, so only comments of people with write access count.
+    """
+    for comment in reversed(support.list_comments(repo, issue)):
+        found = STAGING_CHECK_LINE.match(str(comment.get("body") or ""))
+        if found and version.startswith(found[1][:7]) and comment.get("author_association") in WRITE_ASSOCIATIONS:
+            return {"result": found[2].lower(), "url": str(comment.get("html_url") or "")}
+    return {}
+
+
+def add_checks(repo: str, items: List[Dict[str, Any]], version: str) -> None:
+    """Look up the results that are still missing. When GitHub does not answer, they stay missing."""
+    for item in items:
+        if item["issue"] and not item.get("check"):
+            try:
+                item["check"] = staging_check(repo, item["issue"], version)
+            except (support.PipelineError, ValueError) as exc:
+                print(f"No answer about #{item['issue']}: {exc}", file=sys.stderr)
+
+
+def wait_for_checks(
+    repo: str,
+    items: List[Dict[str, Any]],
+    version: str,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> List[int]:
+    """Wait until each issue has a result. Returns the issues that have none when the time is up."""
+    end = clock() + WAIT_SECONDS
+    while True:
+        add_checks(repo, items, version)
+        missing = [i["issue"] for i in items if i["issue"] and not i.get("check")]
+        if not missing or clock() >= end:
+            return missing
+        print(f"No result yet for {', '.join(f'#{n}' for n in missing)}.", flush=True)
+        sleep(ASK_EVERY_SECONDS)
+
+
+def _failed(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [i for i in items if (i.get("check") or {}).get("result") == "fail"]
+
+
+def checks_summary(items: List[Dict[str, Any]]) -> str:
+    """What the approver should know first: what failed, and what was not tested."""
+    untested = [i for i in items if i["issue"] and (i.get("check") or {}).get("result", "not tested") == "not tested"]
+    lines = [
+        f"**{label}: {', '.join('#' + str(i['issue']) for i in found)}.**"
+        for label, found in (("Failed on Staging", _failed(items)), ("Not tested on Staging", untested))
+        if found
+    ]
+    if not lines and any(i["issue"] for i in items):
+        lines = ["Every issue passed its test on Staging."]
+    return "\n\n".join(lines)
+
+
 def _plain(text: str) -> str:
     """Anyone can write an issue title, so nothing in it may work as Markdown or HTML on the approval page."""
     return re.sub(r"([^\w\s.,:'/-])", lambda m: f"&#{ord(m.group(1))};", " ".join(text.split())).replace("_", "&#95;")
+
+
+def _result(item: Dict[str, Any]) -> str:
+    if "check" not in item:
+        return ""
+    check = item["check"] or {"result": "not tested", "url": ""}
+    text = "**fail**" if check["result"] == "fail" else check["result"]
+    return f": [{text}]({check['url']})" if check["url"] else f": {text}"
 
 
 def as_markdown(repo: str, items: List[Dict[str, Any]]) -> str:
@@ -69,7 +139,7 @@ def as_markdown(repo: str, items: List[Dict[str, Any]]) -> str:
     for item in items:
         pr = f"[PR #{item['pr']}]({base}/pull/{item['pr']})"
         if item["issue"]:
-            lines.append(f"- [#{item['issue']}]({base}/issues/{item['issue']}) {_plain(item['title'])} ({pr})")
+            lines.append(f"- [#{item['issue']}]({base}/issues/{item['issue']}) {_plain(item['title'])} ({pr}){_result(item)}")
         elif item["pr"]:
             lines.append(f"- {_plain(item['title'])} ({pr})")
         else:
@@ -87,18 +157,29 @@ def as_title(items: List[Dict[str, Any]], new: str) -> str:
         parts.append(f"#{number} {text}" if number else text)
     if len(items) > MAX_TITLE_ISSUES:
         parts.append(f"{len(items) - MAX_TITLE_ISSUES} more")
-    return f"Publish {'; '.join(parts)} · {new[:7]}"
+    failed = len(_failed(items))
+    return f"Publish {f'({failed} failed) ' if failed else ''}{'; '.join(parts)} · {new[:7]}"
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     repo = os.environ["GITHUB_REPOSITORY"]
-    if args[0] != "--title":
-        print(as_markdown(repo, changes(repo, args[0], args[1])))
+    if not args[0].startswith("--"):
+        items = changes(repo, args[0], args[1])
+        summary = ""
+        if args[2:] != ["removed"]:
+            add_checks(repo, items, args[1])
+            summary = checks_summary(items)
+        print("\n\n".join(text for text in (summary, as_markdown(repo, items)) if text))
         return 0
     with urllib.request.urlopen(LIVE_URL, timeout=20) as resp:
         live = json.load(resp)["gitSha"]
     items = changes(repo, live, args[1])
+    if args[0] == "--wait":
+        missing = wait_for_checks(repo, items, args[1])
+        print(f"::warning::No test result for {', '.join(f'#{n}' for n in missing)}." if missing else "Every issue has a result.")
+        return 0
+    add_checks(repo, items, args[1])
     if items:
         print(as_title(items, args[1]))
     return 0

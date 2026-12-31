@@ -3,6 +3,8 @@
 
 release_train.py cut             Should the latest `main` be cut now? (cut.yml, hourly)
 release_train.py update-check    May Staging take a new version at all? (stage.yml, also run by hand)
+release_train.py withdraw        Cancel the waiting request that this version replaces (stage.yml)
+release_train.py offered SHA     Was this version already offered to Admin? (stage.yml, after the tests)
 
 GitHub is the only record: the runs of publish.yml say whether a release waits, is going live or was
 turned down. A run's title ends with its version.
@@ -60,6 +62,26 @@ def same(a: str, b: str) -> bool:
     return bool(a and b) and (a.startswith(b) or b.startswith(a))
 
 
+def offered(publish_runs: Sequence[Run], version: str) -> bool:
+    """Admin can start publish.yml for a version without waiting for its test results. It is not asked for twice.
+
+    A rejected or failed version may be offered again: that is what "Update release" is for.
+    """
+    runs = [r for r in newest_first(publish_runs) if r.get("conclusion") != "cancelled"]
+    if any(same(version_of(r), version) and r.get("status") != "completed" for r in runs):
+        return True
+    return bool(runs) and same(version_of(runs[0]), version) and runs[0].get("conclusion") == "success"
+
+
+def replaced(publish_runs: Sequence[Run], live: str, head: str, is_ancestor: Callable[[str, str], bool]) -> List[Run]:
+    """The waiting requests that `head` takes the place of. A request to go back to an older version stays."""
+    return [
+        r for r in publish_runs
+        if r.get("status") == "waiting" and live and not same(version_of(r), head)
+        and is_ancestor(live, version_of(r)) and is_ancestor(version_of(r), head)
+    ]
+
+
 def decide(
     head: str,
     live: str,
@@ -110,6 +132,14 @@ def main(argv: Sequence[str]) -> int:
         if publishing(_runs(repo, "publish")):
             print("::error::A release is going live. Run this again when it has finished.")
             return 1
+        return 0
+    if len(argv) == 2 and argv[0] == "offered":
+        return 0 if offered(_runs(repo, "publish"), argv[1]) else 1
+    if list(argv) == ["withdraw"]:
+        head = _git("rev-parse", "HEAD").stdout.strip()
+        for run in replaced(_runs(repo, "publish"), _live(), head, _is_ancestor):
+            print(f"Cancelling the older request for {version_of(run)[:7]}")
+            support.gh_api(f"repos/{repo}/actions/runs/{run['id']}/cancel", "POST")
         return 0
     if list(argv) != ["cut"]:
         print(__doc__, file=sys.stderr)

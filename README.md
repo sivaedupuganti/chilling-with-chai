@@ -122,7 +122,7 @@ The rules, and what happens when a step fails, are in [`docs/RELEASE_PROCESS.md`
 | Workflow | What it does | Starts |
 | --- | --- | --- |
 | [`tests.yml`](./.github/workflows/tests.yml) | Runs the unit tests and plays every game | On every PR |
-| [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game and asks for approval | Started by the hourly cut, or by hand to update the waiting release |
+| [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game, waits for the Staging tester and asks for approval | Started by the hourly cut, or by hand to update the waiting release |
 | [`cut.yml`](./.github/workflows/cut.yml) | Starts `stage.yml` when no release waits and the app changed | Hourly |
 | [`publish.yml`](./.github/workflows/publish.yml) | Waits for the owner's approval, then releases that version | After Staging passes, or by hand to go back to an older version |
 | [`check.yml`](./.github/workflows/check.yml) | Puts a ready PR on the page of pending work at once | When a PR is ready |
@@ -228,7 +228,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── release_pipeline.py     # Issue claims and PRs for the teams (plan-fixes, claim, open-pr)
 │   ├── release_support.py      # GitHub access and issue claims for release_pipeline.py
 │   ├── request_approval.sh     # Checks a version and asks the owner to approve it, used by publish.yml
-│   ├── release_changes.py      # Names the issues and PRs in a version, for the approval request
+│   ├── release_changes.py      # Names the issues and PRs in a version with their test results, for the approval request
 │   ├── validate_gameplay.py    # All-games multiplayer HTTP+SSE validation suite (auto-discovers published games)
 │   └── workflows/              # Agent workflow scripts (fix_and_stage)
 ├── .agents/                    # Checked-in workspace skills & 4 specialist agents for automated triage/QA

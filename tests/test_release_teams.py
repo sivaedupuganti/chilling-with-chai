@@ -556,6 +556,56 @@ class TestRequestApproval(unittest.TestCase):
         )
         self.assertIn("; 1 more · ", release_changes.as_title(items, SHA_A))
 
+    def test_the_request_shows_what_the_staging_tester_found(self):
+        def said(result, version=SHA_A[:7], who="COLLABORATOR"):
+            return {"body": f"**Staging check** of version {version}: {result}", "author_association": who, "html_url": f"http://x/{result}"}
+
+        comments = {
+            5: [said("pass"), said("**fail**. No sound.")],  # tested again: the newest counts
+            6: [said("pass"), said("fail", who="NONE"), said("fail", version="9999999")],
+            7: [said("not tested")],
+            8: [],
+        }
+
+        def items():
+            return [{"issue": n, "pr": n + 10, "title": f"Issue {n}"} for n in (5, 6, 7, 8)] + [{"issue": 0, "pr": 0, "title": "x"}]
+
+        now, slept = [0.0], []
+
+        def sleep(seconds):
+            now[0] += seconds
+            slept.append(seconds)
+
+        def wait(found):
+            with patch("builtins.print"):
+                return release_changes.wait_for_checks(REPO, found, SHA_A, lambda: now[0], sleep)
+
+        with patch.object(support, "list_comments", lambda repo, number: comments[number]):
+            found = items()
+            self.assertEqual(wait(found), [8])
+            self.assertEqual(now[0], 2 * 60 * 60)
+            self.assertEqual([(i.get("check") or {}).get("result") for i in found], ["fail", "pass", "not tested", None, None])
+            self.assertEqual(
+                release_changes.checks_summary(found), "**Failed on Staging: #5.**\n\n**Not tested on Staging: #7, #8.**"
+            )
+            page = release_changes.as_markdown(REPO, found)
+            self.assertIn("pull/15)): [**fail**](http://x/", page)
+            self.assertIn("pull/18)): not tested", page)
+            self.assertTrue(release_changes.as_title(found, SHA_A).startswith("Publish (1 failed) #5 Issue 5; "))
+
+            comments.update({5: [said("pass")], 7: [said("pass")], 8: [said("pass")]})
+            slept.clear()
+            found = items()
+            self.assertEqual((wait(found), slept), ([], []))
+            self.assertEqual(release_changes.checks_summary(found), "Every issue passed its test on Staging.")
+            self.assertTrue(release_changes.as_title(found, SHA_A).startswith("Publish #5 Issue 5; "))
+
+        def no_answer(repo, number):
+            raise support.GitHubError("busy", 502)
+
+        with patch.object(support, "list_comments", no_answer), patch("sys.stderr"):
+            self.assertEqual(wait(items()), [5, 6, 7, 8])
+
     def test_a_newer_version_replaces_older_requests_but_not_one_to_go_back(self):
         old, live, new, newest = self.versions
         waiting = ((10, new), (11, old), (60, newest))

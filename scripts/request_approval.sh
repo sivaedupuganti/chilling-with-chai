@@ -17,7 +17,7 @@ reviewers="$(gh api "$API/environments/production" --jq '[.protection_rules[] | 
 live="$(curl -fsS --max-time 20 https://chillinwithchai.fun/api/health | python3 -c 'import json, sys; print(json.load(sys.stdin)["gitSha"])' 2>/dev/null || true)"
 git cat-file -e "$live^{commit}" 2>/dev/null || live=""
 # The list must never stop a request, so the commits stand in for it if it cannot be made.
-list_changes() { python3 "$(dirname "$0")/release_changes.py" "$1" "$2" || git log --first-parent --format='- %s' "$1..$2"; }
+list_changes() { python3 "$(dirname "$0")/release_changes.py" "$@" || git log --first-parent --format='- %s' "$1..$2"; }
 includes_live() { [[ -n "$live" ]] && git merge-base --is-ancestor "$live" "$1"; }
 {
   echo "## Version ${VERSION:0:7}"
@@ -33,7 +33,7 @@ includes_live() { [[ -n "$live" ]] && git merge-base --is-ancestor "$live" "$1";
     list_changes "$live" "$VERSION"
   else
     echo "**This goes back to an older version.** Staging shows a newer one. It removes:"
-    list_changes "$VERSION" "$live"
+    list_changes "$VERSION" "$live" removed
   fi
 } >> "$GITHUB_STEP_SUMMARY"
 
