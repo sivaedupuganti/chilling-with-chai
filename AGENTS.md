@@ -44,7 +44,7 @@ Every new game must follow the same zero-dependency room/SSE/theme patterns as e
 Full rules: [`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md). In short: PR, tests, another agent checks and merges it, `main` goes to Staging, Admin approves that version, it goes live.
 
 Two steps are only Admin's (the repository owner):
-1. **Prioritize issues** with `P0`, `P1`, `urgent`, `priority:high` or `prioritized`. Never work on other issues, or on issues labeled `needs-human`.
+1. **Prioritize issues** with `P0`, `P1`, `urgent`, `priority:high` or `prioritized`. Never work on other issues, or on issues labeled `needs-human`. Checking a new report that has no priority (report check, design check) is allowed: it only comments, and never fixes, claims or labels.
 2. **Approve a version for Production** on GitHub. Never approve, reject or bypass this, and never change the settings that protect `main` and the `production` environment.
 
 ## Working as Several Teams (Mandatory)
@@ -79,6 +79,9 @@ One agent may play several of these roles in a run, except that nobody checks th
 | Add or replace cards | `content-curator` | `question-banks` |
 | Read the diff before the PR | `pr-reviewer` | `arcade-game-architecture` |
 | Try the PR and merge it | `goal-validator` | `multiplayer-qa`, `release-pipeline` |
+| Check a new bug report | `ux-reviewer` | `screen-evidence`, `multiplayer-qa` |
+| Mock up a new feature request | `product-designer` | `screen-evidence`, `product-vision`, `simple-design` |
+| Check a change on Staging | `staging-tester` | `screen-evidence`, `multiplayer-qa` |
 
 - **An issue that changes what players see** needs a design note before the work starts. If it has none, the team that claimed it writes one with `product-designer`.
 - **Workflows (`scripts/workflows/`):** `fix_and_stage_workflow.py` (Team Ginger's schedule: claims, fixes and opens PRs)

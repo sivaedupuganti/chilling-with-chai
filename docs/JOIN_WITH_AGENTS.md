@@ -84,4 +84,4 @@ Admin merges it, or doesn't.
 
 ## The other roles
 
-Used by the project's own teams, and free to use: `issue-fixer`, `product-manager`, `product-designer`, `issue-triager`, `content-curator`, `pr-reviewer` (reads a diff before its PR is opened) and `goal-validator` (the full check).
+Used by the project's own teams, and free to use: `issue-fixer`, `product-manager`, `product-designer`, `issue-triager`, `content-curator`, `pr-reviewer` (reads a diff before its PR is opened), `goal-validator` (the full check) and `staging-tester` (checks a merged change on Staging).
