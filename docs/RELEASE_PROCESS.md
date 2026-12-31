@@ -62,13 +62,19 @@ Except for the jobs GitHub runs, these are run by the project's agents. A change
 
 | Part | Shows |
 | --- | --- |
-| **1 · Staging** | The locked release: its issues with pass or fail, **Approve on GitHub** and **Update release**, and the merged PRs queued for the next one |
+| **1 · Staging** | The locked release: its state, such as **Ready to approve**, once for all its PRs, its issues with pass or fail, **Staging report**, **Approve on GitHub** and **Update release**, and the merged PRs queued for the next one |
 | **2 · Production** | The version players use now |
 | **New Issues** | Issues from the last 7 days without a priority. **P0**, **P1** or **Prioritize** lets a team start |
-| **Work in Progress** | Prioritized and claimed issues and open PRs, who has them, and merged work that is not live yet |
+| **Work in Progress** | Prioritized and claimed issues and open PRs, who has them, and merged work that is not live yet. Each issue has its own row, so a PR that fixes several is on several rows |
 | **Older Unprioritized Issues** | The same as New Issues, for older ones |
 | **Rejected Issues** | Issues Admin rejected, each with its reason and a **Reopen** button |
 | **Done Requests** | Closed issues, and merged PRs that are live |
+
+### The Staging report link
+
+The Staging tester updates one private page for every release, so its link stays the same. Admin adds it once, in the Staging card under **Add the Staging report link**. The site stores it and sends it only to signed-in admins. Never put it on GitHub, which is public.
+
+**Staging report**, which opens the evidence page, appears next to the release's button once the tester has posted a result for the version on Staging. Until then the page can still show the version before, so the card says that the report is not ready.
 
 ### Rejecting an issue
 
@@ -81,7 +87,7 @@ Every issue under **New Issues** and **Older Unprioritized Issues** has a **Reje
 
 An issue that a team has claimed, or that has an open PR, cannot be rejected: the server refuses it, so release the claim or close the PR first. If GitHub refuses a step, Admin sees an error and the issue is not shown as rejected.
 
-GitHub closes an issue when its PR is merged, but here the work stays in **Work in Progress** until it is live, and returns there after going back to an older version. A merged PR says what it waits for, with a link to the run:
+GitHub closes an issue when its PR is merged, but here the work stays in **Work in Progress** until it is live, and returns there after going back to an older version. A merged PR says **On Staging** once it is in the release, because Admin approves the release and not each PR. The Staging card says once what the release waits for. A PR that is not on Staging says it itself. The states, with a link to the run:
 
 | Label | Meaning |
 | --- | --- |

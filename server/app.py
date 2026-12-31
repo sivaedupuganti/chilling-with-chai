@@ -615,6 +615,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "approvalUrl": f"https://github.com/{get_github_repo()}/actions/workflows/publish.yml",
             "updateUrl": f"https://github.com/{get_github_repo()}/actions/workflows/stage.yml",
             "stagingChecks": staging_checks,
+            "stagingReportUrl": store.staging_report_url(),
             "releasePaused": release_paused(merged_prs, release_runs),
             "openPrs": open_prs,
             "mergedPrs": with_release_state(
@@ -3223,6 +3224,18 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             if not store.set_host_silent_seconds(body.get("seconds")):
                 message = f"Enter a whole number from {HOST_SILENT_MIN_SECONDS} to {HOST_SILENT_MAX_SECONDS}."
                 self._send_json(400, {"error": message})
+                return
+            self._send_json(200, build_admin_analytics_payload(days=30))
+            return
+
+        if pathname == "/api/analytics/staging-report":
+            if not self._check_rate_limit("analytics_write", self._client_ip(), 20, 60, strike=False):
+                return
+            if not self._current_admin():
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            if not store.set_staging_report_url(body.get("url")):
+                self._send_json(400, {"error": "Enter a full link that starts with https://."})
                 return
             self._send_json(200, build_admin_analytics_payload(days=30))
             return

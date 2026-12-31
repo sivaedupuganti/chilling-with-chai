@@ -189,6 +189,74 @@ class TestAdminAnalytics(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_a_release_says_its_state_once_and_links_its_report(self):
+        js = Path(app_mod.__file__).parent.parent / "public" / "admin.js"
+        harness = r"""
+            const assert = require("node:assert/strict");
+            const vm = require("node:vm");
+            const source = require("node:fs").readFileSync(process.argv[1], "utf8");
+            const response = (data) => ({ ok: true, status: 200, json: async () => data });
+
+            async function page(state, deployment = {}) {
+              const container = {};
+              const pr = (number) => ({
+                number, title: "Change", url: "pr", live: false, onStaging: true, linkedIssueNumbers: [number + 10],
+                release: { state, url: "release-run" },
+              });
+              const overview = {
+                deployment: {
+                  stagingGitSha: "b".repeat(40), stagingReachable: true, approvalUrl: "all-runs",
+                  stagingReportUrl: "https://reports.example/page", mergedPrs: [pr(1), pr(2), pr(3)], ...deployment,
+                },
+                health: { gitSha: "a".repeat(40) },
+              };
+              const context = vm.createContext({
+                window: { location: {} },
+                document: { getElementById: (id) => (id === "admin-analytics-root" ? container : null), querySelectorAll: () => [] },
+                setInterval: () => 1,
+                clearInterval: () => {},
+                fetch: async (url) => response(url === "/api/analytics/config" ? { authenticated: true } : overview),
+              });
+              vm.runInContext(source, context);
+              context.window.ChaiAdmin.setActiveTab("releases", { silent: true });
+              context.window.ChaiAdmin.mountFullView();
+              for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+              return container.innerHTML;
+            }
+            const count = (html, text) => html.split(text).length - 1;
+            const report = 'href="https://reports.example/page"';
+
+            (async () => {
+              const checked = { stagingChecks: { 11: { result: "pass", url: "comment" } } };
+              const ready = await page("ready", checked);
+              assert.equal(count(ready, "Ready to approve"), 1);
+              assert.equal(count(ready, "Approve on GitHub"), 1);
+              assert.equal(count(ready, 'href="release-run"'), 1);
+              assert.equal(count(ready, ">On Staging<"), 3);
+              assert.equal(count(ready, report), 1);
+
+              const publishing = await page("publishing", checked);
+              assert.equal(count(publishing, "Publish is running"), 1);
+              assert.equal(count(publishing, "Ready to approve"), 0);
+
+              // The page still shows the previous version until the tester has posted a result for this one.
+              const untested = await page("testing");
+              assert.equal(count(untested, report), 0);
+              assert.equal(count(untested, "Staging report is not ready yet"), 1);
+
+              const unset = await page("ready", { ...checked, stagingReportUrl: "" });
+              assert.ok(unset.includes("Add the Staging report link") && !unset.includes("not ready yet"));
+
+              // The approval can still be found when Staging does not answer.
+              const pr = { number: 1, title: "Change", url: "pr", live: false, onStaging: false, release: { state: "ready", url: "release-run" } };
+              const unreachable = await page("ready", { stagingGitSha: "", stagingReachable: false, mergedPrs: [pr] });
+              assert.equal(count(unreachable, "Approve on GitHub"), 1);
+            })().catch(error => { console.error(error); process.exitCode = 1; });
+        """
+        result = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_staging_card_shows_the_release_button_above_the_queued_prs(self):
         js = Path(app_mod.__file__).parent.parent / "public" / "admin.js"
         harness = r"""
@@ -712,6 +780,23 @@ class TestAdminAnalytics(unittest.TestCase):
         self.assertEqual(self._invoke("POST", path, body={"seconds": 5}, headers=headers)[0], 400)
         status, raw, _ = self._invoke("POST", path, body={"seconds": 90}, headers=headers)
         self.assertEqual((status, json.loads(raw)["hostSilent"]["seconds"]), (200, 90))
+
+    def test_only_a_signed_in_admin_sets_and_reads_the_staging_report_link(self):
+        path, url = "/api/analytics/staging-report", "https://reports.example/page/abc"
+        with mock.patch.dict(os.environ, {"APP_ENV": "staging"}, clear=False):
+            self.assertEqual(self._invoke("POST", path, body={"url": url})[0], 404)
+        self.assertEqual(self._invoke("POST", path, body={"url": url})[0], 401)
+        login = json.loads(self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})[1])
+        self.assertEqual(login["overview"]["deployment"]["stagingReportUrl"], "")
+        headers = {"Authorization": f"Bearer {login['token']}"}
+        status, raw, _ = self._invoke("POST", path, body={"url": url}, headers=headers)
+        self.assertEqual((status, json.loads(raw)["deployment"]["stagingReportUrl"]), (200, url))
+        for wrong in (None, 5, "javascript:alert(1)", "http://reports.example/x", "https://a.example/ x", 'https://a.example/"x', "https://a.example/" + "x" * 300):
+            self.assertEqual(self._invoke("POST", path, body={"url": wrong}, headers=headers)[0], 400, wrong)
+        for public in ("/api/health", "/api/server-info", "/api/analytics/config", "/api/analytics/overview"):
+            self.assertNotIn(url, self._invoke("GET", public)[1])
+        status, raw, _ = self._invoke("POST", path, body={"url": ""}, headers=headers)
+        self.assertEqual((status, json.loads(raw)["deployment"]["stagingReportUrl"]), (200, ""))
 
     def test_admin_invite_endpoints_auth_and_revocation(self):
         from server.auth import create_session_token
@@ -1641,7 +1726,7 @@ class TestAdminAnalytics(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}")
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
-    def test_work_in_progress_lists_every_issue_for_multi_issue_prs(self):
+    def test_work_in_progress_has_one_row_for_each_issue(self):
         js = Path(app_mod.__file__).parent.parent / "public" / "admin.js"
         harness = r"""
             const assert = require("node:assert/strict");
@@ -1736,32 +1821,25 @@ class TestAdminAnalytics(unittest.TestCase):
               const html = container.innerHTML;
               const tbody = html.split('<table class="admin-table admin-releases-table">')[1].split("<tbody>")[1].split("</tbody>")[0];
               const rows = tbody.split("<tr>").slice(1);
-              assert.equal(rows.length, 4);
-              assert.ok(!tbody.includes("Also fixes"));
-              assert.ok(!tbody.includes("admin-rel-also"));
-
-              // Row 0: merged not yet live (2 issues #250 and #251)
-              assert.match(rows[0], /#250[\s\S]*Merged first[\s\S]*#251[\s\S]*Merged second/);
-              assert.match(rows[0], /#250[\s\S]*🔥 P0[\s\S]*#251[\s\S]*✓ Prioritized/);
-              assert.equal((rows[0].match(/PR #265/g) || []).length, 1);
-
-              // Row 1: 2-issue open PR #274 orders #267 before #269 and gives each its own priority controls
-              assert.match(rows[1], /#267[\s\S]*First PR issue[\s\S]*#269[\s\S]*Second PR issue/);
-              assert.match(rows[1], /is-p0-active" data-set-issue-priority="267"/);
-              assert.match(rows[1], /is-p1-active" data-set-issue-priority="269"/);
-              assert.equal((rows[1].match(/PR #274/g) || []).length, 1);
-
-              // Row 2: 3-issue open PR #280 lists all 3 equally
-              assert.equal((rows[2].match(/admin-rel-issue-item/g) || []).length, 3);
-              assert.equal((rows[2].match(/admin-rel-prio-item/g) || []).length, 3);
-              assert.match(rows[2], /#271[\s\S]*Triple one[\s\S]*#272[\s\S]*Triple two[\s\S]*#273[\s\S]*Triple three/);
-              assert.equal((rows[2].match(/PR #280/g) || []).length, 1);
-
-              // Row 3: 1-issue PR #260 keeps the classic single-issue layout
-              assert.ok(!rows[3].includes("admin-rel-issue-list"));
-              assert.ok(!rows[3].includes("admin-rel-prio-list"));
-              assert.match(rows[3], /#260[\s\S]*Single issue title/);
-              assert.equal((rows[3].match(/PR #268/g) || []).length, 1);
+              // One row for each issue, by stage and priority. A PR that fixes several is on several rows.
+              const shown = rows.map((row) => [
+                row.match(/<strong>#(\d+)</)[1], row.match(/PR #(\d+)/)[1], row.match(/admin-rel-title">([^<]*)</)[1],
+              ]);
+              assert.deepEqual(shown, [
+                ["250", "265", "Merged first"],
+                ["251", "265", "Merged second"],
+                ["267", "274", "First PR issue"],
+                ["271", "280", "Triple one"],
+                ["269", "274", "Second PR issue"],
+                ["272", "280", "Triple two"],
+                ["260", "268", "Single issue title"],
+                ["273", "280", "Triple three"],
+              ]);
+              assert.match(rows[0], /🔥 P0/);
+              assert.match(rows[1], /✓ Prioritized/);
+              assert.match(rows[2], /is-p0-active" data-set-issue-priority="267"/);
+              assert.match(rows[4], /is-p1-active" data-set-issue-priority="269"/);
+              rows.forEach((row) => assert.equal(row.split("admin-rel-title").length, 2));
             })().catch((err) => { console.error(err); process.exit(1); });
         """
         res = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, check=False)
