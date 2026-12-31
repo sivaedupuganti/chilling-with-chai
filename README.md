@@ -108,11 +108,13 @@ See [`.env.example`](./.env.example) for the configuration template:
 
 ## How a Change Goes Live
 
+Before an issue is prioritized, an agent checks that a bug is real, or mocks up a requested feature.
+
 1. **Claim.** The owner prioritizes an issue in the [admin view](https://chillinwithchai.fun/admin#releases), and a team or contributor claims it.
 2. **PR.** GitHub runs the unit tests and plays every game.
 3. **Check and merge.** An agent that did not write the change confirms that it does what the issue asked for, and merges it.
-4. **Staging.** `main` goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) by itself, and every game is played there.
-5. **Approve.** GitHub names the issues in that version. The owner tries it on Staging, then approves or rejects it on GitHub.
+4. **Staging.** `main` goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) by itself, and every game is played there. An agent then records before and after for each issue in the release.
+5. **Approve.** GitHub names the issues in that version. The owner reads that evidence, tries it on Staging if they want, then approves or rejects it on GitHub.
 6. **Production.** The same build goes live. If a check fails after the switch, the previous version comes back.
 
 The rules, and what happens when a step fails, are in [`docs/RELEASE_PROCESS.md`](./docs/RELEASE_PROCESS.md).
