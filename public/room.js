@@ -852,7 +852,7 @@ function bindVoteResults() {
 }
 
 function renderQuickBluffScored(room) {
-  // Once opened or closed by hand, "Scores" stays that way through every room update.
+  // Once opened or closed by hand, "Scores" stays that way through this result's room updates.
   const open = state.qbScoresOpen ?? window.matchMedia("(min-width: 900px)").matches;
   return `
     <section class="stage-stack">
@@ -911,6 +911,8 @@ function renderScored(room) {
 }
 
 function bindRoomEvents(phase) {
+  // A new round forgets "Scores", so its result opens short, on the winner.
+  if (phase !== "scored" && phase !== "finished") state.qbScoresOpen = null;
   if (phase !== "writing" && phase !== "reveal") {
     stopHostAudio();
     hostAudioLastPromptKey = "";
