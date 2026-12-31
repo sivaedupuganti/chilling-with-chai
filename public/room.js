@@ -842,18 +842,12 @@ function renderVoteResults(room) {
     <ol class="qb-results">${rows}</ol>`;
 }
 
-// The page is redrawn on every room update, so remember what this viewer opened and scrolled to.
+// The page is redrawn on every room update, so remember whether this viewer opened "Scores".
+// The redraw itself keeps the answer list's scroll place.
 function bindVoteResults() {
   const scores = document.getElementById("qb-scores");
   scores?.querySelector("summary").addEventListener("click", () => {
     state.qbScoresOpen = !scores.open;
-  });
-  const list = document.querySelector(".qb-results");
-  if (!list) return;
-  const key = `${state.room.code}:${state.room.round}`;
-  if (state.qbScroll?.key === key) list.scrollTop = state.qbScroll.top;
-  list.addEventListener("scroll", () => {
-    state.qbScroll = { key, top: list.scrollTop };
   });
 }
 
