@@ -648,3 +648,7 @@ html[data-theme="dark"] .imp-round-pill {
     grid-template-columns: 1fr;
   }
 }
+
+.imp-clue-turn {
+  font-weight: 800;
+}

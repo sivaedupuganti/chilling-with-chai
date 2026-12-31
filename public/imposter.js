@@ -216,15 +216,23 @@ function renderImposterPlay(room) {
                </div>`
         }
 
+        ${
+          me
+            ? `<div class="panel-card imp-clue-card">
+                 <div class="imp-clue-turn">${activeSpeaker?.id === me.id ? "Your turn" : activeSpeaker && !allCluesSubmitted ? `${esc(activeSpeaker.name)} is speaking` : "Your clue"}</div>
+                 <form id="imp-clue-form" class="imp-clue-form">
+                   <input id="imp-clue-input" class="text-input" type="text" maxlength="28" value="${esc(myClue)}" placeholder="One-word clue" aria-label="One-word clue" autocomplete="off" />
+                   <button type="submit" class="btn btn-teal">${myClue ? "Update Clue" : "Post Clue"}</button>
+                 </form>
+               </div>`
+            : ""
+        }
+
         <div class="panel-card imp-order-card">
           <div class="imp-order-head">
             <div>
               <h3>Speaking Order</h3>
-              <p>${
-                allCluesSubmitted
-                  ? "All clues are in! Discuss and start voting when ready."
-                  : "Go around the room — once the active speaker posts a clue, the turn automatically moves to the next player."
-              }</p>
+              ${allCluesSubmitted ? "<p>All clues are in! Discuss and start voting when ready.</p>" : ""}
             </div>
             ${
               room.isHost
@@ -261,15 +269,6 @@ function renderImposterPlay(room) {
               })
               .join("")}
           </div>
-
-          ${
-            me
-              ? `<form id="imp-clue-form" class="imp-clue-form">
-                   <input id="imp-clue-input" class="text-input" type="text" maxlength="28" value="${esc(myClue)}" placeholder="Type your 1-word clue to show on TV…" autocomplete="off" />
-                   <button type="submit" class="btn btn-teal">${myClue ? "Update Clue" : "Post Clue"}</button>
-                 </form>`
-              : ""
-          }
         </div>
       </section>
     `;
@@ -533,7 +532,7 @@ function bindImposterEvents(room) {
       const clue = (input ? input.value : "").trim();
       if (!clue) return;
       const resp = await sendAction({ type: "imp_submit_clue", clue });
-      if (resp && resp.ok) showToast("1-word clue shared!");
+      if (resp && resp.ok) showToast("Clue shared");
     });
   }
 
