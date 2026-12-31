@@ -46,20 +46,202 @@ MAX_POINTS_PER_ROUND = 3600
 MAX_GUESS_LENGTH = 36
 MAX_GUESSES_PER_PLAYER = 60
 
-# Equivalent names for the same drawing.
-ANSWER_EQUIVALENTS = (
-    ("airplane", "aeroplane"),
-    ("bicycle", "bike"),
-    ("donut", "doughnut"),
-    ("elevator", "lift"),
-    ("ladybug", "ladybird"),
-    ("mailbox", "letterbox"),
-    ("present", "gift"),
-    ("saree", "sari"),
-    ("sofa", "couch"),
-    ("stroller", "pushchair"),
-    ("tv", "television"),
-)
+# Everyday names for the same drawing, one card per line. Guesses of any of them score when close answers
+# are on. A line never holds two cards, so one card's name can never score for another.
+ANSWER_EQUIVALENTS = tuple(tuple(line.split("|")) for line in """\
+airplane|aeroplane|plane
+alien|extraterrestrial|martian
+anteater|ant eater
+aquarium|fish tank
+backpack|rucksack|school bag
+bag|handbag|purse
+bakery|bread shop
+bandage|band aid|plaster
+barbecue|bbq|barbeque
+barber shop|barbershop|hair salon
+barn|farm shed
+bicycle|bike|cycle
+binoculars|field glasses
+bison|buffalo
+bookshelf|bookcase
+boot|boots
+bowl|dish
+bread|loaf
+bunk bed|bunkbed
+burger|hamburger|cheeseburger
+bus|coach
+cafeteria|canteen
+campfire|camp fire
+candy|sweet|sweets|toffee
+cap|baseball cap
+car|automobile|motorcar
+carousel|merry go round
+castle|fort
+caterpillar|inchworm
+ceiling fan|roof fan
+chandelier|hanging light
+chest|treasure chest|treasure box
+chicken|hen
+chimpanzee|chimp
+chocolate|chocolate bar
+classroom|class room
+clock|wall clock
+coat hanger|hanger|clothes hanger
+coffee|cup of coffee
+colosseum|coliseum
+cookie|biscuit
+corn|maize|sweetcorn
+cow|cattle
+crib|cot|baby cot|cradle
+crocodile|croc|alligator
+crosswalk|zebra crossing|pedestrian crossing
+dentist|tooth doctor
+dice|die
+dinosaur|dino
+dog|puppy|doggy
+dominoes|domino
+donut|doughnut
+dress|frock|gown
+dumbbells|dumbbell|weights
+earthworm|worm
+egg|eggs
+elevator|lift
+envelope|letter envelope
+escalator|moving stairs
+espresso machine|coffee machine|coffee maker
+fan|table fan
+filing cabinet|file cabinet
+fire truck|fire engine|fire brigade
+firefly|lightning bug|glowworm
+french fries|fries|chips|finger chips
+frisbee|flying disc
+frog|toad
+geyser|hot spring
+glasses|spectacles|specs|eyeglasses
+glove|gloves
+grape|grapes
+great wall|great wall of china
+grocery store|supermarket|grocery shop
+guinea pig|cavy
+hardware store|hardware shop|tool shop
+harbor|harbour|port|dock
+harmonica|mouth organ
+helicopter|chopper
+hide and seek|hide n seek
+high chair|highchair|baby chair
+high five|hi five
+hill|hillock
+hippo|hippopotamus
+horse|pony
+hot air balloon|air balloon
+house|home
+ice cream|icecream
+ice skating|skating
+jellyfish|jelly fish
+jukebox|juke box
+jump rope|skipping|skipping rope
+jungle|forest
+key|door key
+ladybug|ladybird
+lamp|table lamp
+lawn sprinkler|sprinkler
+life jacket|life vest
+lightbulb|bulb|light bulb|electric bulb
+lighthouse|light house
+lightning|thunderbolt|lightning bolt
+lock|padlock
+lollipop|lolly
+mailbox|letterbox|post box|postbox
+map|atlas
+mask|face mask
+meteor|shooting star|falling star
+microscope|micro scope
+monkey bars|jungle gym
+mouse|mice
+mowing lawn|cutting grass|mowing
+mug|coffee mug
+nest|bird nest
+northern lights|aurora
+onion|onions
+pan|frying pan
+pancake|pancakes
+pants|trousers|jeans
+parachute|chute
+pasta|noodles|spaghetti
+phone|telephone|mobile|cellphone|cell phone|smartphone
+phonograph|gramophone|record player
+photobooth|photo booth
+picnic|outing
+pig|piglet|hog
+pinecone|pine cone
+pizza|pizza slice
+plug|electric plug
+present|gift
+rabbit|bunny|hare
+raccoon|racoon
+radio|transistor
+rain|raining
+rhino|rhinoceros
+ring|finger ring
+riding horse|horse riding
+rock|stone|boulder
+roller coaster|rollercoaster
+rooster|cockerel
+ruler|measuring scale
+saree|sari
+satellite|space satellite
+scarf|muffler
+scooter|kick scooter
+seesaw|see saw|teeter totter
+sheep|lamb
+shell|seashell|sea shell
+ship|cruise ship
+shoe|shoes
+skyscraper|tall building|high rise
+sled|sledge|toboggan
+sleeping|sleep
+smile|smiley
+snake|serpent
+soccer ball|football
+sock|socks
+sofa|couch|settee
+space station|spacestation
+spider web|cobweb|web
+starfish|star fish
+statue of liberty|liberty statue
+stroller|pushchair|pram|buggy|baby carriage
+subway map|metro map
+sweeping|brooming
+swing|swings
+table|desk
+taking selfie|selfie
+tea|cup of tea
+teapot|kettle|tea pot
+tent|camping tent
+texting|messaging
+thermos|flask
+tightrope|tight rope
+toaster oven|toaster
+tower|turret
+traffic light|traffic signal|signal light|stoplight
+train station|railway station
+tree house|treehouse
+truck|lorry
+tv|television|telly
+umbrella|brolly
+vacuuming|hoovering
+wallet|billfold
+watch|wristwatch|wrist watch
+watering can|water can
+waterfall|water fall
+wheelbarrow|wheel barrow
+wheelchair|wheel chair
+windmill|wind mill
+wizard|magician
+wrench|spanner
+zip line|zipline
+zipper|zip
+""".splitlines())
 ANSWER_ALIASES = {
     word: tuple(alias for alias in group if alias != word)
     for group in ANSWER_EQUIVALENTS

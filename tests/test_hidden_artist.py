@@ -248,6 +248,16 @@ class TestHiddenArtist(unittest.TestCase):
         self.assertEqual(act("next_round")[0], 200)
         self.assertEqual(state["guessHistory"], {})
 
+    def test_everyday_names_score_and_never_stand_for_two_cards(self):
+        for guess, word in (("pram", "Stroller"), ("Bunny", "Rabbit"), ("a lorry", "Truck"), ("bulb", "Lightbulb"),
+                            ("plane", "Airplane"), ("hamburger", "Burger"), ("mobile", "Phone"), ("cot", "Crib")):
+            self.assertTrue(hidden_artist._matches_close_answer(guess, word), f"{guess} for {word}")
+        for group in hidden_artist.ANSWER_EQUIVALENTS:
+            self.assertLessEqual(len([w for w in group if w in hidden_artist._DRAWABLE_WORDS]), 1, group)
+        names = [w for group in hidden_artist.ANSWER_EQUIVALENTS for w in group]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertFalse(hidden_artist._matches_close_answer("dog", "Cat"))
+
     def test_classify_guess_multi_word_and_edges(self):
         self.assertEqual(hidden_artist.classify_guess("Ice Cream", "ice cream"), "correct")
         self.assertEqual(hidden_artist.classify_guess("cream", "Ice Cream"), "almost")
