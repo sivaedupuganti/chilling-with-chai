@@ -103,42 +103,23 @@ function renderImposterLobby(room) {
   const qrSvg = window.renderQRSvg ? window.renderQRSvg(joinUrl, 170) : "";
   return `
     <section class="imp-lobby">
-      <div class="imp-lobby-top">
-        <div class="panel-card imp-join-card">
-          <div class="qr-box">${qrSvg}</div>
-          <div class="qr-label">Scan QR or enter code</div>
-          <div class="room-code-big">${esc(room.code)}</div>
-          ${renderShareLinkBlock(room)}
-          <div class="join-hint">Each player joins on their own phone to see their private role. Keep this TV/Host screen spoiler-free!</div>
+      <div class="panel-card imp-setup-card">
+        <div class="imp-brand-row">
+          <span class="imp-emoji">${esc(room.gameIcon || "🤫")}</span>
+          <div>
+            <h2>${esc(room.gameTitle || "Imposter Word")}</h2>
+            ${me ? `<p>You're in, <strong>${esc(me.name)}</strong>!</p>` : ""}
+          </div>
         </div>
-
-        <div class="panel-card imp-setup-card">
-          <div class="imp-brand-row">
-            <span class="imp-emoji">${esc(room.gameIcon || "🤫")}</span>
-            <div>
-              <h2>${esc(room.gameTitle || "Imposter Word")}</h2>
-              <p>${esc(room.gameTagline || "Everyone gets the secret word except the Imposter!")}</p>
-            </div>
-          </div>
-
-          ${settingsMarkup}
-
-          ${renderHostJoinCta(
-            me,
-            "Playing on this phone too? Join as a player — or leave this screen as the spoiler-free TV display!"
-          )}
-
-          <div class="imp-lobby-actions">
-            <div class="imp-wait-note">Waiting for Host to start the round… (${room.players.length} joined)</div>
-          </div>
+        ${me ? "" : renderHostJoinCta(me, "Enter your name to play on this phone.")}
+        <div class="imp-lobby-actions">
+          <div class="imp-wait-note">Waiting for the host to start (${room.players.length} joined)</div>
         </div>
       </div>
 
-      ${typeof renderLobbyHowto === "function" ? renderLobbyHowto(room) : ""}
       <div class="panel-card imp-roster-card">
         <div class="imp-roster-head">
           <h3>Players (${room.players.length}/40)</h3>
-          <span class="imp-roster-sub">3–40 players • Separate phones required • Zero spoilers on TV</span>
         </div>
         <div class="player-grid">
           ${
@@ -158,6 +139,15 @@ function renderImposterLobby(room) {
               : `<div class="empty-note">Waiting for players to join… (Need at least 3 players)</div>`
           }
         </div>
+      </div>
+      ${typeof renderLobbyHowto === "function" ? renderLobbyHowto(room) : ""}
+
+      <div class="panel-card imp-join-card">
+        <div class="qr-box">${qrSvg}</div>
+        <div class="qr-label">Scan QR or enter code</div>
+        <div class="room-code-big">${esc(room.code)}</div>
+        ${renderShareLinkBlock(room)}
+        <div class="join-hint">Each player joins on their own phone to see their private role.</div>
       </div>
     </section>
   `;
