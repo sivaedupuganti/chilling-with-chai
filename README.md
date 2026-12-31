@@ -113,7 +113,7 @@ Before an issue is prioritized, an agent checks that a bug is real, or mocks up 
 1. **Claim.** The owner prioritizes an issue in the [admin view](https://chillinwithchai.fun/admin#releases), and a team or contributor claims it.
 2. **PR.** GitHub runs the unit tests and plays every game.
 3. **Check and merge.** An agent that did not write the change confirms that it does what the issue asked for, and merges it.
-4. **Staging.** When no release waits for the owner, the latest `main` is cut to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) within the hour, and every game is played there. An agent then records before and after for each issue in the release.
+4. **Staging.** When no release waits for the owner, the latest `main` is cut to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) once 3 merged PRs change the app, or one has waited 4 hours, and every game is played there. An agent then records before and after for each issue in the release.
 5. **Approve.** GitHub names the issues in that version. The owner reads that evidence, tries it on Staging if they want, then approves or rejects it on GitHub.
 6. **Production.** The same build goes live. If a check fails after the switch, the previous version comes back.
 
@@ -122,8 +122,8 @@ The rules, and what happens when a step fails, are in [`docs/RELEASE_PROCESS.md`
 | Workflow | What it does | Starts |
 | --- | --- | --- |
 | [`tests.yml`](./.github/workflows/tests.yml) | Runs the unit tests and plays every game | On every PR |
-| [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game, waits for the Staging tester and asks for approval | Started by the hourly cut, or by hand to update the waiting release |
-| [`cut.yml`](./.github/workflows/cut.yml) | Starts `stage.yml` when no release waits and the app changed | Hourly |
+| [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game, waits for the Staging tester and asks for approval | Started by the cut, or by hand to update the waiting release |
+| [`cut.yml`](./.github/workflows/cut.yml) | Starts `stage.yml` when no release waits, for 3 app PRs or one that waited 4 hours | After each merge and release, with a backup timer |
 | [`publish.yml`](./.github/workflows/publish.yml) | Waits for the owner's approval, then releases that version | After Staging passes, or by hand to go back to an older version |
 | [`check.yml`](./.github/workflows/check.yml) | Puts a ready PR on the page of pending work at once | When a PR is ready |
 | [`pending.yml`](./.github/workflows/pending.yml) | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work), frees old claims and starts due PR checks | Every 30 minutes, and on changes |

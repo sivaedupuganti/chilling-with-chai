@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Keep one locked release on Staging (docs/RELEASE_PROCESS.md).
 
-release_train.py cut             Should the latest `main` be cut now? (cut.yml, hourly)
+release_train.py cut             Should the latest `main` be cut now, and if not, when to look again? (cut.yml)
 release_train.py update-check    May Staging take a new version at all? (stage.yml, also run by hand)
 release_train.py withdraw        Cancel the waiting request that this version replaces (stage.yml)
-release_train.py offered SHA     Was this version already offered to Admin? (stage.yml, after the tests)
+release_train.py offered SHA     Was this version already offered to Admin, or answered? (stage.yml, after the tests)
 
 GitHub is the only record: the runs of publish.yml say whether a release waits, is going live or was
 turned down. A run's title ends with its version.
@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Sequence, Tuple
@@ -27,6 +28,9 @@ from scripts import release_support as support  # noqa: E402
 LIVE_URL = "https://chillinwithchai.fun/api/health"
 # What ends up in the running app (Dockerfile). Anything else is nothing to approve.
 APP_PATHS = ("server/", "public/", "Dockerfile")
+# A release takes a set of merged PRs: cut when this many change the app, or when the oldest has waited this long.
+BATCH_SIZE, BATCH_WAIT_SECONDS = 3, 4 * 60 * 60
+PUBLISHING_RETRY_SECONDS = 120
 
 Run = Dict[str, Any]
 
@@ -62,12 +66,22 @@ def same(a: str, b: str) -> bool:
     return bool(a and b) and (a.startswith(b) or b.startswith(a))
 
 
-def offered(publish_runs: Sequence[Run], version: str) -> bool:
+def batch_wait(merged: Sequence[int], now: float) -> int:
+    """Seconds until the waiting PRs make a release. 0 is now. `merged` has the time of each one's merge."""
+    if not merged or len(merged) >= BATCH_SIZE:
+        return 0
+    return max(0, int(min(merged) + BATCH_WAIT_SECONDS - now))
+
+
+def offered(publish_runs: Sequence[Run], version: str, since: str = "") -> bool:
     """Admin can start publish.yml for a version without waiting for its test results. It is not asked for twice.
 
-    A rejected or failed version may be offered again: that is what "Update release" is for.
+    A rejected or failed version may be offered again: that is what "Update release" is for. But one that was
+    answered after its test run began (`since`) is not: Admin asked early, and has decided.
     """
     runs = [r for r in newest_first(publish_runs) if r.get("conclusion") != "cancelled"]
+    if since and any(same(version_of(r), version) and str(r.get("created_at") or "") >= since for r in runs):
+        return True
     if any(same(version_of(r), version) and r.get("status") != "completed" for r in runs):
         return True
     return bool(runs) and same(version_of(runs[0]), version) and runs[0].get("conclusion") == "success"
@@ -134,7 +148,9 @@ def main(argv: Sequence[str]) -> int:
             return 1
         return 0
     if len(argv) == 2 and argv[0] == "offered":
-        return 0 if offered(_runs(repo, "publish"), argv[1]) else 1
+        run = os.environ.get("GITHUB_RUN_ID", "")
+        since = str(support.gh_api(f"repos/{repo}/actions/runs/{run}")["created_at"]) if run else ""
+        return 0 if offered(_runs(repo, "publish"), argv[1], since) else 1
     if list(argv) == ["withdraw"]:
         head = _git("rev-parse", "HEAD").stdout.strip()
         for run in replaced(_runs(repo, "publish"), _live(), head, _is_ancestor):
@@ -147,12 +163,21 @@ def main(argv: Sequence[str]) -> int:
     head = _git("rev-parse", "HEAD").stdout.strip()
     live = _live()
     changed = _git("diff", "--name-only", live, head).stdout.splitlines() if live else []
-    cut, why = decide(head, live, _runs(repo, "publish"), _runs(repo, "stage"), changed, _is_ancestor)
+    publish_runs = _runs(repo, "publish")
+    cut, why = decide(head, live, publish_runs, _runs(repo, "stage"), changed, _is_ancestor)
+    wait = 0
+    if cut and live:
+        merged = _git("log", "--first-parent", "--format=%ct", f"{live}..{head}", "--", *APP_PATHS).stdout.split()
+        wait = batch_wait([int(t) for t in merged], time.time())
+        if wait:
+            cut, why = False, f"{len(merged)} of {BATCH_SIZE} PRs wait. Cutting in {wait // 60} minutes at the latest."
+    elif not cut and publishing(publish_runs) and any(path.startswith(APP_PATHS) for path in changed):
+        wait = PUBLISHING_RETRY_SECONDS  # the last job of publish.yml asks while its own run is still going
     print(why)
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as handle:
-            handle.write(f"cut={'true' if cut else 'false'}\n")
+            handle.write(f"cut={'true' if cut else 'false'}\nwait={wait}\n")
     return 0
 
 

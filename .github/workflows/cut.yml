@@ -1,8 +1,13 @@
 name: Cut a release
 
-# Once an hour, puts the latest `main` on Staging if no release waits for Admin (docs/RELEASE_PROCESS.md).
+# Puts the latest `main` on Staging when no release waits for Admin and enough has been merged: 3 PRs that change
+# the app, or one that has waited 4 hours (docs/RELEASE_PROCESS.md). It runs after each such merge and after each
+# release, and waits out the 4 hours itself, because GitHub's timer is not reliable. The timer is a backup.
 # It only starts stage.yml. To replace a waiting release, Admin runs Deploy Staging by hand instead.
 on:
+  push:
+    branches: [main]
+    paths: ["server/**", "public/**", "Dockerfile"]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
@@ -11,14 +16,15 @@ permissions: {}
 
 concurrency:
   group: cut
+  cancel-in-progress: true # the newest run counts again, so an older one has nothing left to wait for
 
 jobs:
   cut:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 250
     permissions:
-      actions: write # starts stage.yml
+      actions: write # starts stage.yml, and this workflow again after a wait
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -33,3 +39,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/stage.yml/dispatches" -f ref=main
+      # A fresh run looks again, with the `main` of that moment.
+      - if: steps.plan.outputs.wait != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT: ${{ steps.plan.outputs.wait }}
+        run: |
+          sleep "$WAIT"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main
