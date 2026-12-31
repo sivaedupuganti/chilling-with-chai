@@ -852,6 +852,25 @@ class TestHiddenArtistBank(unittest.TestCase):
             self.assertTrue(check_kids_friendly(entry["word"])[0], entry["word"])
             self.assertLessEqual(len(entry["word"]), 24, entry["word"])
 
+    def test_guess_reply_carries_no_room_that_could_overwrite_the_reveal(self):
+        _st, created = app_mod.handle_action({"type": "create_room", "gameId": "hidden-artist", "clientId": "gr-h", "testRoom": True})
+        code = created["room"]["code"]
+        for pid in ("gr-a", "gr-b", "gr-c"):
+            app_mod.handle_action({"type": "join_room", "code": code, "clientId": pid, "name": pid})
+        app_mod.handle_action({"type": "start_game", "code": code, "clientId": "gr-h"})
+        room = app_mod.rooms[code]
+        self.addCleanup(app_mod.rooms.pop, code, None)
+        artist = room["hiddenArtist"]["artistId"]
+        app_mod.handle_action({"type": "ha_pick_word", "code": code, "clientId": artist, "index": 0})
+        word = room["hiddenArtist"]["secretWord"]
+        for pid in ("gr-a", "gr-b", "gr-c"):
+            if pid == artist:
+                continue
+            status, body = app_mod.handle_action({"type": "submit_answer", "code": code, "clientId": pid, "answer": word})
+            self.assertEqual((status, body["outcome"]), (200, "correct"))
+            self.assertNotIn("room", body)
+        self.assertNotEqual(room["phase"], Phases.WRITING)
+
 
 if __name__ == "__main__":
     unittest.main()

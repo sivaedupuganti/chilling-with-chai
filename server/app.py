@@ -1676,7 +1676,9 @@ def handle_action(
                         else:
                             # Keep "almost" (and unsafe guesses) strictly private to this guesser.
                             send_room_to_client(room, client_id, event="ha_feedback")
-                        return 200, {"ok": True, "outcome": outcome, "room": room_view(room, client_id)}
+                        # No room in this reply: it can arrive after a newer live update (the reveal)
+                        # and put this phone back on the drawing screen.
+                        return 200, {"ok": True, "outcome": outcome}
                 return 200, {"ok": False}
             if submit_answer(room, client_id, data.get("answer", "")):
                 if all_active_players_locked(room):
