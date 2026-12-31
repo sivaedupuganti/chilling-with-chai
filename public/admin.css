@@ -873,6 +873,7 @@ html[data-theme="dark"] .admin-release-state.is-ready {
   color: #6ee7b7;
 }
 
+html[data-theme="dark"] .admin-release-state.is-check-fail,
 html[data-theme="dark"] .admin-release-state.is-failed,
 html[data-theme="dark"] .admin-release-state.is-not-released {
   color: #fda4af;

@@ -1719,7 +1719,7 @@
       const stagedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && pr.onStaging);
       // The same state as in the list, so that nobody is asked to approve twice.
       const queuedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && !pr.onStaging);
-      const paused = stagedPrs.some((pr) => pr.release?.state === "not-released");
+      const paused = Boolean(dep.releasePaused);
       const releases = stagedPrs.map((pr) => pr.release).filter((release) => releaseLabels[release?.state]);
       const release = releases.find(({ state }) => state === "ready") || releases[0];
       const releaseLink = !release
@@ -1846,7 +1846,7 @@
           <div class="admin-panel-head">
             <div>
               <h2>Work in Progress <span class="admin-count-pill">${pipelineRows.length}</span></h2>
-              <p class="admin-panel-sub">Every issue being worked on: who claimed it, and its PR. Merged work goes to Staging by itself and stays here until it is live.</p>
+              <p class="admin-panel-sub">Every issue being worked on: who claimed it, and its PR. Merged work goes to Staging in the next release and stays here until it is live.</p>
             </div>
             ${
               pipelineRows.length > 0

@@ -153,6 +153,29 @@ def get_deploy_git_info() -> Dict:
     }
 
 
+def release_paused(merged_prs: List[Dict], runs: List[Dict]) -> bool:
+    """Whether the hourly cut waits for Admin's "Update release".
+
+    The rule of scripts/release_train.py (`release_state`), which is not part of the app. Versions are
+    compared by when their PR was merged, because the app has no git history.
+    """
+    publishes = [run for run in runs if run["workflow"] == "publish"]
+    if any(run["status"] != "completed" for run in publishes):
+        return False
+    done = [run for run in publishes if run["conclusion"] != "cancelled"]
+    done.sort(key=lambda run: run["createdAt"], reverse=True)
+    if not done:
+        return False
+    if done[0]["conclusion"] != "success":
+        return True
+
+    def merged_at(sha: str) -> str:
+        return next((pr["mergedAt"] for pr in merged_prs if sha and str(pr.get("sha") or "").startswith(sha)), "")
+
+    released = [merged_at(run["sha"]) for run in done if run["conclusion"] == "success"]
+    return bool(released[0]) and any(at > released[0] for at in released[1:])
+
+
 def with_release_state(merged_prs: List[Dict], live_sha: str, staging_sha: str, runs: List[Dict]) -> List[Dict]:
     """Say for each merged PR if it is live, if Staging has it, and what its release is waiting for.
 
@@ -592,6 +615,7 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "approvalUrl": f"https://github.com/{get_github_repo()}/actions/workflows/publish.yml",
             "updateUrl": f"https://github.com/{get_github_repo()}/actions/workflows/stage.yml",
             "stagingChecks": staging_checks,
+            "releasePaused": release_paused(merged_prs, release_runs),
             "openPrs": open_prs,
             "mergedPrs": with_release_state(
                 merged_prs, get_deploy_git_info()["gitSha"], staging["gitSha"], release_runs

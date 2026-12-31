@@ -102,17 +102,17 @@ To check somebody else's PR, follow [`goal-validator.md`](../.agents/agents/goal
 
 | What | What happens | What to do |
 | --- | --- | --- |
-| Games fail on Staging | Nothing is offered for approval | Fix it or revert the PR. The next cut takes the new `main` |
+| Games fail on Staging | Nothing is offered for approval | Fix it or revert the PR. The next cut takes the new `main`. After a rejection or failed publish, run **Update release** |
 | An issue fails in the evidence | The version can still be approved, and the failure is a new issue | Admin rejects the version, or approves it and prioritizes the new issue |
-| Admin rejects a version | Production stays as it is | Same: fix or revert, and Admin gets the next version |
-| Newer changes pass before Admin approved | The older request is cancelled | Admin approves the newest one, which includes both |
+| Admin rejects a version | Production stays as it is | Fix or revert, then run **Update release**. Nothing is cut until then |
+| Newer changes merge before Admin approved | They queue, and the release stays as it is | Run **Update release** to include them: the older request is cancelled |
 | A check fails before the switch | Players are not affected | Read the run, then fix or revert |
 | A check fails after the switch | Players go back to the previous version by themselves | Same |
 | A problem is found later | | Revert the PR, or go back to an older version (below) |
 
 **Revert a PR:** the **Revert** button on the PR opens a new one. Reopen the issue.
 
-**Go back to an older version:** in **Actions, Publish, Run workflow**, enter the full commit id of a version that passed on Staging. Admin approves it like any other. This works for versions released with this process (from #94 on); before that, only the rollback below works. In an emergency, `./scripts/deploy_blue_green.sh --rollback` moves players to the previous version within seconds. It needs a computer that is signed in to Google Cloud.
+**Go back to an older version:** in **Actions, Publish, Run workflow**, enter the full commit id of a version that passed on Staging. Admin approves it like any other. This works for versions released with this process (from #94 on); before that, only the rollback below works. In an emergency, `./scripts/deploy_blue_green.sh --rollback` moves players to the previous version within seconds. It needs a computer that is signed in to Google Cloud. It leaves no publish run, so the hourly cut does not pause: revert the bad PR too.
 
 ## Access
 

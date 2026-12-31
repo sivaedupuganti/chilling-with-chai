@@ -2,8 +2,8 @@
 
 Run via `run_workflow(ScriptPath="/Users/sivaedupuganti/agyexplore/GreatMinds/scripts/workflows/fix_and_stage_workflow.py", Args={...})`.
 
-It ends at open PRs. An agent from another team checks and merges them, `main` goes to Staging by
-itself, and the owner approves each version for Production (docs/RELEASE_PROCESS.md).
+It ends at open PRs. An agent from another team checks and merges them, `main` is cut to Staging
+one release at a time, and the owner approves each release for Production (docs/RELEASE_PROCESS.md).
 `issue-triager` ONLY chooses amongst issues the owner prioritized, and every chosen issue is claimed
 for this team before any work starts.
 

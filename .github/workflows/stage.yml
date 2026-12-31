@@ -14,22 +14,39 @@ concurrency:
   group: staging # one at a time; while one runs, only the newest version waits
 
 jobs:
-  stage:
+  may-update:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # cancels this run if a release is going live
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # A refused update is cancelled, not failed: a failed run would count against the commit.
+      - name: Not while a release is going live
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! python3 scripts/release_train.py update-check; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+            sleep 60
+            exit 1
+          fi
+
+  stage:
+    needs: may-update
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      actions: read # is a release going live?
       contents: read
       id-token: write # signs in to Google Cloud without a stored key
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Not while a release is going live
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release_train.py update-check
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
           project_id: great-minds-party-8472

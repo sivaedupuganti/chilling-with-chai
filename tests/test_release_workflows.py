@@ -47,6 +47,11 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertNotIn("\n  push:\n", text)
         self.assertIn("release_train.py update-check", text)
         login_job, ask_job = text.split("  ask-for-approval:")
+        gate_job, login_job = login_job.split("\n  stage:\n")
+        # A refused update is cancelled, so it never counts as a commit that failed on Staging.
+        self.assertIn("/cancel", gate_job)
+        self.assertNotIn("id-token", gate_job)
+        self.assertIn("    needs: may-update\n", login_job)
         self.assertIn("    needs: stage\n", ask_job)
         self.assertIn("publish.yml/dispatches", ask_job)
         self.assertIn("inputs[version]=$GITHUB_SHA", ask_job)

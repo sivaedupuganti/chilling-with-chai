@@ -434,6 +434,12 @@ class TestAdminAnalytics(unittest.TestCase):
         self.assertEqual(states(staged_b, run("publish", "b", "in_progress", minute=2)), ["queued", "publishing"])
         rejected_b = run("publish", "b", "completed", "failure", 2)
         self.assertEqual(states(staged_b, rejected_b), ["queued", "not-released"])
+        # The view pauses exactly when the hourly cut does, also after a failed update on Staging.
+        failed_c = run("stage", "c", "completed", "failure", minute=9)
+        self.assertTrue(app_mod.release_paused(self.MERGED, [rejected_b, failed_c]))
+        self.assertFalse(app_mod.release_paused(self.MERGED, [staged_b, waiting_b]))
+        older_again = [run("publish", "b", "completed", "success"), run("publish", "a", "completed", "success", minute=5)]
+        self.assertTrue(app_mod.release_paused(self.MERGED, older_again))
         self.assertEqual(states(staged_b, rejected_b, testing_c), ["testing", "testing"])
         # Live before, then taken back. A request for an even older version changes nothing.
         self.assertEqual(states(run("publish", "b", "completed", "success"), run("publish", "a", "waiting", minute=5)), ["queued", ""])
