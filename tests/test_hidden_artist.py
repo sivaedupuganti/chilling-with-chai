@@ -61,6 +61,22 @@ def _string_values(obj):
     return []
 
 
+# (a guess that is itself a card, the card it also scores for): the same drawing, so each is allowed on purpose.
+CARD_NAMES_ALLOWED = {
+    ("airplane", "paper airplane"), ("balloon", "party balloon"), ("bat", "cricket bat"), ("bed", "crib"),
+    ("bed", "murphy bed"), ("boat", "paper boat"), ("boat", "ship"), ("bonfire", "campfire"),
+    ("bow", "gift bow"), ("bus", "school bus"), ("cake", "birthday cake"), ("campfire", "bonfire"),
+    ("cap", "hat"), ("cave", "underground cave"), ("clock", "cuckoo clock"), ("clock", "grandfather clock"),
+    ("coconut tree", "palm tree"), ("crib", "bed"), ("cup", "chai cup"), ("drum", "festival drum"),
+    ("feather", "peacock feather"), ("fire", "bonfire"), ("fire", "campfire"), ("hat", "snowman hat"),
+    ("heart", "pixel heart"), ("lighthouse", "lighthouse beam"), ("lunchbox", "tiffin box"), ("magnet", "magnetism"),
+    ("map", "treasure map"), ("mug", "cup"), ("palm tree", "coconut tree"), ("popcorn", "popcorn bucket"),
+    ("rangoli", "chalk rangoli"), ("ship", "boat"), ("skateboard", "skateboarding"), ("sock", "stocking"),
+    ("spotlight", "spotlight stage"), ("star", "gold star"), ("star", "sticker star"), ("tiffin box", "lunchbox"),
+    ("train", "toy train"), ("trophy", "oscar trophy"), ("windmill", "wind turbine"),
+}
+
+
 class TestHiddenArtist(unittest.TestCase):
     def test_word_and_choices_stay_private_until_reveal(self):
         room = new_room(players=4)
@@ -259,6 +275,27 @@ class TestHiddenArtist(unittest.TestCase):
         names = [w for group in hidden_artist.ANSWER_EQUIVALENTS for w in group]
         self.assertEqual(len(names), len(set(names)))
         self.assertFalse(hidden_artist._matches_close_answer("dog", "Cat"))
+
+    def test_meanings_score_but_related_things_do_not(self):
+        for guess, word in (("bed", "Crib"), ("crib", "Bed"), ("kitten", "Cat"), ("kitty", "Cat"), ("lunch box", "Lunchbox"),
+                            ("clapping", "Applauding"), ("speed breaker", "Speed Bump"), ("loudspeaker", "Megaphone"),
+                            ("elephent", "Elephant"), ("hamburgr", "Burger")):
+            self.assertTrue(hidden_artist._matches_close_answer(guess, word), f"{guess} for {word}")
+        for guess, word in (("dog", "Cat"), ("cat", "Dog"), ("puppy", "Cat"), ("alligator", "Crocodile"),
+                            ("tiger", "Lion"), ("chair", "Table")):
+            self.assertFalse(hidden_artist._matches_close_answer(guess, word), f"{guess} for {word}")
+
+    def test_one_card_name_scores_for_another_only_on_purpose(self):
+        cards = {w.replace(" ", ""): w for w in hidden_artist._DRAWABLE_WORDS}
+        crossed = set()
+        for word in hidden_artist._DRAWABLE_WORDS:
+            for name in hidden_artist._accepted_names(word):
+                other = cards.get(name.replace(" ", ""))
+                if other and other != word:
+                    crossed.add((other, word))
+        self.assertEqual(crossed, CARD_NAMES_ALLOWED)
+        for word in hidden_artist.CARD_MEANINGS:
+            self.assertIn(word, hidden_artist._DRAWABLE_WORDS)
 
     def test_classify_guess_multi_word_and_edges(self):
         self.assertEqual(hidden_artist.classify_guess("Ice Cream", "ice cream"), "correct")

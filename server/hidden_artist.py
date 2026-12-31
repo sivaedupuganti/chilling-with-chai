@@ -17,6 +17,7 @@ from typing import Dict, List, Optional, Tuple
 
 from server.hidden_artist_bank import HIDDEN_ARTIST_PACKS, HIDDEN_ARTIST_WORDS
 from server.security import check_kids_friendly
+from server.hidden_artist_meanings import CARD_MEANINGS
 from server.spell_fix import is_known_english_word
 
 TEMPLATE = "hidden-artist"
@@ -521,11 +522,22 @@ _DRAWABLE_WORDS = frozenset(
 )
 
 
+def _accepted_names(word: str) -> tuple:
+    """Every other word that scores for a card: its everyday names and the meanings worked out for it."""
+    return tuple(dict.fromkeys((*ANSWER_ALIASES.get(word, ()), *CARD_MEANINGS.get(word, ()))))
+
+
 def _matches_close_answer(guess: str, word: str) -> bool:
     guess = _normalize_guess(guess)
     word = _normalize_guess(word)
-    if guess in ANSWER_ALIASES.get(word, ()):
+    names = (word, *_accepted_names(word))
+    # "lunch box" and "lunchbox" are the same answer.
+    if guess.replace(" ", "") in {name.replace(" ", "") for name in names}:
         return True
+    return any(_is_spelling_slip(guess, name) for name in names)
+
+
+def _is_spelling_slip(guess: str, word: str) -> bool:
     if len(word) < 5 or len(guess) < 4 or guess in _DRAWABLE_WORDS:
         return False
     # Keep simple plural variants. For other edits, check the changed word
@@ -540,12 +552,12 @@ def _matches_close_answer(guess: str, word: str) -> bool:
     if len(edits) != 1:
         return False
     guessed, answer = edits[0]
-    # Substitutions still receive the private hint.
-    return (
-        (len(guessed) != len(answer) or sorted(guessed) == sorted(answer))
-        and _damerau_levenshtein(guessed, answer, limit=1) == 1
-        and not is_known_english_word(guessed)
-    )
+    if is_known_english_word(guessed) or _damerau_levenshtein(guessed, answer, limit=1) != 1:
+        return False
+    if len(guessed) != len(answer) or sorted(guessed) == sorted(answer):
+        return True
+    # A wrong vowel is a spelling slip ("elephent"). Other swapped letters still get the private hint.
+    return len(answer) >= 5 and all(g in "aeiou" and a in "aeiou" for g, a in zip(guessed, answer) if g != a)
 
 
 def _word_bases(word: str) -> set:
@@ -1102,8 +1114,10 @@ def submit_guess(room: Dict, player: Dict, raw_guess: str) -> Tuple[bool, str, b
         "guess": clean,
         "seq": seq,
     }
-    equivalent_words = (word, *ANSWER_ALIASES.get(_normalize_guess(word), ()))
-    is_public = safe and not any(_contains_secret_word(clean, target) for target in equivalent_words)
+    # Another accepted name gives the answer away only as a whole word: "sub" must not hide "subway".
+    padded = f" {_normalize_guess(clean)} "
+    is_public = safe and not _contains_secret_word(clean, word) and not any(
+        f" {name} " in padded for name in _accepted_names(_normalize_guess(word)))
     if is_public:
         feed = state.setdefault("guessFeed", [])
         feed.append({
