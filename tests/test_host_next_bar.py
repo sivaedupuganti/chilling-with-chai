@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -21,6 +22,17 @@ class HostNextBarTests(unittest.TestCase):
         self.assertIn(".view-root:has(.host-next)", css)
         rule = css.split("\n  .host-next {", 1)[1].split("}", 1)[0]
         self.assertIn("position: fixed", rule)
+
+    def test_imposter_result_actions_centers_bottom_bar_buttons(self):
+        js = (PUBLIC / "imposter.js").read_text(encoding="utf-8")
+        self.assertIn('class="host-controls imp-result-actions${room.isHost ? " host-next" : ""}"', js)
+
+        css = (PUBLIC / "imposter.css").read_text(encoding="utf-8")
+        result_rules = re.findall(r"(?m)^\.imp-result-actions\s*\{([^}]*)\}", css)
+        self.assertTrue(any("justify-content: center" in r for r in result_rules))
+
+        lobby_rule = css.split("\n.imp-lobby-actions,\n.imp-result-actions {", 1)[1].split("}", 1)[0]
+        self.assertNotIn("justify-content: center", lobby_rule)
 
 
 if __name__ == "__main__":

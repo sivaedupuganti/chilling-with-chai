@@ -96,6 +96,8 @@ All multiplayer state updates pass through `serialize_room_for_client(room, view
 | `mind-dial` | `mind-dial` | Only the clue giver receives `secretTarget`, and only while the round runs; a player's dial goes to nobody else until the reveal. The timer starts with the clue. Host-only (`403`) reveal and change of clue giver; the clue giver may also swap the card before the clue. Rules in `server/mind_dial.py`. |
 | `codenames` | `english-codenames`, `telugu-codenames` | 25 unique cards (`9/8/7/1`), `0/25` overlap on `next_round`; Operatives & TV Displays get `viewerCanSeeKey: false`, `hints: []`, `hintsLeft: 0`, and `role: "hidden"` for unrevealed cards; hints (max 2/game) never target the unrevealed assassin. |
 
+Quick Bluff shows the highest-voted answers first after each round, including the last round on the game winner screen. Tied answers appear together in a list that scrolls for large ties, keeping the host’s next action in reach. Players can expand the remaining answers to see each writer and vote total.
+
 ### Room Lifecycle & Zero-Downtime Handoff
 
 - On **last player `leave_room`** with no remaining SSE subscribers, the room is immediately removed from memory and its snapshot is marked deleted.

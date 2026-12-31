@@ -188,6 +188,10 @@
   align-items: center;
 }
 
+.imp-result-actions {
+  justify-content: center;
+}
+
 .imp-roster-head,
 .imp-order-head,
 .imp-vote-head,

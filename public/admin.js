@@ -1488,16 +1488,36 @@
 
     pipelineRows.forEach((row) => {
       row.stage = stageOf(row);
+      const items = [row.issue, ...(row.otherIssues || [])].filter(Boolean);
+      if (items.length > 1 && row.pr) {
+        const linked = issueNumbersForPr(row.pr);
+        const rankOf = (it) => {
+          const num = Number(it?.number || 0);
+          const idx = linked.indexOf(num);
+          return idx >= 0 ? idx : linked.length + num;
+        };
+        items.sort((a, b) => rankOf(a) - rankOf(b));
+      }
+      row.issues = items;
     });
+
+    const rowPriorityRank = (row) => {
+      const items = row.issues?.length ? row.issues : [row.issue].filter(Boolean);
+      return items.length ? Math.min(...items.map(priorityRank)) : 99;
+    };
+    const rowTopVotes = (row) => {
+      const items = row.issues?.length ? row.issues : [row.issue].filter(Boolean);
+      return items.reduce((max, it) => Math.max(max, Number(it?.votes || 0)), 0);
+    };
 
     pipelineRows.sort((a, b) => {
       const sDiff = stageRank[a.stage] - stageRank[b.stage];
       if (sDiff !== 0) return sDiff;
-      const pDiff = priorityRank(a.issue) - priorityRank(b.issue);
+      const pDiff = rowPriorityRank(a) - rowPriorityRank(b);
       if (pDiff !== 0) return pDiff;
-      const vDiff = Number(b.issue?.votes || 0) - Number(a.issue?.votes || 0);
+      const vDiff = rowTopVotes(b) - rowTopVotes(a);
       if (vDiff !== 0) return vDiff;
-      return Number(a.issue?.number || a.pr?.number || 0) - Number(b.issue?.number || b.pr?.number || 0);
+      return Number(a.issues?.[0]?.number || a.pr?.number || 0) - Number(b.issues?.[0]?.number || b.pr?.number || 0);
     });
 
     const NEW_ISSUE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -1881,74 +1901,103 @@
                      </thead>
                      <tbody>
                        ${visiblePipelineRows
-                         .map(({ issue, pr, stage, otherIssues }) => {
-                           const num = Number(issue?.number || 0);
-                           const prio = String(issue?.priority || "");
-                           const isPrio = Boolean(issue?.isPrioritized || prio);
-                           const needsRework = Boolean(
-                             issue?.needsRework ||
-                               (issue?.labels || []).some((l) => String(l).toLowerCase() === "needs-rework")
-                           );
+                         .map(({ issue, pr, stage, otherIssues, issues }) => {
+                           const rowIssues = issues?.length ? issues : [issue, ...(otherIssues || [])].filter(Boolean);
                            const isMerged = stage === "merged";
-                           const canLabel = Boolean(fb.githubConfigured) && num > 0 && !isMerged;
-                           const isIssueBusy = num > 0 && adminState.busyKey === `issue-${num}`;
+                           const isIssueRework = (it) =>
+                             Boolean(
+                               it?.needsRework ||
+                                 (it?.labels || []).some((l) => String(l).toLowerCase() === "needs-rework")
+                             );
+                           const needsRework = rowIssues.some(isIssueRework);
 
-                           const itemCell = `<div class="admin-rel-meta">
-                                  ${
-                                    num > 0
-                                      ? `<a href="${esc(issue.url)}" target="_blank" rel="noopener"><strong>#${esc(num)}</strong> ↗</a>`
-                                      : isMerged
-                                      ? ""
-                                      : `<strong>Local</strong>`
-                                  }
-                                  ${isMerged && !issue.kind ? "" : `<span class="admin-fb-kind ${issue.kind === "bug" ? "is-bug" : "is-feat"}">${issue.kind === "bug" ? "🐞 Bug" : "✨ Idea"}</span>`}
-                                  ${needsRework && !pr ? `<span class="admin-prio-pill is-rework">🔁 Rework requested</span>` : ""}
-                                  ${issue.game ? `<span class="admin-meta-chip">${esc(issue.game)}</span>` : ""}
-                                  ${renderClaimChip(issue)}
-                                  ${isMerged ? "" : `<span class="admin-muted">👍 ${esc(issue.votes || 1)}</span>`}
-                                </div>
-                                <div class="admin-rel-title">${esc(issue.title)}</div>
-                                ${otherIssues
-                                  .map(
-                                    (other) =>
-                                      `<div class="admin-rel-also">Also fixes <a href="${esc(other.url)}" target="_blank" rel="noopener">#${esc(other.number)}</a> ${esc(other.title)}</div>`
-                                  )
-                                  .join("")}
-                                ${
-                                  issue.summary || pr?.summary
-                                    ? `<div class="admin-rel-summary">${esc(issue.summary || pr.summary)}</div>`
-                                    : ""
-                                }`;
+                           const renderIssueEntry = (it, fallbackSummary = "") => {
+                             const itNum = Number(it?.number || 0);
+                             const itRework = isIssueRework(it);
+                             return `<div class="admin-rel-meta">
+                                   ${
+                                     itNum > 0
+                                       ? `<a href="${esc(it.url)}" target="_blank" rel="noopener"><strong>#${esc(itNum)}</strong> ↗</a>`
+                                       : isMerged
+                                       ? ""
+                                       : `<strong>Local</strong>`
+                                   }
+                                   ${isMerged && !it.kind ? "" : `<span class="admin-fb-kind ${it.kind === "bug" ? "is-bug" : "is-feat"}">${it.kind === "bug" ? "🐞 Bug" : "✨ Idea"}</span>`}
+                                   ${itRework && !pr ? `<span class="admin-prio-pill is-rework">🔁 Rework requested</span>` : ""}
+                                   ${it.game ? `<span class="admin-meta-chip">${esc(it.game)}</span>` : ""}
+                                   ${renderClaimChip(it)}
+                                   ${isMerged ? "" : `<span class="admin-muted">👍 ${esc(it.votes || 1)}</span>`}
+                                 </div>
+                                 <div class="admin-rel-title">${esc(it.title)}</div>
+                                 ${
+                                   it.summary || fallbackSummary
+                                     ? `<div class="admin-rel-summary">${esc(it.summary || fallbackSummary)}</div>`
+                                     : ""
+                                 }`;
+                           };
 
-                           const prioCell = issue
-                             ? canLabel
-                               ? isIssueBusy
+                           const renderIssuePriority = (it) => {
+                             if (!it) return `<span class="admin-muted">—</span>`;
+                             const itNum = Number(it.number || 0);
+                             const prio = String(it.priority || "");
+                             const isPrio = Boolean(it.isPrioritized || prio);
+                             const canLabel = Boolean(fb.githubConfigured) && itNum > 0 && !isMerged;
+                             const isIssueBusy = itNum > 0 && adminState.busyKey === `issue-${itNum}`;
+                             if (canLabel) {
+                               return isIssueBusy
                                  ? `<span class="admin-muted">Saving…</span>`
-                                 : `<div class="admin-prio-seg" role="group" aria-label="Priority for issue #${esc(num)}">
-                                      <button type="button" class="admin-prio-opt ${prio === "P0" ? "is-p0-active" : ""}" data-set-issue-priority="${esc(num)}" data-priority-val="P0">P0</button>
-                                      <button type="button" class="admin-prio-opt ${prio === "P1" ? "is-p1-active" : ""}" data-set-issue-priority="${esc(num)}" data-priority-val="P1">P1</button>
-                                      <button type="button" class="admin-prio-opt ${prio.toLowerCase() === "prioritized" ? "is-prio-active" : ""}" data-set-issue-priority="${esc(num)}" data-priority-val="prioritized" title="Prioritized">✓</button>
+                                 : `<div class="admin-prio-seg" role="group" aria-label="Priority for issue #${esc(itNum)}">
+                                      <button type="button" class="admin-prio-opt ${prio === "P0" ? "is-p0-active" : ""}" data-set-issue-priority="${esc(itNum)}" data-priority-val="P0">P0</button>
+                                      <button type="button" class="admin-prio-opt ${prio === "P1" ? "is-p1-active" : ""}" data-set-issue-priority="${esc(itNum)}" data-priority-val="P1">P1</button>
+                                      <button type="button" class="admin-prio-opt ${prio.toLowerCase() === "prioritized" ? "is-prio-active" : ""}" data-set-issue-priority="${esc(itNum)}" data-priority-val="prioritized" title="Prioritized">✓</button>
                                       ${
                                         isPrio
-                                          ? `<button type="button" class="admin-prio-opt admin-prio-clear" data-set-issue-priority="${esc(num)}" data-priority-val="" title="Remove priority">×</button>`
+                                          ? `<button type="button" class="admin-prio-opt admin-prio-clear" data-set-issue-priority="${esc(itNum)}" data-priority-val="" title="Remove priority">×</button>`
                                           : ""
                                       }
-                                    </div>`
-                               : `<div class="admin-rel-cell-stack">
-                                    ${
-                                      prio === "P0"
-                                        ? `<span class="admin-prio-pill is-p0">🔥 P0</span>`
-                                        : prio === "P1"
-                                        ? `<span class="admin-prio-pill is-p1">⚡ P1</span>`
-                                        : isPrio
-                                        ? `<span class="admin-safe-deploy-pill">✓ Prioritized</span>`
-                                        : isMerged
-                                        ? `<span class="admin-muted">—</span>`
-                                        : `<span class="admin-meta-chip">Unlabeled</span>`
-                                    }
-                                    ${num > 0 && !isMerged ? `<a class="admin-muted-link" href="${esc(issue.url)}" target="_blank" rel="noopener">Edit on GitHub ↗</a>` : ""}
+                                    </div>`;
+                             }
+                             return `<div class="admin-rel-cell-stack">
+                                  ${
+                                    prio === "P0"
+                                      ? `<span class="admin-prio-pill is-p0">🔥 P0</span>`
+                                      : prio === "P1"
+                                      ? `<span class="admin-prio-pill is-p1">⚡ P1</span>`
+                                      : isPrio
+                                      ? `<span class="admin-safe-deploy-pill">✓ Prioritized</span>`
+                                      : isMerged
+                                      ? `<span class="admin-muted">—</span>`
+                                      : `<span class="admin-meta-chip">Unlabeled</span>`
+                                  }
+                                  ${itNum > 0 && !isMerged ? `<a class="admin-muted-link" href="${esc(it.url)}" target="_blank" rel="noopener">Edit on GitHub ↗</a>` : ""}
+                                </div>`;
+                           };
+
+                           const hasAnyIssueSummary = rowIssues.some((it) => Boolean(it?.summary));
+                           const itemCell =
+                             rowIssues.length > 1
+                               ? `<div class="admin-rel-issue-list">
+                                    ${rowIssues
+                                      .map((it) => `<div class="admin-rel-issue-item">${renderIssueEntry(it)}</div>`)
+                                      .join("")}
+                                  </div>
+                                  ${!hasAnyIssueSummary && pr?.summary ? `<div class="admin-rel-summary">${esc(pr.summary)}</div>` : ""}`
+                               : renderIssueEntry(rowIssues[0], pr?.summary || "");
+
+                           const prioCell =
+                             rowIssues.length > 1
+                               ? `<div class="admin-rel-prio-list">
+                                    ${rowIssues
+                                      .map((it) => {
+                                        const itNum = Number(it?.number || 0);
+                                        return `<div class="admin-rel-prio-item">
+                                          ${itNum > 0 ? `<a class="admin-rel-prio-num" href="${esc(it.url)}" target="_blank" rel="noopener">#${esc(itNum)}</a>` : ""}
+                                          ${renderIssuePriority(it)}
+                                        </div>`;
+                                      })
+                                      .join("")}
                                   </div>`
-                             : `<span class="admin-muted">—</span>`;
+                               : renderIssuePriority(rowIssues[0]);
 
                            const stageCell = `
                              <div class="admin-rel-cell-stack">

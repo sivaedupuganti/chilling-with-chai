@@ -43,7 +43,8 @@ The application uses a **Modern Minimal Light Theme** built for legibility from 
 | `--text-muted` | `#6b7280` | Labels, metadata, helper text |
 | `--primary` | `#4f46e5` | Electric Indigo primary accent |
 | `--gold` | `#d97706` | Warm Chai Amber primary CTA / highlight |
-| `--teal` | `#0d9488` | Emerald Teal secondary action / staging badge |
+| `--teal` | `#0d9488` | Emerald Teal accent / staging badge |
+| `--teal-deep` | `#0f766e` | Secondary action buttons (`btn-teal`) in light and dark, dark enough for white text |
 | `--coral` | `#e11d48` | Rose destructive / error / Red Team accent |
 | `--success` | `#059669` | Verified / correct / live status |
 | `--radius-xl` / `lg` / `md` / `sm` | `24px` / `20px` / `14px` / `10px` | Consistent rounded geometry |

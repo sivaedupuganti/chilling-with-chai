@@ -184,12 +184,13 @@ html[data-theme="dark"] .btn-gold:hover:not(:disabled) {
 }
 
 html[data-theme="dark"] .btn-teal {
-  background: #0d9488;
+  /* The light theme's --teal-deep: the dark token is too pale behind white text. */
+  background: #0f766e;
   color: #ffffff;
 }
 
 html[data-theme="dark"] .btn-teal:hover:not(:disabled) {
-  background: #14b8a6;
+  filter: brightness(1.1);
 }
 
 html[data-theme="dark"] .btn-coral {
@@ -918,13 +919,14 @@ html[data-theme="dark"] .tint-indigo {
 }
 
 .btn-teal {
-  background: var(--teal);
+  /* White on --teal is only 3.7 to 1, so buttons use the deeper teal. */
+  background: var(--teal-deep);
   color: #ffffff;
   box-shadow: 0 1px 2px rgba(13, 148, 136, 0.25), 0 4px 12px -4px rgba(13, 148, 136, 0.3);
 }
 
 .btn-teal:hover:not(:disabled) {
-  background: var(--teal-deep);
+  filter: brightness(0.9);
 }
 
 .btn-coral {
@@ -2828,7 +2830,7 @@ code {
   color: var(--ink-soft);
 }
 
-/* Quick Bluff results: every answer with its writer and votes. */
+/* Quick Bluff keeps round winners above the other answers. */
 .qb-results {
   list-style: none;
   margin: 0;
@@ -2841,6 +2843,32 @@ code {
   /* A long list scrolls by itself, so the host's button stays on screen. */
   max-height: 48dvh;
   overflow-y: auto;
+}
+
+.qb-winners {
+  max-height: 25dvh;
+}
+
+@media (min-width: 601px) {
+  .qb-winners {
+    max-height: 38dvh;
+  }
+}
+
+@media (min-width: 900px) {
+  .qb-winners:has(> :nth-child(2)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 960px;
+  }
+
+  .finished-stack:has(.qb-winners > :nth-child(2)) .victory-card {
+    max-width: 960px;
+  }
+
+  .finished-stack:has(.qb-winners > :nth-child(2)) .winner-title {
+    font-size: 2rem;
+  }
 }
 
 .qb-result {

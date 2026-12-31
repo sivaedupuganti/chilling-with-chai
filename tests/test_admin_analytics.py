@@ -1640,6 +1640,133 @@ class TestAdminAnalytics(unittest.TestCase):
         res = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}")
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_work_in_progress_lists_every_issue_for_multi_issue_prs(self):
+        js = Path(app_mod.__file__).parent.parent / "public" / "admin.js"
+        harness = r"""
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const vm = require("node:vm");
+            const source = fs.readFileSync(process.argv[1], "utf8");
+            const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(setImmediate); };
+            const response = (data) => ({ ok: true, status: 200, json: async () => data });
+
+            const overview = {
+              health: { gitSha: "a".repeat(40) },
+              feedback: {
+                githubConfigured: true,
+                issues: [
+                  {
+                    number: 260, title: "Single issue title", kind: "feature", priority: "prioritized", isPrioritized: true,
+                    votes: 4, url: "https://example.com/issues/260", claim: { owner: "dobbybud", label: "Team Ginger (@dobbybud)" },
+                  },
+                  {
+                    number: 269, title: "Second PR issue", kind: "bug", priority: "P1", isPrioritized: true,
+                    votes: 5, url: "https://example.com/issues/269", claim: { owner: "dobbybud", label: "Team Ginger (@dobbybud)" },
+                  },
+                  {
+                    number: 267, title: "First PR issue", kind: "bug", priority: "P0", isPrioritized: true,
+                    votes: 9, url: "https://example.com/issues/267", claim: { owner: "dobbybud", label: "Team Ginger (@dobbybud)" },
+                  },
+                  {
+                    number: 271, title: "Triple one", kind: "bug", priority: "P0", isPrioritized: true,
+                    votes: 2, url: "https://example.com/issues/271", claim: { owner: "clove", label: "Team Clove (@clove)" },
+                  },
+                  {
+                    number: 272, title: "Triple two", kind: "bug", priority: "P1", isPrioritized: true,
+                    votes: 2, url: "https://example.com/issues/272", claim: { owner: "clove", label: "Team Clove (@clove)" },
+                  },
+                  {
+                    number: 273, title: "Triple three", kind: "enhancement", priority: "prioritized", isPrioritized: true,
+                    votes: 1, url: "https://example.com/issues/273", claim: { owner: "clove", label: "Team Clove (@clove)" },
+                  },
+                ],
+                closedIssues: [
+                  {
+                    number: 250, title: "Merged first", kind: "bug", priority: "P0", isPrioritized: true,
+                    url: "https://example.com/issues/250",
+                  },
+                  {
+                    number: 251, title: "Merged second", kind: "bug", priority: "prioritized", isPrioritized: true,
+                    url: "https://example.com/issues/251",
+                  },
+                ],
+              },
+              deployment: {
+                stagingGitSha: "b".repeat(40),
+                stagingReachable: true,
+                openPrs: [
+                  {
+                    number: 268, title: "Single PR", url: "https://example.com/pull/268", draft: false,
+                    branch: "fix/issue-260", linkedIssueNumber: 260, linkedIssueNumbers: [260],
+                  },
+                  {
+                    number: 274, title: "Pair PR", url: "https://example.com/pull/274", draft: false,
+                    branch: "fix/issue-267", linkedIssueNumber: 267, linkedIssueNumbers: [267, 269],
+                  },
+                  {
+                    number: 280, title: "Triple PR", url: "https://example.com/pull/280", draft: true,
+                    branch: "fix/issue-271", linkedIssueNumber: 271, linkedIssueNumbers: [271, 272, 273],
+                  },
+                ],
+                mergedPrs: [
+                  {
+                    number: 265, title: "Merged pair PR", url: "https://example.com/pull/265", live: false, onStaging: true,
+                    branch: "fix/issue-250", linkedIssueNumber: 250, linkedIssueNumbers: [250, 251],
+                    release: { state: "queued", url: "https://example.com/run" },
+                  },
+                ],
+              },
+            };
+
+            const container = {};
+            const context = vm.createContext({
+              window: { location: {} },
+              document: { getElementById: (id) => (id === "admin-analytics-root" ? container : null), querySelectorAll: () => [] },
+              setInterval: () => 1,
+              clearInterval: () => {},
+              fetch: async (url) => response(url === "/api/analytics/config" ? { authenticated: true } : overview),
+            });
+            vm.runInContext(source, context);
+            const admin = context.window.ChaiAdmin;
+            (async () => {
+              admin.setActiveTab("releases", { silent: true });
+              admin.mountFullView();
+              await flush();
+              const html = container.innerHTML;
+              const tbody = html.split('<table class="admin-table admin-releases-table">')[1].split("<tbody>")[1].split("</tbody>")[0];
+              const rows = tbody.split("<tr>").slice(1);
+              assert.equal(rows.length, 4);
+              assert.ok(!tbody.includes("Also fixes"));
+              assert.ok(!tbody.includes("admin-rel-also"));
+
+              // Row 0: merged not yet live (2 issues #250 and #251)
+              assert.match(rows[0], /#250[\s\S]*Merged first[\s\S]*#251[\s\S]*Merged second/);
+              assert.match(rows[0], /#250[\s\S]*🔥 P0[\s\S]*#251[\s\S]*✓ Prioritized/);
+              assert.equal((rows[0].match(/PR #265/g) || []).length, 1);
+
+              // Row 1: 2-issue open PR #274 orders #267 before #269 and gives each its own priority controls
+              assert.match(rows[1], /#267[\s\S]*First PR issue[\s\S]*#269[\s\S]*Second PR issue/);
+              assert.match(rows[1], /is-p0-active" data-set-issue-priority="267"/);
+              assert.match(rows[1], /is-p1-active" data-set-issue-priority="269"/);
+              assert.equal((rows[1].match(/PR #274/g) || []).length, 1);
+
+              // Row 2: 3-issue open PR #280 lists all 3 equally
+              assert.equal((rows[2].match(/admin-rel-issue-item/g) || []).length, 3);
+              assert.equal((rows[2].match(/admin-rel-prio-item/g) || []).length, 3);
+              assert.match(rows[2], /#271[\s\S]*Triple one[\s\S]*#272[\s\S]*Triple two[\s\S]*#273[\s\S]*Triple three/);
+              assert.equal((rows[2].match(/PR #280/g) || []).length, 1);
+
+              // Row 3: 1-issue PR #260 keeps the classic single-issue layout
+              assert.ok(!rows[3].includes("admin-rel-issue-list"));
+              assert.ok(!rows[3].includes("admin-rel-prio-list"));
+              assert.match(rows[3], /#260[\s\S]*Single issue title/);
+              assert.equal((rows[3].match(/PR #268/g) || []).length, 1);
+            })().catch((err) => { console.error(err); process.exit(1); });
+        """
+        res = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

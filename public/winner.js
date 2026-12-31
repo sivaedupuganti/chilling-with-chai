@@ -519,17 +519,23 @@ function renderTopScores(room, info) {
 
 function renderFinished(room) {
   const info = getWinnerCardSummary(room);
+  const voteResults = room.template === "prompt-vote" ? renderVoteResults(room) : null;
+  const winnerHeading = voteResults && room.winners?.length >= 4
+    ? `${room.winners.length} players tie!`
+    : info.winnerHeading;
   return `
     <section class="stage-stack finished-stack">
       <div class="victory-card">
         <span class="victory-game">${esc(info.gameTitle)}</span>
         <div class="crown">👑</div>
-        <h1 class="winner-title">${esc(info.winnerHeading)}</h1>
+        <h1 class="winner-title">${esc(winnerHeading)}</h1>
         <p class="victory-stat">${esc(info.funStat)}</p>
       </div>
-      ${renderTopScores(room, info)}
-      ${renderAfterGame(room)}
-      ${room.template === "prompt-vote" ? renderVoteResults(room) : ""}
+      ${voteResults?.winners || ""}
+      ${voteResults ? renderPlayOn(room) : renderTopScores(room, info)}
+      ${voteResults ? renderTopScores(room, info) : renderAfterGame(room)}
+      ${voteResults?.others || ""}
+      ${voteResults ? renderShare(room) : ""}
       ${room.template === "most-likely" ? renderMostLikelyTitles(room) : ""}
       <details id="all-scores" class="all-scores" ${state.allScores === moreShareKey(room) ? "open" : ""}>
         <summary>All scores</summary>

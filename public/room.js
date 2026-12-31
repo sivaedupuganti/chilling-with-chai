@@ -831,8 +831,10 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-    const tag = (document.activeElement?.tagName || "").toUpperCase();
-    if (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(tag) || document.activeElement?.isContentEditable) {
+    const active = document.activeElement;
+    const tag = (active?.tagName || "").toUpperCase();
+    if (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A", "SUMMARY"].includes(tag) ||
+        active?.isContentEditable || active?.closest(".qb-results")) {
       return;
     }
     if (state.room.phase === "reveal" && !state.selectedGroupId) {
@@ -846,26 +848,35 @@ window.addEventListener("keydown", (e) => {
 // Quick Bluff: who wrote what and how it did. The server sends writers and votes only after voting.
 function renderVoteResults(room) {
   const entries = [...(room.voteEntries || [])].sort((a, b) => b.votes - a.votes);
-  if (!entries.length) return "";
+  if (!entries.length) return { winners: "", others: "" };
   const names = Object.fromEntries(room.players.map((p) => [p.id, p]));
   const top = entries[0].votes;
-  const rows = entries
-    .map((e) => {
-      const writer = names[e.playerId];
-      const won = top > 0 && e.votes === top;
-      return `
-        <li class="qb-result ${won ? "qb-result-win" : ""}">
-          <div class="qb-result-text">${won ? `<span class="qb-result-badge">Winner</span>` : ""}"${esc(e.text)}"</div>
-          <div class="qb-result-meta">
-            <span><span class="mini-dot" style="background:${esc(writer?.color || "#94a3b8")}"></span> by <strong>${esc(writer?.name || "a player who left")}</strong></span>
-            <span>${e.votes} vote${e.votes === 1 ? "" : "s"}${e.votes ? ` · +${e.votes * 2}` : ""}</span>
-          </div>
-        </li>`;
-    })
-    .join("");
-  return `
-    ${top > 0 ? "" : `<p class="qb-no-votes">No votes this round</p>`}
-    <ol class="qb-results">${rows}</ol>`;
+  const winners = [];
+  const others = [];
+  for (const e of entries) {
+    const writer = names[e.playerId];
+    const won = top > 0 && e.votes === top;
+    const row = `
+      <li class="qb-result${won ? " qb-result-win" : ""}">
+        <div class="qb-result-text">${won ? `<span class="qb-result-badge">Round winner</span>` : ""}"${esc(e.text)}"</div>
+        <div class="qb-result-meta">
+          <span><span class="mini-dot" style="background:${esc(writer?.color || "#94a3b8")}"></span> by <strong>${esc(writer?.name || "a player who left")}</strong></span>
+          <span>${e.votes} vote${e.votes === 1 ? "" : "s"}${e.votes ? ` · +${e.votes * 2}` : ""}</span>
+        </div>
+      </li>`;
+    (won ? winners : others).push(row);
+  }
+  return {
+    winners: winners.length
+      ? `<ol id="qb-winner-list" class="qb-results qb-winners" tabindex="0" aria-label="Round winners">${winners.join("")}</ol>`
+      : `<p class="qb-no-votes">No votes this round</p>`,
+    others: others.length
+      ? `<details id="qb-other-answers" class="all-scores">
+          <summary id="qb-other-answers-toggle">${winners.length ? "Other answers" : "Answers"} (${others.length})</summary>
+          <ol id="qb-answer-list" class="qb-results" tabindex="0" aria-label="Answer results">${others.join("")}</ol>
+        </details>`
+      : "",
+  };
 }
 
 // The page is redrawn on every room update, so remember whether this viewer opened "Scores".
@@ -880,16 +891,18 @@ function bindVoteResults() {
 function renderQuickBluffScored(room) {
   // Once opened or closed by hand, "Scores" stays that way through this result's room updates.
   const open = state.qbScoresOpen ?? window.matchMedia("(min-width: 900px)").matches;
+  const results = renderVoteResults(room);
   return `
     <section class="stage-stack">
       <div class="reveal-banner">
         <div class="pill pill-code" style="margin-bottom:8px;">Round ${room.round} Complete</div>
         <h2>${esc(room.currentPrompt?.text || "The answers")}</h2>
       </div>
-      ${renderVoteResults(room)}
+      ${results.winners}
       <div class="host-controls${room.isHost ? " host-next" : ""}">
         ${room.isHost ? `<button id="btn-next-round" class="btn btn-gold btn-lg">Next Round →</button>` : `<span class="pill pill-round">Waiting for host...</span>`}
       </div>
+      ${results.others}
       <details id="qb-scores" class="all-scores" ${open ? "open" : ""}>
         <summary>Scores</summary>
         ${renderLeaderboard(room)}
