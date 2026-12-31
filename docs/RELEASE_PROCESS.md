@@ -53,7 +53,7 @@ Every job that runs on a schedule, and what it does. A job does nothing when not
 | **Product review** ([`product-manager.md`](../.agents/agents/product-manager.md)) | Wednesdays, 1:38 PM | Sorts suggestions, adds design notes and may open up to two issues |
 | **Growth review** | Mondays, 10:23 AM | Compares use of the app with the goal and orders the growth issues |
 | **Game trend scout** | Thursdays, 11:12 AM | Looks for games worth adding and may open up to two issues |
-| **Security review** ([`security-reviewer.md`](../.agents/agents/security-reviewer.md)) | Every 3.5 days, no fixed time | Reports privately to Admin. It is listed on the page of pending work when due |
+| **Security review** ([`security-reviewer.md`](../.agents/agents/security-reviewer.md)) | Mondays and Thursdays, 11:31 AM | Reports privately to Admin. It is listed on the page of pending work when due |
 
 Except for the jobs GitHub runs, these are run by the project's agents. A change to a job or its time changes this section in the same PR.
 
