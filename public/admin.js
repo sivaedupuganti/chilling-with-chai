@@ -34,6 +34,7 @@
     inviteEmailInput: "",
     inviteApprover: false,
     inviteGithubInput: "",
+    hostSilentInput: null, // what Admin is typing; null shows the saved value
     lastCreatedInvite: null,
     openVersionIds: {}, // which "Version details" are open: { staging, production }
     sortBy: "rank", // rank | plays | p7 | r7 | rd7 | p30 | pop | live
@@ -224,7 +225,7 @@
       adminState.config?.authenticated &&
       !adminState.signingOut &&
       !adminState.busyKey &&
-      !document.activeElement?.matches?.("[data-reject-reason], [data-admin-invite-email]") && // a redraw would interrupt a phone keyboard
+      !document.activeElement?.matches?.("[data-reject-reason], [data-admin-invite-email], [data-host-silent]") && // a redraw would interrupt a phone keyboard
       document.visibilityState !== "hidden"
     ) {
       fetchOverview({ silent: true });
@@ -251,7 +252,7 @@
     if (!container) return;
     // Keep the cursor where Admin is typing: the redraw replaces the input.
     const active = document.activeElement;
-    const typing = active?.matches?.("[data-reject-reason], [data-admin-invite-email]") ? active : null;
+    const typing = active?.matches?.("[data-reject-reason], [data-admin-invite-email], [data-host-silent]") ? active : null;
     const cursor = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
     const focusSelector = typing ? "" : captureFocusSelector(active);
     container.innerHTML = renderInner();
@@ -2420,6 +2421,7 @@
                   : ""
               }
             </div>
+            ${renderHostSilentForm(d.hostSilent)}
           </div>
         </div>
         <!-- Admin Access (Collapsed by Default) -->
@@ -2632,6 +2634,21 @@
     `;
   }
 
+  function renderHostSilentForm(setting) {
+    if (!setting) return "";
+    const busy = adminState.busyKey === "host-silent";
+    return `
+      <form id="admin-host-silent-form" class="admin-invite-form admin-host-silent-form" novalidate>
+        <label class="field-label" for="admin-host-silent">Replace a silent host after (seconds)</label>
+        <div class="admin-invite-form-row">
+          <input id="admin-host-silent" class="text-input" type="number" inputmode="numeric" min="${setting.min}" max="${setting.max}" step="1" value="${esc(adminState.hostSilentInput ?? setting.seconds)}" aria-describedby="admin-host-silent-help" data-host-silent />
+          <button type="submit" class="btn btn-ghost" ${busy ? "disabled" : ""}>${busy ? "Saving..." : "Save"}</button>
+        </div>
+        <p id="admin-host-silent-help" class="admin-muted">${setting.min} to ${setting.max}, normally ${setting.default}. Applies to every room at once.</p>
+      </form>
+    `;
+  }
+
   function renderCapRow(label, cur, max) {
     const pct = Math.min(100, Math.round((Number(cur || 0) / Math.max(1, Number(max || 1))) * 100));
     return `
@@ -2757,6 +2774,30 @@
 
     document.getElementById("btn-toggle-admin-access")?.addEventListener("click", () => {
       adminState.adminAccessExpanded = !adminState.adminAccessExpanded;
+      repaint();
+    });
+
+    const hostSilent = document.getElementById("admin-host-silent");
+    hostSilent?.addEventListener("input", () => {
+      adminState.hostSilentInput = hostSilent.value;
+    });
+    document.getElementById("admin-host-silent-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const typed = String(hostSilent.value).trim();
+      adminState.busyKey = "host-silent";
+      repaint();
+      const res = await apiJson("/api/analytics/host-silent", {
+        method: "POST",
+        body: JSON.stringify({ seconds: typed ? Number(typed) : null }),
+      }).catch(() => ({ ok: false }));
+      adminState.busyKey = "";
+      if (res.ok) {
+        adminState.data = res.data;
+        adminState.hostSilentInput = null;
+        showAdminToast(`A silent host is now replaced after ${res.data.hostSilent.seconds} seconds.`);
+      } else {
+        showAdminToast(res.data?.error || "Could not save. Please try again.", true);
+      }
       repaint();
     });
 

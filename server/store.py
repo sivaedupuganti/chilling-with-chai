@@ -55,6 +55,11 @@ CODE_RUSH_TITLES = {"english-codenames": "Code Rush", "telugu-codenames": "త�
 CODE_RUSH_TAGLINE = "One-word clues. Race to find your team’s words."
 
 # The owner's address is a setting of the service. The default is for local runs and matches no real account.
+# How long a host may be silent before somebody else hosts. The host's page reports every 15 seconds
+# (public/connection.js), so a shorter wait than two reports would replace hosts who are there.
+HOST_SILENT_DEFAULT_SECONDS = 60
+HOST_SILENT_MIN_SECONDS, HOST_SILENT_MAX_SECONDS = 30, 600
+
 ADMIN_EMAIL = (os.environ.get("ADMIN_EMAIL", "").strip() or "admin@localhost").lower()
 ADMIN_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000  # 7 days
 _ADMIN_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -869,6 +874,21 @@ class ArcadeStore:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
         os.replace(str(tmp), str(self.path))
+
+    # --- Settings Admin can change ---
+    def host_silent_seconds(self) -> int:
+        value = (self.data.get("settings") or {}).get("hostSilentSeconds")
+        if type(value) is int and HOST_SILENT_MIN_SECONDS <= value <= HOST_SILENT_MAX_SECONDS:
+            return value
+        return HOST_SILENT_DEFAULT_SECONDS
+
+    def set_host_silent_seconds(self, seconds: object) -> bool:
+        if type(seconds) is not int or not HOST_SILENT_MIN_SECONDS <= seconds <= HOST_SILENT_MAX_SECONDS:
+            return False
+        with self.lock:
+            self.data.setdefault("settings", {})["hostSilentSeconds"] = seconds
+            self._save_locked()
+        return True
 
     # --- Users & Invites ---
     def get_user(self, email: str) -> Optional[Dict]:

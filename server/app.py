@@ -113,7 +113,8 @@ from server.seo_pages import (
     render_seo_landing_page,
 )
 from server.store import (
-    ADMIN_EMAIL, CODE_RUSH_TAGLINE, CODE_RUSH_TITLES, SAME_ANSWER_TAGLINE, SAME_ANSWER_TITLE, THEMES, store,
+    ADMIN_EMAIL, CODE_RUSH_TAGLINE, CODE_RUSH_TITLES, HOST_SILENT_DEFAULT_SECONDS, HOST_SILENT_MAX_SECONDS,
+    HOST_SILENT_MIN_SECONDS, SAME_ANSWER_TAGLINE, SAME_ANSWER_TITLE, THEMES, store,
 )
 
 PUBLIC_DIR = ROOT_DIR / "public"
@@ -259,9 +260,6 @@ SERVER_STARTED_AT = time.time()
 RECENT_PLAY_SECONDS = 15 * 60
 # Browsers replace a stream that was silent for STREAM_SILENT_MS (public/connection.js), so keep this well below it.
 SSE_PING_SECONDS = 5
-# A phone that loses its signal keeps its stream open for many minutes, so the host's page also says
-# it is there. Long enough to ride out a short drop or a glance at another app.
-HOST_SILENT_SECONDS = 60
 is_draining = False
 
 
@@ -565,6 +563,12 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "maxSsePerIp": MAX_SSE_PER_IP,
             "defaultMaxPlayers": DEFAULT_MAX_PLAYERS,
             "maxPlayersPerRoom": MAX_PLAYERS_PER_ROOM,
+        },
+        "hostSilent": {
+            "seconds": store.host_silent_seconds(),
+            "min": HOST_SILENT_MIN_SECONDS,
+            "max": HOST_SILENT_MAX_SECONDS,
+            "default": HOST_SILENT_DEFAULT_SECONDS,
         },
         "liveRooms": live_rooms_list,
         "summary": store_data["summary"],
@@ -1012,6 +1016,17 @@ def broadcast_drawing_delta(room: Dict, delta: Dict) -> None:
         push_message(q, delta)
 
 
+def _host_name(room: Dict) -> str:
+    """The host's player name, or "" for a screen that only shows the room."""
+    return next((p["name"] for p in room["players"] if p["id"] == room.get("hostId")), "")
+
+
+def note_host_change(room: Dict, previous: str, name: str, reason: str, seconds: int = 0) -> None:
+    """Remember why the room has a new host, so that players can be told."""
+    if previous and room.get("hostId") and room["hostId"] != previous:
+        room["_hostChange"] = {"from": previous, "name": name, "reason": reason, "seconds": seconds}
+
+
 def ensure_room_host(room: Dict, leaving: str = "") -> None:
     # A player who leaves still has an open stream for a while, so it must not count.
     removed = set(room.get("_removedIds", []))
@@ -1029,7 +1044,10 @@ def ensure_room_host(room: Dict, leaving: str = "") -> None:
             displays = room.setdefault("_displayIds", [])
             if prev_host not in displays and len(displays) < MAX_SSE_SEEN_PER_ROOM:
                 displays.append(prev_host)
+        name = _host_name(room)
         room["hostId"] = players[0] if players else next(iter(connected_ids))
+        if not leaving:
+            note_host_change(room, prev_host, name, "disconnected")
 
 
 # room code -> (the host who was last heard from, when). Not saved with the room.
@@ -1046,14 +1064,23 @@ def hear_from_host(room: Dict, client_id: str) -> None:
 
 
 def drop_silent_host(room: Dict) -> None:
-    """Hand the room on when the host's page has not been heard from, though its stream is open."""
+    """Hand the room on when the host's page has not been heard from, though its stream is open.
+
+    A phone that loses its signal keeps its stream open for many minutes. The wait has to ride out
+    a short drop or a glance at another app. Admin can change it.
+    """
     seen = host_seen.get(room["code"])
     host = room.get("hostId")
-    if not seen or seen[0] != host or time.monotonic() - seen[1] < HOST_SILENT_SECONDS:
+    if not seen or seen[0] != host:
         return
+    silent = time.monotonic() - seen[1]
+    if silent < store.host_silent_seconds():
+        return
+    name = _host_name(room)
     ensure_room_host(room, leaving=host)
     if room["hostId"] == host:
         return
+    note_host_change(room, host, name, "silent", int(silent))
     player = next((p for p in room["players"] if p["id"] == host), None)
     if player:
         player["connected"] = False
@@ -1376,6 +1403,7 @@ def handle_action(
 
         if action_type == "leave_room":
             was_host = client_id == room["hostId"]
+            host_name = _host_name(room)
             displays = room.get("_displayIds")
             if isinstance(displays, list) and client_id in displays:
                 displays[:] = [cid for cid in displays if cid != client_id]
@@ -1393,6 +1421,7 @@ def handle_action(
                 if room.get("hostId") == client_id:
                     active_players = [p["id"] for p in room["players"] if not p.get("left")]
                     room["hostId"] = active_players[0] if active_players else (displays[0] if displays else "")
+                note_host_change(room, client_id, host_name, "left")
             room_code = room.get("code") or code
             if not room["players"] and not subscribers.get(room_code):
                 _maybe_record_room_dropoff(room)
@@ -3151,6 +3180,19 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                 self._send_json(401, {"error": "Admin sign-in required."})
                 return
             store.refresh_daily_ranking_if_needed(force=True)
+            self._send_json(200, build_admin_analytics_payload(days=30))
+            return
+
+        if pathname == "/api/analytics/host-silent":
+            if not self._check_rate_limit("analytics_write", self._client_ip(), 20, 60, strike=False):
+                return
+            if not self._current_admin():
+                self._send_json(401, {"error": "Admin sign-in required."})
+                return
+            if not store.set_host_silent_seconds(body.get("seconds")):
+                message = f"Enter a whole number from {HOST_SILENT_MIN_SECONDS} to {HOST_SILENT_MAX_SECONDS}."
+                self._send_json(400, {"error": message})
+                return
             self._send_json(200, build_admin_analytics_payload(days=30))
             return
 

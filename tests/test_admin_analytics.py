@@ -625,6 +625,18 @@ class TestAdminAnalytics(unittest.TestCase):
             self.assertIn(f'id="btn-toggle-{name}" class="admin-collapse-trigger" aria-expanded="${{adminState.{name}Expanded}}"', js)
             self.assertIn(f"adminState.{name}Expanded = !adminState.{name}Expanded;", js)
 
+    def test_admin_sets_how_long_a_silent_host_is_kept(self):
+        path = "/api/analytics/host-silent"
+        with mock.patch.dict(os.environ, {"APP_ENV": "staging"}, clear=False):
+            self.assertEqual(self._invoke("POST", path, body={"seconds": 90})[0], 404)
+        self.assertEqual(self._invoke("POST", path, body={"seconds": 90})[0], 401)
+        login = json.loads(self._invoke("POST", "/api/analytics/login", body={"code": "CHAI-ADMIN-TEST-99"})[1])
+        self.assertEqual(login["overview"]["hostSilent"], {"seconds": 60, "min": 30, "max": 600, "default": 60})
+        headers = {"Authorization": f"Bearer {login['token']}"}
+        self.assertEqual(self._invoke("POST", path, body={"seconds": 5}, headers=headers)[0], 400)
+        status, raw, _ = self._invoke("POST", path, body={"seconds": 90}, headers=headers)
+        self.assertEqual((status, json.loads(raw)["hostSilent"]["seconds"]), (200, 90))
+
     def test_admin_invite_endpoints_auth_and_revocation(self):
         from server.auth import create_session_token
 

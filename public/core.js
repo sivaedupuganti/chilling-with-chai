@@ -154,14 +154,14 @@ function getMe() {
   return state.room.players.find((p) => p.id === state.clientId) || null;
 }
 
-function showToast(msg, isError = false) {
+function showToast(msg, isError = false, ms = 3400) {
   const el = document.getElementById("toast");
   if (!el) return;
   el.textContent = msg;
   el.classList.toggle("error", isError);
   el.classList.remove("hidden");
   clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => el.classList.add("hidden"), 3400);
+  state.toastTimer = setTimeout(() => el.classList.add("hidden"), ms);
 }
 
 // --- API Helpers ---

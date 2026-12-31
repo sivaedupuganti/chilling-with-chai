@@ -137,7 +137,7 @@ See the runs under [Actions](https://github.com/sivaedupuganti/chilling-with-cha
 
 Production hosts the single owner-only Admin dashboard (secured via Google Sign-In for `ADMIN_EMAIL`; visiting `/admin` on Staging automatically redirects to `https://chillinwithchai.fun/admin#releases`):
 
-- **📊 Analytics (`/admin#analytics`)**: Live active rooms, players, SSE connections, 30-day game activity trends, daily Arcade Hub ranking recalculation, and deployment capacity health.
+- **📊 Analytics (`/admin#analytics`)**: Live active rooms, players, SSE connections, 30-day game activity trends, daily Arcade Hub ranking recalculation, and deployment capacity health. "Replace a silent host after (seconds)" sets how long a room waits for a host who went silent (60 unless changed).
 - **🚀 Issues & Releases (`/admin#releases`)**, explained in the [release guide](./docs/RELEASE_PROCESS.md#the-admin-view):
   - **1 · Staging** and **2 · Production**: The PRs that are on Staging but not live yet, where each one stands, and **Approve on GitHub**.
   - **New Issues** and **Older Unprioritized Issues**: Label player feedback `P0`, `P1` or `prioritized`, so the teams pick up only owner-approved work. **Reject** closes an issue as "not planned" with a required reason that is posted on GitHub; rejected issues are listed with their reason and can be reopened. Claimed issues and issues with an open PR cannot be rejected.

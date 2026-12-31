@@ -1886,6 +1886,19 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
             "hintsLimit": hints_limit if (viewer_is_spymaster and not is_finished) else 0,
         }
 
+    # The previous host's key stays here; the viewer only learns whether it was them.
+    change = room.get("_hostChange")
+    host_change = (
+        {
+            "name": change["name"],
+            "reason": change["reason"],
+            "seconds": change["seconds"],
+            "wasYou": change["from"] == viewer_id,
+        }
+        if change
+        else None
+    )
+
     return {
         "code": room["code"],
         "gameId": room.get("gameId", "great-minds"),
@@ -1915,6 +1928,7 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         "history": room["history"],
         "isHost": viewer_id == room["hostId"],
         "hostRef": public_id(room["hostId"]) if room.get("hostId") else "",
+        "hostChange": host_change,
         "isPreview": bool(room.get("isPreview", False)),
         "serverTime": _now_ms(),
         "players": players_out,

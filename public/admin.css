@@ -2020,6 +2020,12 @@ html[data-theme="dark"] .admin-invite-banner {
   gap: 6px;
 }
 
+.admin-host-silent-form {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
 .admin-invite-form-row {
   display: flex;
   gap: 8px;
