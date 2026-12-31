@@ -32,11 +32,12 @@ You are the full check, which only the project's teams with write access run. Co
    ```bash
    python3 scripts/release_pipeline.py record-check --pr 12 --commit <full id> --result pass --body-file result.md
    ```
+   A PR that passes is merged without asking Admin, also when it changes how the site looks. Only the `admin-merges` ones wait for Admin.
    Then merge exactly the commit you tested:
    ```bash
    gh api -X PUT repos/sivaedupuganti/chilling-with-chai/pulls/12/merge -f merge_method=squash -f sha=<commit you tested>
    ```
    If GitHub says the branch is behind, run `gh api -X PUT repos/sivaedupuganti/chilling-with-chai/pulls/12/update-branch`, wait for the tests, and merge the new commit. Test again only if the changes from `main` touch the same part.
-5. **It does not:** record exactly what is missing with `--result rework`, which sends the PR back. If this is the second time, add `needs-human` to the issue. The author's own description or tests are not proof.
+5. **It does not**, or a document that describes what it changes was not updated with it: record exactly what is missing with `--result rework`, which sends the PR back. If this is the second time, add `needs-human` to the issue. The author's own description or tests are not proof.
 6. A merge does not deploy. Keep checking and merging while a release is locked: the change is queued. When a **Deploy Staging** run fails because of a merged PR, tell its team, and revert the PR if they cannot fix it soon. Never start **Deploy Staging** yourself: only Admin asks for an update.
 7. Do not fix the PR yourself, approve a release, or touch Production. Do not put private data in comments: the repository is public. Report a security problem as `SECURITY.md` says, and write on the PR only that Admin has to look at it.

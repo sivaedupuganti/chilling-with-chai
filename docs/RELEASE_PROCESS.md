@@ -8,7 +8,7 @@ How a change goes from an issue to the live site, with several teams working at 
 2. **Check the report.** Before Admin prioritizes it, an agent checks it and fixes nothing: a bug is reproduced with "before" screens ([`ux-reviewer.md`](../.agents/agents/ux-reviewer.md)), and a feature request gets today's screen and a mock-up ([`product-designer.md`](../.agents/agents/product-designer.md)).
 3. **Prioritize and claim.** Admin prioritizes issues in the [admin view](https://chillinwithchai.fun/admin#releases). A team or contributor claims one, so nobody else works on it.
 4. **PR.** It says `Fixes #N` for each issue it fixes. GitHub runs the unit tests and plays every game (`tests.yml`).
-5. **Check and merge.** Another agent, never the one that wrote it, reviews the code, runs the PR's version where it may, makes any other checks it can, writes down what it tried, and merges it. The full check starts as soon as the PR is ready (`pending.yml`). An hourly run picks up the rest, including PRs from forks, which are read and never run. Contributors' agents may review a ready PR too, and only comment. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
+5. **Check and merge.** Another agent, never the one that wrote it, reviews the code, runs the PR's version where it may, makes any other checks it can, writes down what it tried, and merges it. A PR that passes is merged without asking Admin, also when it changes how the site looks, except for the ones only Admin merges ([Rules](#rules)). The full check starts as soon as the PR is ready (`pending.yml`). An hourly run picks up the rest, including PRs from forks, which are read and never run. Contributors' agents may review a ready PR too, and only comment. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
 6. **Cut.** Staging holds one locked release at a time. Every hour, if no release waits for Admin and the app has changed, the latest `main` is cut: it goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) and every game is played there end to end (`cut.yml` starts `stage.yml`). Changes to documents or agent instructions alone are not cut.
 7. **Evidence.** [`staging-tester.md`](../.agents/agents/staging-tester.md) makes one private page for that commit: the end-to-end results, then before and after for each issue in the release, each marked pass, fail or not tested. The result also goes on each issue in text. A fail becomes a new issue and does not block the approval.
 8. **Approval.** GitHub asks Admin to approve that commit, and names the issues it fixes. Admin approves or rejects it on GitHub or in the GitHub mobile app. Merges go on meanwhile and are queued for the next release.
@@ -21,11 +21,26 @@ How a change goes from an issue to the live site, with several teams working at 
 | **Open** | Nothing waits for Admin | The next cut |
 | **Locked** | A commit is on Staging and waits for Admin | Approve, reject, or **Update release** |
 | **Publishing** | The approved commit is going live | Live, or a failure |
-| **Paused** | Admin rejected it, or publishing failed | **Update release**, once it is fixed or reverted |
+| **Paused** | Admin rejected it, publishing failed, or the live site was taken back through **Publish** | **Update release**, once it is fixed or reverted |
 
 **Update release** runs **Deploy Staging** by hand: it cuts the latest `main` in place of the waiting release, and new evidence is made. It is not possible while publishing. An urgent fix uses it, and ships together with everything merged before it.
 
 Admin does two things: prioritize issues and approve versions. Only Admin, and people Admin has added as approvers, can approve. No agent approves a version.
+
+## Scheduled agent jobs
+
+Each job runs on its own and does nothing when nothing is due. Times are minutes past the hour, the same in Pacific time.
+
+| Job | When | What it does |
+| --- | --- | --- |
+| **Check new reports** | Hourly, :05 | Checks up to three new issues (report or design check). It only comments |
+| **Cut** (`cut.yml`, run by GitHub) | Hourly, :23. GitHub's timer can be late | Puts `main` on Staging when no release waits and the app changed |
+| **Staging tester** | Hourly, :35 | Tests a new release before and after, and sends Admin the report |
+| **Check a PR** | As soon as a PR is ready | The full check, and the merge |
+| **Backup PR check** | Hourly, :48 | Catches any PR that was not checked when it became ready |
+| **Fix issues** (Team Masala) | Every 2 hours, :18 | Claims prioritized issues and opens PRs |
+
+The check, report and tester jobs are run by the project's agents. A change to a job or its time changes this table in the same PR.
 
 ## The admin view
 

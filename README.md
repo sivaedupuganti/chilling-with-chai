@@ -148,7 +148,7 @@ Production hosts the single owner-only Admin dashboard (secured via Google Sign-
 
 ### Staging (`great-minds-staging`)
 
-Staging runs on a dedicated Cloud Run service (`great-minds-staging`, backed by the isolated `gs://great-minds-party-8472-staging-data` bucket) so every version of `main` is tried across **every published game** before it can reach Production:
+Staging runs on a dedicated Cloud Run service (`great-minds-staging`, backed by the isolated `gs://great-minds-party-8472-staging-data` bucket) so every release is tried across **every published game** before it can reach Production:
 
 ```bash
 python3 scripts/validate_gameplay.py --in-process      # Fast zero-socket multiplayer validation (all games)
