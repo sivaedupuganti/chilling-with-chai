@@ -29,20 +29,32 @@ Admin does two things: prioritize issues and approve versions. Only Admin, and p
 
 ## Scheduled agent jobs
 
-Each job runs on its own and does nothing when nothing is due. Times are minutes past the hour, the same in Pacific time.
+Every job that runs on a schedule, and what it does. A job does nothing when nothing is due. Times are Pacific.
+
+**From issue to release**
 
 | Job | When | What it does |
 | --- | --- | --- |
-| **Check new reports** | Hourly, :05 | Checks up to three new issues (report or design check). It only comments |
-| **Cut** (`cut.yml`, run by GitHub) | Hourly, :23. GitHub's timer can be late | Puts `main` on Staging when no release waits and the app changed |
-| **Staging tester** | Hourly, :35 | Tests a new release before and after, and sends Admin the report |
+| **Check new reports** | Hourly, at :05 | Checks up to three new issues (report or design check). It only comments |
+| **Pending work** (`pending.yml`, run by GitHub) | Hourly, at :07 and :37, and when something changes | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work) and starts the check of a ready PR |
+| **Fix issues** (Team Masala) | Every 2 hours, at :18 | Claims prioritized issues and opens PRs |
+| **Cut** (`cut.yml`, run by GitHub) | Hourly, at :23. GitHub's timer can be late | Puts `main` on Staging when no release waits and the app changed |
+| **Staging tester** | Hourly, at :35 | Tests a new release before and after, and sends Admin the report |
 | **Check a PR** | As soon as a PR is ready | The full check, and the merge |
-| **Backup PR check** | Hourly, :48 | Catches any PR that was not checked when it became ready |
-| **Fix issues** (Team Masala) | Every 2 hours, :18 | Claims prioritized issues and opens PRs |
+| **Backup PR check** | Hourly, at :48 | Catches any PR that was not checked when it became ready |
 
-Two reviews of the whole app are also due every 3.5 days, at no fixed time: [`ux-reviewer.md`](../.agents/agents/ux-reviewer.md) opens issues for what it finds, and [`security-reviewer.md`](../.agents/agents/security-reviewer.md) reports privately to Admin. The [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work) lists them when they are due (`every_days` in their role files).
+**Reviews of the app and the product**
 
-The check, report and tester jobs are run by the project's agents. A change to a job or its time changes this table in the same PR.
+| Job | When | What it does |
+| --- | --- | --- |
+| **Live site check** | Daily, 8:41 PM | Plays every published game on the live site and tells Admin what is broken |
+| **App review** ([`ux-reviewer.md`](../.agents/agents/ux-reviewer.md)) | Tuesdays and Fridays, 9:51 AM | Plays games on a local copy and opens issues for what it finds |
+| **Product review** ([`product-manager.md`](../.agents/agents/product-manager.md)) | Wednesdays, 1:38 PM | Sorts suggestions, adds design notes and may open up to two issues |
+| **Growth review** | Mondays, 10:23 AM | Compares use of the app with the goal and orders the growth issues |
+| **Game trend scout** | Thursdays, 11:12 AM | Looks for games worth adding and may open up to two issues |
+| **Security review** ([`security-reviewer.md`](../.agents/agents/security-reviewer.md)) | Every 3.5 days, no fixed time | Reports privately to Admin. It is listed on the page of pending work when due |
+
+Except for the jobs GitHub runs, these are run by the project's agents. A change to a job or its time changes this section in the same PR.
 
 ## The admin view
 
