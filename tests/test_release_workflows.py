@@ -40,7 +40,7 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("workflows/stage.yml/dispatches", text)
         self.assertIn("workflows/cut.yml/dispatches", text)
         self.assertNotIn("publish.yml/dispatches", text)
-        self.assertIn('paths: ["server/**", "public/**", "Dockerfile"]', text)
+        self.assertNotIn("\n  push:\n", text)  # a merge alone starts no cut
         self.assertIn("  cancel-in-progress: true", text)
         next_job = read("publish.yml").split("\n  cut-next:\n")[1]
         self.assertIn("    needs: publish\n", next_job)

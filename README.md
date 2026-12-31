@@ -123,7 +123,7 @@ The rules, and what happens when a step fails, are in [`docs/RELEASE_PROCESS.md`
 | --- | --- | --- |
 | [`tests.yml`](./.github/workflows/tests.yml) | Runs the unit tests and plays every game | On every PR |
 | [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game, waits for the Staging tester and asks for approval | Started by the cut, or by hand to update the waiting release |
-| [`cut.yml`](./.github/workflows/cut.yml) | Starts `stage.yml` when no release waits, for 3 app PRs or one that waited 4 hours | After each merge and release, with a backup timer |
+| [`cut.yml`](./.github/workflows/cut.yml) | Starts `stage.yml` when no release waits, for 3 app PRs or one that waited 4 hours | After each release, and hourly |
 | [`publish.yml`](./.github/workflows/publish.yml) | Waits for the owner's approval, then releases that version | After Staging passes, or by hand to go back to an older version |
 | [`check.yml`](./.github/workflows/check.yml) | Puts a ready PR on the page of pending work at once | When a PR is ready |
 | [`pending.yml`](./.github/workflows/pending.yml) | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work), frees old claims and starts due PR checks | Every 30 minutes, and on changes |

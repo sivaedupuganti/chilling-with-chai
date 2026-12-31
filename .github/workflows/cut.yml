@@ -1,13 +1,10 @@
 name: Cut a release
 
 # Puts the latest `main` on Staging when no release waits for Admin and enough has been merged: 3 PRs that change
-# the app, or one that has waited 4 hours (docs/RELEASE_PROCESS.md). It runs after each such merge and after each
-# release, and waits out the 4 hours itself, because GitHub's timer is not reliable. The timer is a backup.
+# the app, or one that has waited 4 hours (docs/RELEASE_PROCESS.md). It runs after each release and every hour. A merge
+# alone starts nothing. A run that finds changes waiting also waits out the 4 hours itself.
 # It only starts stage.yml. To replace a waiting release, Admin runs Deploy Staging by hand instead.
 on:
-  push:
-    branches: [main]
-    paths: ["server/**", "public/**", "Dockerfile"]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
