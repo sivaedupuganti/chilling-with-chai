@@ -52,7 +52,7 @@ GitHub closes an issue when its PR is merged, but here the work stays in **Work 
 ## Approve a version
 
 1. Open **Approve on GitHub** in the admin view, or the request in the GitHub mobile app. Its title names up to three issues and ends with the version. Its page lists every issue and PR that is new since the live version.
-2. Read the Staging tester's results and screens, and try those changes on [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) if you want to. A change that is not tested yet says so or has no result.
+2. Read the Staging tester's page for this version: the end-to-end results, and before and after for each issue in the release. Try those changes on [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) if you want to. A change that is not tested yet says so or has no result.
 3. Choose **Review deployments**, tick **production**, then **Approve and deploy** or **Reject**.
 
 Approving releases everything in the list. A newer version that passes on Staging replaces a request that is still waiting, and includes the same changes.
