@@ -250,7 +250,9 @@ class TestHiddenArtist(unittest.TestCase):
 
     def test_everyday_names_score_and_never_stand_for_two_cards(self):
         for guess, word in (("pram", "Stroller"), ("Bunny", "Rabbit"), ("a lorry", "Truck"), ("bulb", "Lightbulb"),
-                            ("plane", "Airplane"), ("hamburger", "Burger"), ("mobile", "Phone"), ("cot", "Crib")):
+                            ("plane", "Airplane"), ("hamburger", "Burger"), ("mobile", "Phone"), ("cot", "Crib"),
+                            ("hotdog", "Hot Dog"), ("yoyo", "Yo Yo"), ("tortoise", "Turtle"), ("blackboard", "Chalkboard"),
+                            ("pumpkin", "Jack O Lantern"), ("mic", "Microphone Stand")):
             self.assertTrue(hidden_artist._matches_close_answer(guess, word), f"{guess} for {word}")
         for group in hidden_artist.ANSWER_EQUIVALENTS:
             self.assertLessEqual(len([w for w in group if w in hidden_artist._DRAWABLE_WORDS]), 1, group)

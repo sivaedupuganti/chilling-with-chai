@@ -93,7 +93,7 @@ cookie|biscuit
 corn|maize|sweetcorn
 cow|cattle
 crib|cot|baby cot|cradle
-crocodile|croc|alligator
+crocodile|croc
 crosswalk|zebra crossing|pedestrian crossing
 dentist|tooth doctor
 dice|die
@@ -115,7 +115,6 @@ fire truck|fire engine|fire brigade
 firefly|lightning bug|glowworm
 french fries|fries|chips|finger chips
 frisbee|flying disc
-frog|toad
 geyser|hot spring
 glasses|spectacles|specs|eyeglasses
 glove|gloves
@@ -216,7 +215,7 @@ swing|swings
 table|desk
 taking selfie|selfie
 tea|cup of tea
-teapot|kettle|tea pot
+teapot|tea pot
 tent|camping tent
 texting|messaging
 thermos|flask
@@ -241,6 +240,84 @@ wizard|magician
 wrench|spanner
 zip line|zipline
 zipper|zip
+auto rickshaw|rickshaw|auto|tuk tuk|autorickshaw
+beach bucket|sand bucket
+bee|honeybee|honey bee|bumblebee|bumble bee
+bell pepper|capsicum
+boat|sailboat|sail boat
+bone|dog bone
+bonfire|bon fire
+bonsai|bonsai tree
+boombox|boom box
+bouncy castle|jumping castle
+bucket|pail
+bullock cart|ox cart
+butterfly|butter fly
+carrom board|carrom
+chai cup|chai
+chalkboard|blackboard|black board
+chess game|chess|chess board|chessboard
+cow bell|cowbell
+cricket umpire|umpire
+decorated cow|gangireddu
+diya lamp|diya|oil lamp|deepam
+dreamcatcher|dream catcher
+drive in theater|drive in|drive in cinema
+ferris wheel|giant wheel
+fireworks|crackers|firecrackers|fire crackers
+goldfish bowl|fish bowl|fishbowl
+gumball machine|candy machine
+headphones|earphones|headset
+hot cocoa|hot chocolate
+hot dog|hotdog
+hourglass|sand timer|egg timer
+jack o lantern|pumpkin|halloween pumpkin
+jetpack|jet pack
+joystick|joy stick
+ladoo|laddu|laddoo
+mehndi hand|mehndi|henna|mehendi
+microphone stand|microphone|mic|mike
+movie ticket|cinema ticket
+origami crane|paper crane
+paper airplane|paper plane|paper aeroplane
+popcorn|pop corn
+popsicle|ice lolly|ice pop|ice candy
+playground|play ground
+quicksand|quick sand
+rangoli|muggu|kolam
+rice harvest|paddy harvest
+rocket|spaceship|space ship
+rubber duck|bath duck|rubber ducky
+rubik s cube|rubiks cube|rubik cube|puzzle cube
+sandcastle|sand castle
+screwdriver|screw driver
+sleigh|santa sleigh
+snowball fight|snow fight
+snowflake|snow flake
+snowman|snow man
+soap bubble|bubble|bubbles
+spell bee|spelling bee
+spotlight|spot light
+stinkbug|stink bug
+submarine|sub
+sugarcane|sugar cane
+sunglasses|goggles|shades
+taj mahal|tajmahal
+teddy bear|teddy
+tornado|twister
+toy train|toytrain
+tug of war|tugofwar
+turtle|tortoise
+vinyl record|record|vinyl
+vr headset|vr|virtual reality headset
+walkie talkie|walkie talky
+watermelon|water melon
+wind chime|windchime
+woodpecker|wood pecker
+yo yo|yoyo
+shirt|t shirt|tshirt
+skateboard|skate board
+skate park|skatepark
 """.splitlines())
 ANSWER_ALIASES = {
     word: tuple(alias for alias in group if alias != word)
