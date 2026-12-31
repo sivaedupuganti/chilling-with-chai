@@ -56,7 +56,7 @@ jobs:
           gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
           ./scripts/deploy_staging.sh
 
-  # Admin is asked once the Staging tester has a result for each issue, or after 2 hours without one. The run
+  # Admin is asked once the Staging tester has a result for each issue that changes the app, or after 2 hours. The run
   # stays open meanwhile, so nothing else is cut. A newer version that passes ends the wait of the older one.
   wait-for-results:
     needs: stage

@@ -4,7 +4,7 @@
 release_changes.py OLD NEW     Markdown list for the approval page (request_approval.sh). With a third word, `removed`,
                                it leaves the test results out: going back takes these changes away
 release_changes.py --title NEW  One line for the title of the approval request, compared with the live site (stage.yml)
-release_changes.py --wait NEW   Wait until each issue has a result, for 2 hours at most (stage.yml)
+release_changes.py --wait NEW   Wait until each issue that changes the app has a result, for 2 hours at most (stage.yml)
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts import release_support as support  # noqa: E402
+from scripts.release_train import APP_PATHS  # noqa: E402
 from server.claims import WRITE_ASSOCIATIONS, declared_issue_numbers  # noqa: E402
 from server.github_feedback import STAGING_CHECK_LINE  # noqa: E402
 
@@ -39,27 +40,35 @@ def _get(repo: str, path: str) -> Dict[str, Any]:
 
 
 def changes(repo: str, old: str, new: str) -> List[Dict[str, Any]]:
-    """One entry for each issue, and for each PR or commit that names no issue, newest first."""
+    """One entry for each issue, and for each PR or commit that names no issue, newest first.
+
+    `app` says whether any of its PRs changes the app. If none does, Staging has nothing to test.
+    """
     log = subprocess.run(
-        ["git", "log", "--first-parent", "--format=%s", f"{old}..{new}"], check=True, capture_output=True, text=True
+        ["git", "-c", "core.quotePath=false", "log", "--first-parent", "-m", "--no-renames", "--name-only", "--format=%x00%s", f"{old}..{new}"],
+        check=True, capture_output=True, text=True,
     ).stdout
     found: List[Dict[str, Any]] = []
-    seen = set()
-    for subject in log.splitlines():
+    by_issue: Dict[int, Dict[str, Any]] = {}
+    for commit in log.split("\0")[1:]:
+        subject, *files = commit.splitlines()
+        app = any(path.startswith(APP_PATHS) for path in files)
         match = re.search(r"\(#(\d+)\)$|^Merge pull request #(\d+) ", subject)
         number = int(match.group(1) or match.group(2)) if match else 0
         pr = _get(repo, f"pulls/{number}") if number else {}
         if not pr:
-            found.append({"issue": 0, "pr": 0, "title": subject})
+            found.append({"issue": 0, "pr": 0, "title": subject, "app": app})
             continue
         issues = declared_issue_numbers(pr.get("title") or "", pr.get("body") or "")
         for issue in issues:
-            if issue not in seen:
-                seen.add(issue)
+            if issue in by_issue:
+                by_issue[issue]["app"] |= app
+            else:
                 title = _get(repo, f"issues/{issue}").get("title") or pr["title"]
-                found.append({"issue": issue, "pr": number, "title": title})
+                by_issue[issue] = {"issue": issue, "pr": number, "title": title, "app": app}
+                found.append(by_issue[issue])
         if not issues:
-            found.append({"issue": 0, "pr": number, "title": pr["title"]})
+            found.append({"issue": 0, "pr": number, "title": pr["title"], "app": app})
     return found
 
 
@@ -92,11 +101,11 @@ def wait_for_checks(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> List[int]:
-    """Wait until each issue has a result. Returns the issues that have none when the time is up."""
+    """Wait until each issue that changes the app has a result. Returns those that have none when the time is up."""
     end = clock() + WAIT_SECONDS
     while True:
         add_checks(repo, items, version)
-        missing = [i["issue"] for i in items if i["issue"] and not i.get("check")]
+        missing = [i["issue"] for i in items if i["issue"] and i.get("app", True) and not i.get("check")]
         if not missing or clock() >= end:
             return missing
         print(f"No result yet for {', '.join(f'#{n}' for n in missing)}.", flush=True)
@@ -110,13 +119,17 @@ def _failed(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def checks_summary(items: List[Dict[str, Any]]) -> str:
     """What the approver should know first: what failed, and what was not tested."""
     untested = [i for i in items if i["issue"] and (i.get("check") or {}).get("result", "not tested") == "not tested"]
+    nothing = [i for i in untested if not i.get("app", True)]
+    untested = [i for i in untested if i.get("app", True)]
     lines = [
         f"**{label}: {', '.join('#' + str(i['issue']) for i in found)}.**"
         for label, found in (("Failed on Staging", _failed(items)), ("Not tested on Staging", untested))
         if found
     ]
-    if not lines and any(i["issue"] for i in items):
-        lines = ["Every issue passed its test on Staging."]
+    if not lines and any(i["issue"] and i not in nothing for i in items):
+        lines = [f"Every issue {'that changes the app ' if nothing else ''}passed its test on Staging."]
+    if nothing:
+        lines.append(f"Not tested, because the app does not change: {', '.join('#' + str(i['issue']) for i in nothing)}.")
     return "\n\n".join(lines)
 
 
@@ -177,7 +190,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     items = changes(repo, live, args[1])
     if args[0] == "--wait":
         missing = wait_for_checks(repo, items, args[1])
-        print(f"::warning::No test result for {', '.join(f'#{n}' for n in missing)}." if missing else "Every issue has a result.")
+        print(f"::warning::No test result for {', '.join(f'#{n}' for n in missing)}." if missing else "Every issue that changes the app has a result.")
         return 0
     add_checks(repo, items, args[1])
     if items:

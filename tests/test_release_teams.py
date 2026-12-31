@@ -556,6 +556,44 @@ class TestRequestApproval(unittest.TestCase):
         )
         self.assertIn("; 1 more · ", release_changes.as_title(items, SHA_A))
 
+    def test_only_issues_that_change_the_app_are_waited_for(self):
+        answers = {f"pulls/{n}": {"title": f"PR {n}", "body": f"Fixes #{issue}"} for n, issue in ((11, 1), (12, 2), (13, 3), (14, 3), (15, 4))}
+
+        def api(path, method="GET", payload=None):
+            return answers.get(path.split(f"{REPO}/", 1)[1], {})
+
+        def commit(number, *files):
+            for name in files:
+                path = Path(self.repo) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(str(number), encoding="utf-8")
+            self.git("add", "-A")
+            self.git("-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "-m", f"PR {number} (#{number})")
+
+        commit(11, "docs/server/guide.md", "scripts/x.py")
+        commit(12, "public/new.js")
+        commit(13, "server/new.py")
+        commit(14, "docs/more.md")  # the newest PR of #3 does not change the app, but an older one does
+        self.git("mv", "public/new.js", "docs/old.js")
+        commit(15)
+        real_run = subprocess.run
+        with patch.object(support, "gh_api", api), patch.object(
+            release_changes.subprocess, "run", lambda cmd, **kw: real_run(cmd, cwd=self.repo, **kw)
+        ):
+            items = release_changes.changes(REPO, self.versions[-1], "HEAD")
+        self.assertEqual({i["issue"]: i["app"] for i in items}, {1: False, 2: True, 3: True, 4: True})
+
+        passed = {"body": f"**Staging check** of version {SHA_A[:7]}: pass", "author_association": "OWNER", "html_url": "http://x"}
+        with patch.object(support, "list_comments", lambda repo, number: [] if number == 1 else [passed]):
+            self.assertEqual(release_changes.wait_for_checks(REPO, items, SHA_A, lambda: 0.0, self.fail), [])
+        self.assertEqual(
+            release_changes.checks_summary(items),
+            "Every issue that changes the app passed its test on Staging.\n\nNot tested, because the app does not change: #1.",
+        )
+        self.assertIn("pull/11)): not tested", release_changes.as_markdown(REPO, items))
+        only_process = [i for i in items if i["issue"] == 1]
+        self.assertEqual(release_changes.checks_summary(only_process), "Not tested, because the app does not change: #1.")
+
     def test_the_request_shows_what_the_staging_tester_found(self):
         def said(result, version=SHA_A[:7], who="COLLABORATOR"):
             return {"body": f"**Staging check** of version {version}: {result}", "author_association": who, "html_url": f"http://x/{result}"}
