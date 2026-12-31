@@ -116,9 +116,12 @@ function render() {
   const { code, phase, round, gameId } = state.room || {};
   const screen = state.room ? [code, gameId, phase, round].join("|") : "";
   const restore = screen && screen === lastScreen ? captureViewState(root) : null;
+  // A Quick Bluff result opens on the winner, not where the voting was scrolled to.
+  const newResult = screen !== lastScreen && state.room?.template === "prompt-vote" && (phase === "scored" || phase === "finished");
   lastScreen = screen;
   renderView(root);
   if (restore) restore();
+  if (newResult) window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 function captureViewState(root) {
