@@ -352,12 +352,22 @@ function closeLeaveModal() {
 function updateLeaveModal() {
   const text = document.getElementById("leave-text");
   if (!text || !state.room) return;
-  const others = (state.room.players || []).some((p) => p.connected && p.id !== state.clientId);
+  const others = (state.room.players || []).filter((p) => p.connected && p.id !== state.clientId);
   text.textContent = !state.room.isHost
     ? "The game goes on without you."
-    : others
-    ? "You're the host. When you leave, another connected player becomes the host and the game goes on."
+    : others.length
+    ? "You're the host. The game goes on without you."
     : "Nobody else is playing right now.";
+  const row = document.getElementById("leave-next");
+  const select = document.getElementById("leave-next-host");
+  if (!row || !select) return;
+  row.classList.toggle("hidden", !state.room.isHost || !others.length);
+  // Keep the host's choice through room updates; the first player is the choice until then.
+  const chosen = select.value;
+  select.innerHTML = state.room.isHost
+    ? others.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")
+    : "";
+  if (others.some((p) => p.id === chosen)) select.value = chosen;
 }
 
 function closeSwitchGameModal() {

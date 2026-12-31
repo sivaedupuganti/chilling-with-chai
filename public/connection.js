@@ -210,6 +210,7 @@ function applyRoomState(room, eventName) {
   }
   const prevPhase = state.lastPhase;
   const prevRound = state.lastRound;
+  const before = state.room;
 
   state.room = room;
   state.roomCode = room.code;
@@ -236,6 +237,12 @@ function applyRoomState(room, eventName) {
   }
   if (room.phase !== "reveal") {
     state.selectedGroupId = null;
+  }
+
+  if (before && before.code === room.code && before.hostRef && before.hostRef !== room.hostRef) {
+    const next = (room.players || []).find((p) => p.id === room.hostRef);
+    if (room.isHost) showToast("You're the host now");
+    else if (next) showToast(`${next.name} is the host now`);
   }
 
   if (eventName === "player_joined") window.soundFX.join();

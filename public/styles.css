@@ -2883,3 +2883,16 @@ code {
   color: var(--text-muted);
   font-weight: 700;
 }
+
+.leave-next {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.leave-next select {
+  background: var(--surface);
+  color: var(--ink);
+}

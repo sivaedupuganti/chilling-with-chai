@@ -14,6 +14,7 @@ import re
 import time
 from typing import Dict, List, Optional, Set, Tuple
 
+from server.identity import public_id
 from server import hidden_artist
 from server import mind_dial
 from server import most_likely
@@ -1913,6 +1914,7 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         "winners": room["winners"],
         "history": room["history"],
         "isHost": viewer_id == room["hostId"],
+        "hostRef": public_id(room["hostId"]) if room.get("hostId") else "",
         "isPreview": bool(room.get("isPreview", False)),
         "serverTime": _now_ms(),
         "players": players_out,

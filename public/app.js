@@ -502,8 +502,9 @@ function bindGlobalEvents() {
   });
   document.querySelectorAll("[data-close-leave]").forEach((el) => el.addEventListener("click", closeLeaveModal));
   document.getElementById("btn-confirm-leave")?.addEventListener("click", async () => {
+    const nextHost = document.getElementById("leave-next-host")?.value;
     closeLeaveModal();
-    await sendAction({ type: "leave_room" });
+    await sendAction(nextHost ? { type: "leave_room", playerId: nextHost } : { type: "leave_room" });
     disconnectRoom();
   });
 

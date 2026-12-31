@@ -1339,6 +1339,12 @@ def handle_action(
                 remove_player(room, client_id)
             update_waiting(room)
             if was_host:
+                # The host may say who is next. If that player is gone by now, one is picked.
+                chosen = str(data.get("playerId") or "")
+                if chosen != client_id and any(
+                    p["id"] == chosen and p.get("connected", True) and not p.get("left") for p in room["players"]
+                ):
+                    room["hostId"] = chosen
                 ensure_room_host(room, leaving=client_id)
                 if room.get("hostId") == client_id:
                     active_players = [p["id"] for p in room["players"] if not p.get("left")]
