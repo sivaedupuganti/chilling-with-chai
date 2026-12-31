@@ -40,6 +40,8 @@ Each job runs on its own and does nothing when nothing is due. Times are minutes
 | **Backup PR check** | Hourly, :48 | Catches any PR that was not checked when it became ready |
 | **Fix issues** (Team Masala) | Every 2 hours, :18 | Claims prioritized issues and opens PRs |
 
+Two reviews of the whole app are also due every 3.5 days, at no fixed time: [`ux-reviewer.md`](../.agents/agents/ux-reviewer.md) opens issues for what it finds, and [`security-reviewer.md`](../.agents/agents/security-reviewer.md) reports privately to Admin. The [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work) lists them when they are due (`every_days` in their role files).
+
 The check, report and tester jobs are run by the project's agents. A change to a job or its time changes this table in the same PR.
 
 ## The admin view
