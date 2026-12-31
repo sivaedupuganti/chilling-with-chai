@@ -108,7 +108,7 @@ GitHub closes an issue when its PR is merged, but here the work stays in **Work 
 
 Approving releases everything in the list. The request stays until Admin decides; only **Update release** replaces it.
 
-**To approve without waiting for the tests:** in **Actions, Publish, Run workflow**, enter the full commit id that is on Staging and leave the title empty. The request comes right away and is not sent a second time.
+**To approve without waiting for the tests:** in **Actions, Publish, Run workflow**, enter the full commit id that is on Staging. A title is optional, and the version is always added to it. The request comes right away and is not sent a second time.
 
 ## Rules
 
@@ -116,6 +116,7 @@ Approving releases everything in the list. The request stays until Admin decides
 - **Small PRs, merged soon.** One PR fixes one to three related issues, all claimed by its author.
 - **Nobody merges their own PR.** Another agent merges most of them. Admin merges PRs that change the release setup or the agents' instructions, so agents cannot loosen their own limits.
 - **`main` only accepts PRs** that pass the tests on top of the latest `main`. GitHub enforces this.
+- **The live version can read what the next one saves.** Both use the same storage, and players can be moved back at any time. So a new version only adds to the saved data: it does not rename, remove or change the meaning of what the live one uses. If that is needed, release a version that reads both forms first, and one that saves the new form after it. Every PR is tested for this (`scripts/check_saved_data.py`): it plays every game, and the live version's code opens the saved rooms and site data. This covers going back one version, not further.
 - **Agents never approve a release** or change the settings that protect `main` and Production.
 
 ## Commands
@@ -151,6 +152,8 @@ To check somebody else's PR, follow [`goal-validator.md`](../.agents/agents/goal
 **Revert a PR:** the **Revert** button on the PR opens a new one. Reopen the issue.
 
 **Go back to an older version:** in **Actions, Publish, Run workflow**, enter the full commit id of a version that passed on Staging. Admin approves it like any other. This works for versions released with this process (from #94 on); before that, only the rollback below works. In an emergency, `./scripts/deploy_blue_green.sh --rollback` moves players to the previous version within seconds. It needs a computer that is signed in to Google Cloud. It leaves no publish run, so the hourly cut does not pause: revert the bad PR too.
+
+The version that `--rollback` goes to is the one that was live before the last successful release. A release that fails does not change it. If that version is already live, the command changes nothing and ends with an error. If a release is running, cancel it first, or it moves players again.
 
 ## Access
 

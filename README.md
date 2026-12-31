@@ -225,6 +225,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 ├── scripts/
 │   ├── deploy_blue_green.sh    # Blue/Green deploy step with automatic rollback, used by publish.yml
 │   ├── deploy_staging.sh       # Staging deploy step, used by stage.yml
+│   ├── check_saved_data.py     # Tests that the live version can read what this one saves, used by tests.yml
 │   ├── release_pipeline.py     # Issue claims and PRs for the teams (plan-fixes, claim, open-pr)
 │   ├── release_support.py      # GitHub access and issue claims for release_pipeline.py
 │   ├── request_approval.sh     # Checks a version and asks the owner to approve it, used by publish.yml

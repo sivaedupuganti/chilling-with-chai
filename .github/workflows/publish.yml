@@ -1,5 +1,6 @@
 name: Publish
-run-name: ${{ inputs.title || format('Publish {0}', inputs.version) }}
+# The version always comes last: the cut, the admin view and request_approval.sh read it from there.
+run-name: ${{ format('{0} · {1}', inputs.title || 'Publish', inputs.version) }}
 
 # Releases one version of `main` that passed on Staging, after the owner approves it.
 # stage.yml starts this. To go back to an older version, run it by hand with that commit.
@@ -13,7 +14,7 @@ on:
         description: Full commit id on main that passed on Staging
         required: true
       title:
-        description: Leave empty. stage.yml names the issues here, and the version last
+        description: Optional. The version is added to it. stage.yml names the issues here
         required: false
 
 permissions: {}

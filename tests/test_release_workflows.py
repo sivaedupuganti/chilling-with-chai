@@ -16,6 +16,7 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("\njobs:\n  tests:", text)  # the rule that protects main requires this name
         self.assertNotIn(": write", text)
         self.assertNotIn("${{ secrets", text)
+        self.assertIn("run: python3 scripts/check_saved_data.py\n", text)
 
     def test_a_ready_pr_only_starts_our_own_workflow_on_main(self):
         text = read("check.yml")
@@ -71,6 +72,8 @@ class TestReleaseWorkflows(unittest.TestCase):
     def test_only_the_job_that_waits_for_the_owner_can_sign_in_to_production(self):
         text = read("publish.yml")
         self.assertIn("\non:\n  workflow_dispatch:\n", text)
+        # Without the version at the end of the title, going back would not pause the cut.
+        self.assertIn("\nrun-name: ${{ format('{0} · {1}', inputs.title || 'Publish', inputs.version) }}\n", text)
         request_job, publish_job = text.split("\n  publish:\n")
         self.assertIn("    needs: request\n", publish_job)
         self.assertIn("    environment:\n      name: production\n", publish_job)

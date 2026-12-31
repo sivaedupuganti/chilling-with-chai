@@ -31,6 +31,7 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
 2. **Theme & Accessibility:** Any UI/CSS change must remain readable with high contrast in **both** light mode and dark mode (`html[data-theme="dark"]`).
 3. **Auth & Admin Separation:** `/admin` and `/api/analytics/*` are owner-only on Production (`https://chillinwithchai.fun`); Staging (`APP_ENV=staging`) redirects `/admin` to Production.
 4. **Forbidden Commits:** Never commit runtime files (`data/arcade.json`, `data/starshot_verified.json`, `data/rooms/`, `.env`, `.env.local`, `.worktrees/`).
+5. **Saved data only grows:** The live version must be able to read what yours saves (`data/arcade.json`, `data/rooms/`), because players can be moved back to it. Add fields; never rename, remove or repurpose one in the same release. `python3 scripts/check_saved_data.py` tests it against the live version. The rule is in [`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md#rules).
 
 ## Adding or Publishing a New Game (Mandatory Contract)
 Every new game must follow the same zero-dependency room/SSE/theme patterns as existing games **and** update the automated validation suite in the same PR (enforced by the tests on every PR and on Staging):

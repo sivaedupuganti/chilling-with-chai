@@ -23,6 +23,12 @@ class TestReleaseTrain(unittest.TestCase):
     def test_cuts_when_nothing_waits(self):
         self.assertTrue(cut([publish(LIVE)]))
 
+    def test_the_version_is_found_after_a_title_somebody_typed(self):
+        # publish.yml adds the full version to every title.
+        back = publish(LIVE, minute=9)
+        back["display_title"] = f"Going back, scores broken · {LIVE}"
+        self.assertFalse(cut([publish(LIVE), publish("b" * 7, minute=5), back]))
+
     def test_a_waiting_or_running_release_locks_staging(self):
         self.assertFalse(cut([publish("b" * 7, "waiting", None)]))
         self.assertFalse(cut([publish("b" * 7, "in_progress", None)]))

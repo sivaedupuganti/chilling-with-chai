@@ -388,12 +388,17 @@ class TestDeployScripts(unittest.TestCase):
         self.stub("gcloud", 'echo "gcloud $*" >> "$LOG"\n'
                   'case "$*" in\n'
                   '  *"--format=json"*) echo \'{"spec":{"template":{"spec":{"containers":[{"env":[{"name":"\'"${ADMIN_SETTING:-ADMIN_EMAIL}"\'","value":"owner@example.com"}]}]}}},'
-                  '"status":{"traffic":[{"revisionName":"rev-1","percent":100},{"tag":"green","url":"https://green.test"}]}}\' ;;\n'
-                  '  *"green=100"*) exit "${SWITCH_CODE:-0}" ;;\n'
-                  '  *"blue=100"*) exit "${ROLLBACK_CODE:-0}" ;;\n'
+                  '"status":{"traffic":[{"revisionName":"\'"${LIVE-rev-1}"\'","percent":100},{"revisionName":"\'"${BLUE-rev-0}"\'","tag":"blue"},'
+                  '{"revisionName":"rev-2","tag":"green","url":"https://green.test"}]}}\' ;;\n'
+                  '  *"rev-2=100"*) exit "${SWITCH_CODE:-0}" ;;\n'
+                  '  *"rev-1=100"*) exit "${ROLLBACK_CODE:-0}" ;;\n'
+                  '  *"--update-tags"*) exit "${MARK_CODE:-0}" ;;\n'
                   'esac\n')
         self.stub("docker", 'echo "docker $*" >> "$LOG"\n')
-        self.stub("curl", f'echo \'{{"status": "ok", "gitSha": "\'"${{SERVED:-{self.sha}}}"\'"}}\'\n')
+        # The live site serves BEFORE until players are moved.
+        self.stub("curl", f'sha="${{SERVED:-{self.sha}}}"\n'
+                  '[[ "$*" == *chillinwithchai.fun* ]] && ! grep -q "=100" "$LOG" && sha="${BEFORE:-older}"\n'
+                  'echo \'{"status": "ok", "gitSha": "\'"$sha"\'"}\'\n')
         self.stub("sleep", "exit 0\n")
         (self.bin / "python3").symlink_to(sys.executable)
 
@@ -428,9 +433,31 @@ class TestDeployScripts(unittest.TestCase):
         code, log, out = self.script("deploy_blue_green.sh")
         self.assertEqual(code, 0, out)
         self.assertNotIn("docker ", log)
-        self.assert_order(log, "blue=rev-1", f"staging/chilling-with-chai:passed-{self.sha}", "validate https://green.test", "green=100", "validate https://chillinwithchai.fun")
+        self.assert_order(
+            log, f"staging/chilling-with-chai:passed-{self.sha}", "validate https://green.test", "rev-2=100",
+            "validate https://chillinwithchai.fun", "--update-tags blue=rev-1",
+        )
         self.assertIn("--no-traffic", log)
-        self.assertNotIn("blue=100", log)
+        self.assertNotIn("rev-1=100", log)
+
+    def test_the_version_to_go_back_to_only_changes_after_a_release_that_worked(self):
+        for env in ({"FAIL_ON": "green.test"}, {"FAIL_ON": "chillinwithchai"}, {"SWITCH_CODE": "1"}, {"SERVED": "another"}):
+            with self.subTest(env=env):
+                code, log, _ = self.script("deploy_blue_green.sh", **env)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn("-tags", log)
+
+    def test_releasing_the_live_version_again_keeps_the_one_to_go_back_to(self):
+        code, log, out = self.script("deploy_blue_green.sh", BEFORE=self.sha)
+        self.assertEqual(code, 0, out)
+        self.assertIn("rev-2=100", log)
+        self.assertNotIn("-tags", log)
+
+    def test_a_release_that_works_stays_when_the_older_version_cannot_be_marked(self):
+        code, log, out = self.script("deploy_blue_green.sh", MARK_CODE="1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("::warning::", out)
+        self.assertNotIn("rev-1=100", log)
 
     def test_no_release_without_the_admin_setting(self):
         code, log, out = self.script("deploy_blue_green.sh", ADMIN_SETTING="SOMETHING_ELSE")
@@ -451,15 +478,25 @@ class TestDeployScripts(unittest.TestCase):
             ({"FAIL_ON": "chillinwithchai", "ROLLBACK_CODE": "1"}, 21),
         ):
             with self.subTest(env=env):
-                code, log, _ = self.script("deploy_blue_green.sh", **env)
+                code, log, out = self.script("deploy_blue_green.sh", **env)
                 self.assertEqual(code, expected)
-                self.assert_order(log, "green=100", "blue=100")
+                self.assert_order(log, "rev-2=100", "rev-1=100")
+                self.assertEqual("--to-revisions rev-1=100" in out, expected == 21)  # what to run by hand
 
     def test_rollback_only_moves_players(self):
         code, log, _ = self.script("deploy_blue_green.sh", "--rollback")
         self.assertEqual(code, 0)
-        self.assertEqual(len(log.splitlines()), 1)
-        self.assertIn("blue=100", log)
+        changes = [line for line in log.splitlines() if " describe " not in line]
+        self.assertEqual(len(changes), 1)
+        self.assertIn("--to-revisions rev-0=100", changes[0])
+
+    def test_rollback_fails_when_there_is_nothing_to_go_back_to(self):
+        for env, reason in (({"BLUE": "rev-1"}, "already live"), ({"BLUE": ""}, "Could not find"), ({"LIVE": ""}, "Could not find")):
+            with self.subTest(env=env):
+                code, log, out = self.script("deploy_blue_green.sh", "--rollback", **env)
+                self.assertEqual(code, 1)
+                self.assertIn(reason, out)
+                self.assertNotIn("=100", log)
 
 
 class TestRequestApproval(unittest.TestCase):
@@ -548,13 +585,13 @@ class TestRequestApproval(unittest.TestCase):
         page = release_changes.as_markdown(REPO, items)
         self.assertIn("- Tidy up ([PR #8](https://github.com/org/repo/pull/8))", page)
         self.assertIn("- [#5](https://github.com/org/repo/issues/5) No sound &#91;x&#93;&#40;http://bad.test&#41; &#60;img", page)
-        title = release_changes.as_title(items[1:], SHA_A)
+        title = release_changes.as_title(items[1:])
         self.assertEqual(
             title,
             "Publish #8 Tidy up; #5 No sound [x](http://bad.test) <img src=y> on TV; "
-            f"#6 A very long title that says far more than anybody… · {SHA_A[:7]}",
+            "#6 A very long title that says far more than anybody…",
         )
-        self.assertIn("; 1 more · ", release_changes.as_title(items, SHA_A))
+        self.assertIn("; 1 more", release_changes.as_title(items))
 
     def test_the_request_shows_what_the_staging_tester_found(self):
         def said(result, version=SHA_A[:7], who="COLLABORATOR"):
@@ -591,14 +628,14 @@ class TestRequestApproval(unittest.TestCase):
             page = release_changes.as_markdown(REPO, found)
             self.assertIn("pull/15)): [**fail**](http://x/", page)
             self.assertIn("pull/18)): not tested", page)
-            self.assertTrue(release_changes.as_title(found, SHA_A).startswith("Publish (1 failed) #5 Issue 5; "))
+            self.assertTrue(release_changes.as_title(found).startswith("Publish (1 failed) #5 Issue 5; "))
 
             comments.update({5: [said("pass")], 7: [said("pass")], 8: [said("pass")]})
             slept.clear()
             found = items()
             self.assertEqual((wait(found), slept), ([], []))
             self.assertEqual(release_changes.checks_summary(found), "Every issue passed its test on Staging.")
-            self.assertTrue(release_changes.as_title(found, SHA_A).startswith("Publish #5 Issue 5; "))
+            self.assertTrue(release_changes.as_title(found).startswith("Publish #5 Issue 5; "))
 
         def no_answer(repo, number):
             raise support.GitHubError("busy", 502)

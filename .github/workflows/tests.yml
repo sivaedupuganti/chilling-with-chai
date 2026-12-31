@@ -25,3 +25,5 @@ jobs:
         run: python3 -m unittest discover -s tests
       - name: Play every game
         run: python3 scripts/validate_gameplay.py --in-process
+      - name: The live version can read what this one saves
+        run: python3 scripts/check_saved_data.py

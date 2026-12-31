@@ -147,8 +147,8 @@ def as_markdown(repo: str, items: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def as_title(items: List[Dict[str, Any]], new: str) -> str:
-    """The version stays last: the admin view and request_approval.sh read it from there."""
+def as_title(items: List[Dict[str, Any]]) -> str:
+    """publish.yml adds the version at the end."""
     parts = []
     for item in items[:MAX_TITLE_ISSUES]:
         text = " ".join(item["title"].split())
@@ -158,7 +158,7 @@ def as_title(items: List[Dict[str, Any]], new: str) -> str:
     if len(items) > MAX_TITLE_ISSUES:
         parts.append(f"{len(items) - MAX_TITLE_ISSUES} more")
     failed = len(_failed(items))
-    return f"Publish {f'({failed} failed) ' if failed else ''}{'; '.join(parts)} · {new[:7]}"
+    return f"Publish {f'({failed} failed) ' if failed else ''}{'; '.join(parts)}"
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -181,7 +181,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     add_checks(repo, items, args[1])
     if items:
-        print(as_title(items, args[1]))
+        print(as_title(items))
     return 0
 
 
