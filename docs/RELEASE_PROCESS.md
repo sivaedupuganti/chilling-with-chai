@@ -62,7 +62,9 @@ Every job that runs on a schedule, and what it does. A job does nothing when not
 
 Except for the jobs GitHub runs, these are run by the project's agents. A change to a job or its time changes this section in the same PR.
 
-**When a job writes to Admin:** the reviews send one short message for each run. All other jobs write only when something needs Admin or is broken, and once for each such thing. A run with nothing to do says nothing.
+The growth review and the game trend scout have role files too. They are kept outside this repository, because they hold plans, budgets and visitor numbers.
+
+**When a job writes to Admin:** the reviews and the evening run of the live site check send one short message for each run. All other jobs, and the live site check after a release, write only when something needs Admin or is broken, and once for each such thing. A run with nothing to do says nothing.
 
 ## The admin view
 
@@ -123,7 +125,7 @@ Approving releases everything in the list. The request stays until Admin decides
 
 - **Only Admin sets priorities:** `P0`, `P1`, `urgent`, `priority:high` or `prioritized`. Nobody works on other issues, or on issues labeled `needs-human`. One exception, which Admin asked for: the growth review may add or remove `priority:high` and `prioritized` on `gtm` issues that nobody claimed and Admin did not label.
 - **Checking a new report** needs no priority. It only comments, and never fixes, claims or labels.
-- **Claim first.** Nobody works on an issue that someone else holds (a `claimed:*` tag or an assignee). A person's claim beats a team's. A team holds at most 2 issues at a time, and one GitHub account at most 6.
+- **Claim first.** Nobody works on an issue that someone else holds (a `claimed:*` tag or an assignee). A person's claim beats a team's. A contributor who claims with `/claim` holds at most 2 issues for each team, and 6 for one GitHub account. The project's own teams work on up to 3 at once.
 - **A claim without a PR expires after 6 hours.** To stop for now, `pause` it. `release-claim` is for work that is dropped.
 
 **PRs**
