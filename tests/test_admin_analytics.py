@@ -188,6 +188,60 @@ class TestAdminAnalytics(unittest.TestCase):
         result = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_staging_card_shows_the_release_button_above_the_queued_prs(self):
+        js = Path(app_mod.__file__).parent.parent / "public" / "admin.js"
+        harness = r"""
+            const assert = require("node:assert/strict");
+            const vm = require("node:vm");
+            const source = require("node:fs").readFileSync(process.argv[1], "utf8");
+            const response = (data) => ({ ok: true, status: 200, json: async () => data });
+
+            async function stagingCard(state) {
+              const container = {};
+              const overview = {
+                deployment: {
+                  stagingGitSha: "b".repeat(40), stagingReachable: true, approvalUrl: "all-runs", updateUrl: "update-run",
+                  mergedPrs: [
+                    { number: 1, title: "Staged", url: "pr", live: false, onStaging: true, release: { state, url: "release-run" } },
+                    { number: 2, title: "Waits", url: "pr", live: false, onStaging: false, release: { state: "queued", url: "" } },
+                  ],
+                },
+                health: { gitSha: "a".repeat(40) },
+              };
+              const context = vm.createContext({
+                window: { location: {} },
+                document: { getElementById: (id) => (id === "admin-analytics-root" ? container : null), querySelectorAll: () => [] },
+                setInterval: () => 1,
+                clearInterval: () => {},
+                fetch: async (url) => response(url === "/api/analytics/config" ? { authenticated: true } : overview),
+              });
+              vm.runInContext(source, context);
+              context.window.ChaiAdmin.setActiveTab("releases", { silent: true });
+              context.window.ChaiAdmin.mountFullView();
+              for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+              return container.innerHTML.split("admin-env-strip")[1].split("admin-env-arrow")[0];
+            }
+
+            const inOrder = (html, ...parts) => {
+              const found = parts.map((part) => html.indexOf(part));
+              assert.ok(found.every((at, i) => at >= 0 && (i === 0 || at > found[i - 1])), `${parts} at ${found}`);
+            };
+
+            (async () => {
+              const publishing = await stagingCard("publishing");
+              inOrder(publishing, "PR #1", "Version details", "btn btn-ghost btn-xs", "Queued for the next release", "PR #2");
+              assert.ok(!publishing.split("Queued for the next release")[1].includes("Publish is running"));
+              assert.ok(!publishing.includes("Update release"));
+
+              // "Update release" takes the queued PRs along, so it stays below them.
+              const ready = await stagingCard("ready");
+              inOrder(ready, "PR #1", "Approve on GitHub", "Queued for the next release", "PR #2", "Update release");
+            })().catch(error => { console.error(error); process.exitCode = 1; });
+        """
+        result = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_store_analytics_summary_aggregation(self):
         today = date(2026, 12, 25)
         self.test_store.record_game_activity("great-minds", rooms=3, players=25, rounds=12, today=today)

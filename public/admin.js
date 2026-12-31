@@ -1727,6 +1727,11 @@
         : release.state === "ready"
         ? `<a class="btn btn-teal btn-xs" href="${esc(release.url)}" target="_blank" rel="noopener">Approve on GitHub ↗</a>`
         : `<a class="btn btn-ghost btn-xs" href="${esc(release.url)}" target="_blank" rel="noopener">${releaseLabels[release.state]} ↗</a>`;
+      const updateLink =
+        dep.updateUrl && release?.state !== "publishing" && (queuedPrs.length > 0 || paused)
+          ? `<a class="btn btn-ghost btn-xs" href="${esc(dep.updateUrl)}" target="_blank" rel="noopener">Update release ↗</a>`
+          : "";
+      // The release's own button comes before the queued PRs, so that it does not read as one of theirs.
       return `
         <div class="admin-env-strip">
           <div class="admin-env-card ${stagingSha && !upToDate ? "is-active-stage" : ""}">
@@ -1757,6 +1762,14 @@
                     .join("")}</ul>`
                 : ""
             }
+            ${
+              stagingSha
+                ? `<div class="admin-env-sub admin-env-sub-actions">
+                     ${renderVersionIds("staging", ["Commit", stagingSha.slice(0, 7)])}
+                     ${upToDate ? "" : releaseLink}
+                   </div>`
+                : ""
+            }
             ${paused ? `<p class="admin-env-sub">No new version is cut until you update the release.</p>` : ""}
             ${
               queuedPrs.length > 0
@@ -1769,17 +1782,9 @@
                      .join("")}</ul>`
                 : ""
             }
-            <div class="admin-env-sub admin-env-sub-actions">
-              ${stagingSha ? renderVersionIds("staging", ["Commit", stagingSha.slice(0, 7)]) : ""}
-              ${
-                stagingSha && !upToDate ? releaseLink : ""
-              }
-              ${
-                dep.updateUrl && release?.state !== "publishing" && (queuedPrs.length > 0 || paused)
-                  ? `<a class="btn btn-ghost btn-xs" href="${esc(dep.updateUrl)}" target="_blank" rel="noopener">Update release ↗</a>`
-                  : ""
-              }
-            </div>
+            ${
+              updateLink ? `<div class="admin-env-sub admin-env-sub-actions">${updateLink}</div>` : ""
+            }
           </div>
 
           <div class="admin-env-arrow" aria-hidden="true">→</div>
