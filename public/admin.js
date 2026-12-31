@@ -1752,7 +1752,7 @@
       // The tester updates one page for every release and posts the results once it is ready.
       const reportUrl = dep.stagingReportUrl || "";
       const reportIsReady = stagedPrs.some((pr) => (pr.linkedIssueNumbers || []).some((n) => (dep.stagingChecks || {})[n]));
-      const reportLink = !reportUrl || !release
+      const reportLink = !reportUrl || !release || !stagingSha // without a version, nobody can say which one the page shows
         ? ""
         : reportIsReady
         ? `<a class="btn btn-ghost btn-xs" href="${esc(reportUrl)}" target="_blank" rel="noopener">Staging report ↗</a>`

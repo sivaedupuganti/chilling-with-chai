@@ -251,6 +251,7 @@ class TestAdminAnalytics(unittest.TestCase):
               const pr = { number: 1, title: "Change", url: "pr", live: false, onStaging: false, release: { state: "ready", url: "release-run" } };
               const unreachable = await page("ready", { stagingGitSha: "", stagingReachable: false, mergedPrs: [pr] });
               assert.equal(count(unreachable, "Approve on GitHub"), 1);
+              assert.equal(count(unreachable, "Staging report is not ready yet"), 0);
             })().catch(error => { console.error(error); process.exitCode = 1; });
         """
         result = subprocess.run(["node", "-e", harness, str(js)], capture_output=True, text=True, timeout=10)
