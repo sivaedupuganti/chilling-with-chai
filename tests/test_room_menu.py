@@ -14,6 +14,12 @@ class TestRoomMenu(unittest.TestCase):
         self.assertIn('aria-label="Room menu"', trigger[0])
         self.assertIn('aria-expanded="false"', trigger[0])
         self.assertIn('aria-controls="room-menu-actions"', trigger[0])
+        trigger_body = header[trigger.end() :].split("</button>", 1)[0]
+        self.assertNotIn("☰", trigger_body)
+        self.assertIn("<svg", trigger_body)
+        self.assertIn('stroke="currentColor"', trigger_body)
+        self.assertIn('aria-hidden="true"', trigger_body)
+        self.assertEqual(len(re.findall(r"<line\b", trigger_body)), 3)
         actions = header.split('<div id="room-menu-actions"', 1)[1].split('<div id="connection-status"', 1)[0]
         self.assertCountEqual(
             re.findall(r'<button\b[^>]*\bid="([^"]+)"', actions),
