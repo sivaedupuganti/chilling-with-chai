@@ -437,7 +437,14 @@ html[data-theme="dark"] .topbar--room .room-leave-btn {
 #btn-room-menu {
   width: 44px;
   height: 44px;
-  font-size: 1.25rem;
+  padding: 0;
+}
+
+.room-menu-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
 }
 
 .topbar--room:has(.connection-status:not(.hidden)) {
