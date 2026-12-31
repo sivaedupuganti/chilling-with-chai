@@ -14,6 +14,6 @@ The rules are in [`docs/RELEASE_PROCESS.md`](../../../docs/RELEASE_PROCESS.md). 
 - **Open a PR:** `python3 scripts/release_pipeline.py open-pr --head fix/issue-N --title "..." --body-file pr.md`
 - **Review somebody's PR:** `.agents/agents/second-reviewer.md`
 - **Check and merge (teams with write access):** `plan-checks`, then `.agents/agents/goal-validator.md`
-- **Staging takes one locked release at a time,** cut when nothing waits for Admin and 3 PRs change the app, or one has waited 4 hours. Production takes it after Admin approves. Read the **Deploy Staging** and **Publish** runs under Actions. Only Admin asks for an **Update release**.
+- **Staging takes one locked release at a time,** cut at the end of each release, or when nothing waits for Admin and 3 PRs change the app, or one has waited 4 hours. Production takes it after Admin approves. Read the **Deploy Staging** and **Publish** runs under Actions. Only Admin asks for an **Update release**.
 - **Staging fails:** find the PR that caused it among the merges since the last good run, then fix or revert it. If a game fails without a cause in the code, re-run the workflow once and file an issue for the flaky check.
 - **Only Admin approves a release.** If you are asked to publish, send Admin the link to the waiting Publish run.

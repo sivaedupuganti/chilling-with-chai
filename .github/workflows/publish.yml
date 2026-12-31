@@ -64,7 +64,7 @@ jobs:
       - name: Release
         run: ./scripts/deploy_blue_green.sh
 
-  # What was merged while this release waited may make the next one.
+  # What was merged while this release waited is the next one.
   cut-next:
     needs: publish
     runs-on: ubuntu-latest
@@ -74,4 +74,4 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main -f "inputs[now]=true"

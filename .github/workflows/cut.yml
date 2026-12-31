@@ -1,13 +1,19 @@
 name: Cut a release
 
 # Puts the latest `main` on Staging when no release waits for Admin and enough has been merged: 3 PRs that change
-# the app, or one that has waited 4 hours (docs/RELEASE_PROCESS.md). It runs after each release and every hour. A merge
-# alone starts nothing. A run that finds changes waiting also waits out the 4 hours itself.
+# the app, or one that has waited 4 hours (docs/RELEASE_PROCESS.md). At the end of each release, whatever waits is cut
+# at once. Otherwise it runs every hour, and a merge alone starts nothing. A run that finds changes waiting also
+# waits out the 4 hours itself.
 # It only starts stage.yml. To replace a waiting release, Admin runs Deploy Staging by hand instead.
 on:
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
+    inputs:
+      now:
+        description: "Cut whatever waits, without filling the set (used right after a release)"
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -31,7 +37,8 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release_train.py cut
+          NOW: ${{ inputs.now }}
+        run: python3 scripts/release_train.py cut $([ "$NOW" = true ] && echo now)
       - if: steps.plan.outputs.cut == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,6 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WAIT: ${{ steps.plan.outputs.wait }}
+          NOW: ${{ inputs.now }}
         run: |
           sleep "$WAIT"
-          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main -f "inputs[now]=${NOW:-false}"

@@ -41,7 +41,7 @@ Every new game must follow the same zero-dependency room/SSE/theme patterns as e
    - Add focused unit tests in `tests/`.
 
 ## Release Process
-Full rules: [`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md). In short: PR, tests, another agent checks and merges it, when nothing waits for Admin, a cut puts `main` on Staging once 3 PRs change the app or one has waited 4 hours, Admin approves that commit, it goes live.
+Full rules: [`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md). In short: PR, tests, another agent checks and merges it, when nothing waits for Admin, a cut puts `main` on Staging at the end of each release, or once 3 PRs change the app or one has waited 4 hours, Admin approves that commit, it goes live.
 
 Two steps are only Admin's (the repository owner):
 1. **Prioritize issues** with `P0`, `P1`, `urgent`, `priority:high` or `prioritized`. Never work on other issues, or on issues labeled `needs-human`. Checking a new report that has no priority (report check, design check) is allowed: it only comments, and never fixes, claims or labels.

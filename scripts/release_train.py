@@ -157,7 +157,7 @@ def main(argv: Sequence[str]) -> int:
             print(f"Cancelling the older request for {version_of(run)[:7]}")
             support.gh_api(f"repos/{repo}/actions/runs/{run['id']}/cancel", "POST")
         return 0
-    if list(argv) != ["cut"]:
+    if list(argv) not in (["cut"], ["cut", "now"]):
         print(__doc__, file=sys.stderr)
         return 2
     head = _git("rev-parse", "HEAD").stdout.strip()
@@ -166,7 +166,7 @@ def main(argv: Sequence[str]) -> int:
     publish_runs = _runs(repo, "publish")
     cut, why = decide(head, live, publish_runs, _runs(repo, "stage"), changed, _is_ancestor)
     wait = 0
-    if cut and live:
+    if cut and live and "now" not in argv:  # right after a release, whatever waits is cut
         merged = _git("log", "--first-parent", "--format=%ct", f"{live}..{head}", "--", *APP_PATHS).stdout.split()
         wait = batch_wait([int(t) for t in merged], time.time())
         if wait:
