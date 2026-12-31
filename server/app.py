@@ -176,6 +176,27 @@ def release_paused(merged_prs: List[Dict], runs: List[Dict]) -> bool:
     return bool(released[0]) and any(at > released[0] for at in released[1:])
 
 
+def waiting_version_not_on_staging(merged_prs: List[Dict], live_sha: str, staging_sha: str, runs: List[Dict]) -> str:
+    """The version that Admin is asked to approve, if Staging shows another one. Otherwise empty.
+
+    A request to go back to an older version is never on Staging, so it does not count.
+    """
+    waiting = [run for run in runs if run["workflow"] == "publish" and run["status"] == "waiting"]
+    waiting.sort(key=lambda run: run["createdAt"], reverse=True)
+
+    def merged_at(sha: str) -> str:
+        return next((pr["mergedAt"] for pr in merged_prs if sha and str(pr.get("sha") or "").startswith(sha)), "")
+
+    live_at = merged_at(live_sha)
+    for run in waiting:
+        sha, at = run["sha"], merged_at(run["sha"])
+        if at and live_at and at <= live_at:
+            continue
+        same = bool(sha and staging_sha) and (sha.startswith(staging_sha) or staging_sha.startswith(sha))
+        return "" if same or not staging_sha else sha
+    return ""
+
+
 def with_release_state(merged_prs: List[Dict], live_sha: str, staging_sha: str, runs: List[Dict]) -> List[Dict]:
     """Say for each merged PR if it is live, if Staging has it, and what its release is waiting for.
 
@@ -617,6 +638,9 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "stagingChecks": staging_checks,
             "stagingReportUrl": store.staging_report_url(),
             "releasePaused": release_paused(merged_prs, release_runs),
+            "waitingShaNotOnStaging": waiting_version_not_on_staging(
+                merged_prs, get_deploy_git_info()["gitSha"], staging["gitSha"], release_runs
+            ),
             "openPrs": open_prs,
             "mergedPrs": with_release_state(
                 merged_prs, get_deploy_git_info()["gitSha"], staging["gitSha"], release_runs

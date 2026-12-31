@@ -1786,6 +1786,7 @@
       // The same state as in the list, so that nobody is asked to approve twice.
       const queuedPrs = mergedPrs.filter((pr) => isWaitingForLive(pr) && !isInRelease(pr));
       const paused = Boolean(dep.releasePaused);
+      const otherSha = dep.waitingShaNotOnStaging || "";
       const releases = stagedPrs.map((pr) => pr.release).filter((release) => releaseLabels[release?.state]);
       const release = releases.find(({ state }) => state === "ready") || releases[0];
       const releaseLink = !release
@@ -1794,7 +1795,7 @@
         ? `<a class="btn btn-teal btn-xs" href="${esc(release.url)}" target="_blank" rel="noopener">Approve on GitHub ↗</a>`
         : `<a class="btn btn-ghost btn-xs" href="${esc(release.url)}" target="_blank" rel="noopener">${releaseLabels[release.state]} ↗</a>`;
       const updateLink =
-        dep.updateUrl && release?.state !== "publishing" && (queuedPrs.length > 0 || paused)
+        dep.updateUrl && release?.state !== "publishing" && (queuedPrs.length > 0 || paused || otherSha)
           ? `<a class="btn btn-ghost btn-xs" href="${esc(dep.updateUrl)}" target="_blank" rel="noopener">Update release ↗</a>`
           : "";
       // The tester updates one page for every release and posts the results once it is ready.
@@ -1827,6 +1828,11 @@
                   : `<strong>This version is not live yet</strong>`
               }
             </div>
+            ${
+              otherSha
+                ? `<p class="admin-env-warning"><strong>Don't approve yet.</strong> Staging shows <code>${esc(stagingSha.slice(0, 7))}</code>, but the request is for <code>${esc(otherSha.slice(0, 7))}</code>. If this stays after the running test ends, use Update release.</p>`
+                : ""
+            }
             ${
               stagedPrs.length > 0
                 ? `<ul class="admin-env-prs" aria-label="PRs in this version">${stagedPrs

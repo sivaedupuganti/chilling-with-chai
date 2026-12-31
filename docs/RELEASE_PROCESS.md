@@ -9,7 +9,7 @@ How a change goes from an issue to the live site, with several teams working at 
 3. **Prioritize and claim.** Admin prioritizes issues in the [admin view](https://chillinwithchai.fun/admin#releases). A team or contributor claims one, so nobody else works on it.
 4. **PR.** It says `Fixes #N` for each issue it fixes. GitHub runs the unit tests and plays every game (`tests.yml`).
 5. **Check and merge.** Another agent, never the one that wrote it, reviews the code, runs the PR's version where it may, makes any other checks it can, writes down what it tried, and merges it. A PR that passes is merged without asking Admin, also when it changes how the site looks, except for the ones only Admin merges ([Rules](#rules)). The full check starts as soon as the PR is ready (`pending.yml`). An hourly run picks up the rest, including PRs from forks, which are read and never run. Contributors' agents may review a ready PR too, and only comment. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
-6. **Cut.** Staging holds one locked release at a time, made of a set of merged PRs. At the end of each release to Production, the latest `main` is cut at once, with everything merged meanwhile. Otherwise, when no release waits for Admin, it is cut once 3 merged PRs change the app, or once the oldest of them has waited 4 hours: it goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) and every game is played there end to end (`cut.yml` starts `stage.yml`). `cut.yml` runs after each release and every hour, not after each merge. GitHub's timer can be late, so a run that finds changes waiting waits out the 4 hours itself. Changes to documents or agent instructions alone are not cut.
+6. **Cut.** Staging holds one locked release at a time, made of a set of merged PRs. At the end of each release to Production, the latest `main` is cut at once, with everything merged meanwhile. Otherwise, when no release waits for Admin, it is cut once 3 merged PRs change the app, or once the oldest of them has waited 4 hours: it goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) and every game is played there end to end (`cut.yml` starts `stage.yml`). `cut.yml` runs after each release and every hour, not after each merge. GitHub's timer can be late, so a run that finds changes waiting waits out the 4 hours itself. Changes to documents or agent instructions alone are not cut. A version that fails on Staging gets one more try by itself.
 7. **Evidence.** [`staging-tester.md`](../.agents/agents/staging-tester.md) makes one private page for that commit: the end-to-end results, then before and after for each issue in the release, each marked pass, fail or not tested. The result also goes on each issue in text. A fail becomes a new issue and does not block the approval.
 8. **Approval.** Once each issue that changes the app has a result, GitHub asks Admin to approve that commit. It does not wait for issues whose PRs change nothing in `server/`, `public/` or `Dockerfile`: there is nothing to test on Staging, and the request says so. It names the issues it fixes, with what failed or was not tested first. After 2 hours without all results, it comes anyway. Admin approves or rejects it on GitHub or in the GitHub mobile app. Merges go on meanwhile and are queued for the next release.
 9. **Production.** The build that passed on Staging goes live (`publish.yml`).
@@ -24,7 +24,9 @@ How a change goes from an issue to the live site, with several teams working at 
 | **Publishing** | The approved commit is going live | Live, or a failure |
 | **Paused** | Admin rejected it, publishing failed, or the live site was taken back through **Publish** | **Update release**, once it is fixed or reverted |
 
-**Update release** runs **Deploy Staging** by hand: it cuts the latest `main` in place of the waiting release, and new evidence is made. The older request is cancelled as soon as the new version passes every game. It is not possible while publishing. An urgent fix uses it, and ships together with everything merged before it.
+**Update release** runs **Deploy Staging** by hand: it cuts the latest `main` in place of the waiting release, and new evidence is made. The older request is cancelled as soon as the new version passes every game. If the new version fails, the older one goes back on Staging and its request stays. It is not possible while publishing. An urgent fix uses it, and ships together with everything merged before it.
+
+**When releases stop, Admin gets one message.** GitHub mentions Admin on the page of pending work when releases are paused, when a version failed on Staging twice, and when the results are still missing after 90 minutes (`pending.yml`).
 
 Admin does two things: prioritize issues and approve versions. Only Admin, and people Admin has added as approvers, can approve. No agent approves a version.
 
@@ -48,7 +50,7 @@ Every job that runs on a schedule, and what it does. A job does nothing when not
 
 | Job | When | What it does |
 | --- | --- | --- |
-| **Live site check** | Daily, 8:41 PM | Plays every published game on the live site and tells Admin what is broken |
+| **Live site check** | Daily, 8:41 PM, and within about an hour after each release | Plays every published game on the live site and tells Admin what is broken |
 | **App review** ([`ux-reviewer.md`](../.agents/agents/ux-reviewer.md)) | Tuesdays and Fridays, 9:51 AM | Plays games on a local copy and opens issues for what it finds |
 | **Product review** ([`product-manager.md`](../.agents/agents/product-manager.md)) | Wednesdays, 1:38 PM | Sorts suggestions, adds design notes and may open up to two issues |
 | **Growth review** | Mondays, 10:23 AM | Compares use of the app with the goal and orders the growth issues |
@@ -63,7 +65,7 @@ Except for the jobs GitHub runs, these are run by the project's agents. A change
 
 | Part | Shows |
 | --- | --- |
-| **1 · Staging** | The locked release: its state, such as **Ready to approve**, once for all its PRs, its issues with pass or fail, **Staging report**, **Approve on GitHub** and **Update release**, and the merged PRs queued for the next one |
+| **1 · Staging** | The locked release: its state, such as **Ready to approve**, once for all its PRs, a warning when Staging shows another version than the one waiting for approval, its issues with pass or fail, **Staging report**, **Approve on GitHub** and **Update release**, and the merged PRs queued for the next one |
 | **2 · Production** | The version players use now |
 | **New Issues** | Issues from the last 7 days without a priority. **P0**, **P1** or **Prioritize** lets a team start |
 | **Work in Progress** | Prioritized and claimed issues and open PRs, who has them, and merged work that is not live yet. Each issue has its own row, so a PR that fixes several is on several rows |
@@ -141,7 +143,7 @@ To check somebody else's PR, follow [`goal-validator.md`](../.agents/agents/goal
 
 | What | What happens | What to do |
 | --- | --- | --- |
-| Games fail on Staging | Nothing is offered for approval | Fix it or revert the PR. The next cut takes the new `main`. After a rejection or failed publish, run **Update release** |
+| Games fail on Staging twice | Nothing is offered for approval. A version that waited before goes back on Staging | Fix it or revert the PR. The next cut takes the new `main`. After a rejection or failed publish, run **Update release** |
 | An issue fails in the evidence | The version can still be approved, and the failure is a new issue | Admin rejects the version, or approves it and prioritizes the new issue |
 | Admin rejects a version | Production stays as it is | Fix or revert, then run **Update release**. Nothing is cut until then |
 | Newer changes merge before Admin approved | They queue, and the release stays as it is | Run **Update release** to include them: the older request is cancelled |

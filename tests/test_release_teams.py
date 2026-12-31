@@ -429,6 +429,19 @@ class TestDeployScripts(unittest.TestCase):
             self.assertNotEqual(code, 0)
             self.assertNotIn("passed-", log)
 
+    def test_a_waiting_version_goes_back_on_staging_without_a_new_build(self):
+        old = "b" * 40
+        code, log, out = self.script("deploy_staging.sh", "--put-back", old, SERVED=old)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"chilling-with-chai:passed-{old} ", log)
+        self.assertIn(f"STAGING_GIT_SHA={old},", log)
+        self.assertNotIn("docker", log.replace("docker.pkg.dev", ""))
+        self.assertNotIn("validate", log)
+        self.assertNotEqual(self.script("deploy_staging.sh", "--put-back", old)[0], 0)  # Staging serves another one
+        for wrong in ([old[:7]], []):
+            code, log, _ = self.script("deploy_staging.sh", "--put-back", *wrong)
+            self.assertEqual((code, log), (2, ""))
+
     def test_release_uses_the_staging_build_and_checks_before_and_after_the_switch(self):
         code, log, out = self.script("deploy_blue_green.sh")
         self.assertEqual(code, 0, out)

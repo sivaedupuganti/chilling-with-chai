@@ -36,15 +36,17 @@ jobs:
   stage:
     needs: may-update
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     concurrency:
       group: staging # one at a time; while one runs, only the newest version waits
     permissions:
+      actions: read # finds the version that waits for approval
       contents: read
       id-token: write # signs in to Google Cloud without a stored key
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
@@ -52,9 +54,24 @@ jobs:
           workload_identity_provider: projects/357576762111/locations/global/workloadIdentityPools/github/providers/stage-workflow
           service_account: staging-deployer@great-minds-party-8472.iam.gserviceaccount.com
       - name: Deploy and play every game
+        id: deploy
+        timeout-minutes: 40
         run: |
           gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
-          ./scripts/deploy_staging.sh
+          # A short fault of a server should not hold a release back, so it gets one more try.
+          ./scripts/deploy_staging.sh || {
+            echo "::warning::The first try failed. Trying once more. If this passes, look at the first try too."
+            sleep 60
+            ./scripts/deploy_staging.sh
+          }
+      # Otherwise Admin would try the failed version and approve the older one, which still waits.
+      - name: Put the waiting version back
+        if: ${{ always() && (steps.deploy.outcome == 'failure' || steps.deploy.outcome == 'cancelled') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(python3 scripts/release_train.py put-back)"
+          if [ -n "$version" ]; then ./scripts/deploy_staging.sh --put-back "$version"; fi
 
   # Admin is asked once the Staging tester has a result for each issue that changes the app, or after 2 hours. The run
   # stays open meanwhile, so nothing else is cut. A newer version that passes ends the wait of the older one.

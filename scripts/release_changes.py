@@ -29,6 +29,7 @@ from server.github_feedback import STAGING_CHECK_LINE  # noqa: E402
 LIVE_URL = "https://chillinwithchai.fun/api/health"
 MAX_TITLE_ISSUES = 3
 WAIT_SECONDS, ASK_EVERY_SECONDS = 2 * 60 * 60, 2 * 60
+LATE_SECONDS = 90 * 60  # Admin is told when results are still missing after this long (release_notices.py)
 
 
 def _get(repo: str, path: str) -> Dict[str, Any]:
@@ -100,14 +101,22 @@ def wait_for_checks(
     version: str,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    when_late: Callable[[], None] = lambda: None,
 ) -> List[int]:
-    """Wait until each issue that changes the app has a result. Returns those that have none when the time is up."""
-    end = clock() + WAIT_SECONDS
+    """Wait until each issue that changes the app has a result. Returns those that have none when the time is up.
+
+    `when_late` is called once, if results are still missing after LATE_SECONDS.
+    """
+    start, told = clock(), False
+    end = start + WAIT_SECONDS
     while True:
         add_checks(repo, items, version)
         missing = [i["issue"] for i in items if i["issue"] and i.get("app", True) and not i.get("check")]
         if not missing or clock() >= end:
             return missing
+        if not told and clock() >= start + LATE_SECONDS:
+            told = True
+            when_late()
         print(f"No result yet for {', '.join(f'#{n}' for n in missing)}.", flush=True)
         sleep(ASK_EVERY_SECONDS)
 
@@ -174,6 +183,14 @@ def as_title(items: List[Dict[str, Any]]) -> str:
     return f"Publish {f'({failed} failed) ' if failed else ''}{'; '.join(parts)}"
 
 
+def _update_pending(repo: str) -> None:
+    """Start pending.yml, which tells Admin. Its own timer is the backup, so trouble here must not end the wait."""
+    try:
+        support.gh_api(f"repos/{repo}/actions/workflows/pending.yml/dispatches", "POST", {"ref": "main"})
+    except (support.PipelineError, ValueError) as exc:
+        print(f"::warning::Could not say that the results are late: {exc}")
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     repo = os.environ["GITHUB_REPOSITORY"]
@@ -189,7 +206,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         live = json.load(resp)["gitSha"]
     items = changes(repo, live, args[1])
     if args[0] == "--wait":
-        missing = wait_for_checks(repo, items, args[1])
+        missing = wait_for_checks(repo, items, args[1], when_late=lambda: _update_pending(repo))
         print(f"::warning::No test result for {', '.join(f'#{n}' for n in missing)}." if missing else "Every issue that changes the app has a result.")
         return 0
     add_checks(repo, items, args[1])

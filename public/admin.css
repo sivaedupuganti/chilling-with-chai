@@ -823,6 +823,21 @@ html[data-theme="dark"] .admin-prio-pill.is-p1 {
   text-decoration: underline;
 }
 
+.admin-env-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(225, 29, 72, 0.4);
+  border-radius: 10px;
+  background: rgba(225, 29, 72, 0.08);
+  color: #9f1239;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+html[data-theme="dark"] .admin-env-warning {
+  color: #fecdd3;
+}
+
 .admin-env-prs {
   list-style: none;
   margin: 0;

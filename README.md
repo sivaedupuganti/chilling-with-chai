@@ -122,11 +122,11 @@ The rules, and what happens when a step fails, are in [`docs/RELEASE_PROCESS.md`
 | Workflow | What it does | Starts |
 | --- | --- | --- |
 | [`tests.yml`](./.github/workflows/tests.yml) | Runs the unit tests and plays every game | On every PR |
-| [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game, waits for the Staging tester and asks for approval | Started by the cut, or by hand to update the waiting release |
+| [`stage.yml`](./.github/workflows/stage.yml) | Puts `main` on Staging, plays every game (with one more try if that fails), waits for the Staging tester and asks for approval | Started by the cut, or by hand to update the waiting release |
 | [`cut.yml`](./.github/workflows/cut.yml) | Starts `stage.yml` after a release, or when no release waits for 3 app PRs or one that waited 4 hours | After each release, and hourly |
 | [`publish.yml`](./.github/workflows/publish.yml) | Waits for the owner's approval, then releases that version | After Staging passes, or by hand to go back to an older version |
 | [`check.yml`](./.github/workflows/check.yml) | Puts a ready PR on the page of pending work at once | When a PR is ready |
-| [`pending.yml`](./.github/workflows/pending.yml) | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work), frees old claims and starts due PR checks | Every 30 minutes, and on changes |
+| [`pending.yml`](./.github/workflows/pending.yml) | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work), frees old claims, starts due PR checks, and tells Admin when releases stopped | Every 30 minutes, on changes, and when a release or Staging run ends |
 | [`claim.yml`](./.github/workflows/claim.yml) | Handles `/claim` and `/unclaim` comments on issues | On a comment |
 | [`credits.yml`](./.github/workflows/credits.yml) | Removes credit lines that tools add to issues, PRs and comments | When one is posted or edited |
 
@@ -142,7 +142,7 @@ Production hosts the single owner-only Admin dashboard (secured via Google Sign-
 
 - **📊 Analytics (`/admin#analytics`)**: Live active rooms, players, SSE connections, 30-day game activity trends, daily Arcade Hub ranking recalculation, and deployment capacity health. "Replace a silent host after (seconds)" sets how long a room waits for a host who went silent (60 unless changed).
 - **🚀 Issues & Releases (`/admin#releases`)**, explained in the [release guide](./docs/RELEASE_PROCESS.md#the-admin-view):
-  - **1 · Staging** and **2 · Production**: The PRs that are on Staging but not live yet, with the test result of each issue. The **Staging report** says what the tester tried and saw. The state of the release appears once, with **Approve on GitHub** (or what the release is doing now). The PRs queued for the next release are listed below that button, because it is not for them.
+  - **1 · Staging** and **2 · Production**: The PRs that are on Staging but not live yet, with the test result of each issue. The **Staging report** says what the tester tried and saw. A warning appears when Staging shows another version than the one waiting for approval. The state of the release appears once, with **Approve on GitHub** (or what the release is doing now). The PRs queued for the next release are listed below that button, because it is not for them.
   - **New Issues** and **Older Unprioritized Issues**: Label player feedback `P0`, `P1` or `prioritized`, so the teams pick up only owner-approved work. **Reject** closes an issue as "not planned" with a required reason that is posted on GitHub; rejected issues are listed with their reason and can be reopened. Claimed issues and issues with an open PR cannot be rejected.
   - **Work in Progress** and **Done Requests**: Who works on what, with one row per issue. Merged work counts as done only once it is live.
 

@@ -568,6 +568,12 @@ class TestAdminAnalytics(unittest.TestCase):
         failed_c = run("stage", "c", "completed", "failure", minute=9)
         self.assertTrue(app_mod.release_paused(self.MERGED, [rejected_b, failed_c]))
         self.assertFalse(app_mod.release_paused(self.MERGED, [staged_b, waiting_b]))
+        other = lambda staging, *runs: app_mod.waiting_version_not_on_staging(self.MERGED, "a" * 40, staging * 40, list(runs))
+        self.assertEqual(other("c", waiting_b, failed_c), "b" * 40)
+        self.assertEqual(other("b", waiting_b), "")
+        self.assertEqual(other("c", staged_b, failed_c), "")
+        self.assertEqual(other("", waiting_b), "")  # Staging does not answer
+        self.assertEqual(other("c", run("publish", "a", "waiting")), "")  # going back
         older_again = [run("publish", "b", "completed", "success"), run("publish", "a", "completed", "success", minute=5)]
         self.assertTrue(app_mod.release_paused(self.MERGED, older_again))
         self.assertEqual(states(staged_b, rejected_b, testing_c), ["testing", "testing"])

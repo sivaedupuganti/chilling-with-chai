@@ -88,6 +88,17 @@ class TestReleaseTrain(unittest.TestCase):
         self.assertEqual(withdrawn(LIVE, HEAD), [])
         self.assertEqual(train.replaced([publish("b" * 7, "waiting", None)], "", HEAD, older), [])
 
+    def test_a_failed_update_puts_the_waiting_version_back(self):
+        def back(live, publishes=(), tests=()):
+            return train.put_back([*publishes, publish(live)], tests, live, older)[:1]
+
+        waiting = publish("b" * 7, "waiting", None, 5)
+        self.assertEqual(back(LIVE, [waiting]), "b")
+        self.assertEqual(back(LIVE, tests=[{"head_sha": "b" * 40, "status": "in_progress"}]), "b")  # its results are due
+        self.assertEqual(back(LIVE), "")
+        self.assertEqual(back("b" * 40, [publish("a" * 7, "waiting", None, 5)]), "")  # going back is not tried on Staging
+        self.assertEqual(train.put_back([waiting], [], "", older), "")
+
 
 if __name__ == "__main__":
     unittest.main()

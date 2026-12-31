@@ -1,7 +1,8 @@
 name: Pending work
 
 # Keeps the public page of pending work up to date (docs/JOIN_WITH_AGENTS.md), frees claims that have had no PR
-# for 6 hours, and starts the full check of each PR that is ready.
+# for 6 hours, and starts the full check of each PR that is ready. It also tells Admin, in a comment on that page, when
+# releases are paused, a version failed on Staging or its results are late.
 on:
   schedule:
     - cron: "7,37 * * * *"
@@ -11,6 +12,9 @@ on:
     types: [opened, closed, reopened, labeled, unlabeled]
   issue_comment:
     types: [created]
+  workflow_run: # a release that stopped is reported at once
+    workflows: [Publish, Deploy Staging]
+    types: [completed]
   workflow_dispatch:
 
 permissions: {}
@@ -30,13 +34,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: read # releases that wait for approval
+      actions: read # releases that wait for approval, or stopped
       contents: read
       issues: write
       pull-requests: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0 # tells whether the live site was taken back to an older version
           persist-credentials: false
       - name: Update the page
         env:

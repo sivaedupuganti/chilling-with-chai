@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from scripts import release_notices
 from scripts import release_support as support
 from scripts.release_support import PipelineError
 from server.claims import (PENDING_LABEL, WORKFLOW_LOGIN, WRITE_ASSOCIATIONS, issue_claim, label_names,
@@ -401,16 +402,17 @@ def render_page(repo: str, issues: List[Dict[str, Any]], prs: List[Dict[str, Any
 
 
 def update_page(repo: str) -> List[str]:
-    """What the Pending work workflow does: free stale claims, then rewrite the page."""
+    """What the Pending work workflow does: free stale claims, then rewrite the page and tell Admin if releases stopped."""
     issues, prs = support.list_open_issues(repo), _open_prs(repo)
     log = [*mark_rule_changes(repo, prs), *free_stale_claims(repo, issues, prs)]
     prs = _open_prs(repo)
     page = find_page(repo)
-    done = last_done(support.list_comments(repo, page)) if page else {}
+    comments = support.list_comments(repo, page) if page else []
+    done = last_done(comments)
     body = render_page(repo, issues, prs, done)
     if page:
         support.gh_api(f"repos/{repo}/issues/{page}", "PATCH", {"body": body})
-        return [*log, f"Updated #{page}"]
+        return [*log, f"Updated #{page}", *release_notices.tell_admin(repo, page, comments, _now())]
     support.ensure_label(repo, PENDING_LABEL)
     made = support.gh_api(f"repos/{repo}/issues", "POST", {"title": "Pending work", "body": body, "labels": [PENDING_LABEL]})
     return [*log, f"Created #{made['number']}"]

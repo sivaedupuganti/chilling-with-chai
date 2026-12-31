@@ -3,6 +3,7 @@
 
 release_train.py cut             Should the latest `main` be cut now, and if not, when to look again? (cut.yml)
 release_train.py update-check    May Staging take a new version at all? (stage.yml, also run by hand)
+release_train.py put-back        Which version belongs on Staging after a failed update? (stage.yml)
 release_train.py withdraw        Cancel the waiting request that this version replaces (stage.yml)
 release_train.py offered SHA     Was this version already offered to Admin, or answered? (stage.yml, after the tests)
 
@@ -96,6 +97,21 @@ def replaced(publish_runs: Sequence[Run], live: str, head: str, is_ancestor: Cal
     ]
 
 
+def put_back(
+    publish_runs: Sequence[Run], tests: Sequence[Run], live: str, is_ancestor: Callable[[str, str], bool]
+) -> str:
+    """The version to show on Staging again after a failed update: the one that Admin is asked about, or will be.
+
+    `tests` are the older runs of stage.yml that put their version on Staging and still wait for its results.
+    A request to go back to an older version is not tried on Staging, so it does not count.
+    """
+    asked = [version_of(r) for r in newest_first(publish_runs) if r.get("status") != "completed"]
+    for version in asked + [str(r.get("head_sha") or "") for r in newest_first(tests)]:
+        if live and not same(version, live) and is_ancestor(live, version):
+            return version
+    return ""
+
+
 def decide(
     head: str,
     live: str,
@@ -122,13 +138,19 @@ def _git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], capture_output=True, text=True)
 
 
-def _is_ancestor(a: str, b: str) -> bool:
+def is_ancestor(a: str, b: str) -> bool:
     return _git("merge-base", "--is-ancestor", a, b).returncode == 0
 
 
-def _runs(repo: str, workflow: str) -> List[Run]:
+def runs(repo: str, workflow: str) -> List[Run]:
     data = support.gh_api(f"repos/{repo}/actions/workflows/{workflow}.yml/runs?per_page=50")
     return data["workflow_runs"]
+
+
+def staged_at(repo: str, run: Run) -> str:
+    """When this run of stage.yml had put its version on Staging and every game had passed. Empty if it has not."""
+    jobs = support.gh_api(f"repos/{repo}/actions/runs/{run['id']}/jobs")["jobs"]
+    return next((str(j["completed_at"]) for j in jobs if j["name"] == "stage" and j["conclusion"] == "success"), "")
 
 
 def _live() -> str:
@@ -143,17 +165,26 @@ def _live() -> str:
 def main(argv: Sequence[str]) -> int:
     repo = os.environ["GITHUB_REPOSITORY"]
     if list(argv) == ["update-check"]:
-        if publishing(_runs(repo, "publish")):
+        if publishing(runs(repo, "publish")):
             print("::error::A release is going live. Run this again when it has finished.")
             return 1
         return 0
     if len(argv) == 2 and argv[0] == "offered":
         run = os.environ.get("GITHUB_RUN_ID", "")
         since = str(support.gh_api(f"repos/{repo}/actions/runs/{run}")["created_at"]) if run else ""
-        return 0 if offered(_runs(repo, "publish"), argv[1], since) else 1
+        return 0 if offered(runs(repo, "publish"), argv[1], since) else 1
+    if list(argv) == ["put-back"]:
+        run_id = int(os.environ["GITHUB_RUN_ID"])
+        tests = [r for r in runs(repo, "stage") if r["id"] < run_id and r.get("status") != "completed" and staged_at(repo, r)]
+        live = _live()
+        if not live:
+            print("::warning::The live site did not say which version it runs, so Staging stays as it is.", file=sys.stderr)
+        version = put_back(runs(repo, "publish"), tests, live, is_ancestor)
+        print(_git("rev-parse", "--verify", f"{version}^{{commit}}").stdout.strip() if version else "")
+        return 0
     if list(argv) == ["withdraw"]:
         head = _git("rev-parse", "HEAD").stdout.strip()
-        for run in replaced(_runs(repo, "publish"), _live(), head, _is_ancestor):
+        for run in replaced(runs(repo, "publish"), _live(), head, is_ancestor):
             print(f"Cancelling the older request for {version_of(run)[:7]}")
             support.gh_api(f"repos/{repo}/actions/runs/{run['id']}/cancel", "POST")
         return 0
@@ -163,8 +194,8 @@ def main(argv: Sequence[str]) -> int:
     head = _git("rev-parse", "HEAD").stdout.strip()
     live = _live()
     changed = _git("diff", "--name-only", live, head).stdout.splitlines() if live else []
-    publish_runs = _runs(repo, "publish")
-    cut, why = decide(head, live, publish_runs, _runs(repo, "stage"), changed, _is_ancestor)
+    publish_runs = runs(repo, "publish")
+    cut, why = decide(head, live, publish_runs, runs(repo, "stage"), changed, is_ancestor)
     wait = 0
     if cut and live and "now" not in argv:  # right after a release, whatever waits is cut
         merged = _git("log", "--first-parent", "--format=%ct", f"{live}..{head}", "--", *APP_PATHS).stdout.split()
