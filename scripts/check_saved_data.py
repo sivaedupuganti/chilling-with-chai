@@ -6,6 +6,10 @@ check_saved_data.py --against REF   Compare with another commit
 
 Both versions use the same storage, and players can be moved back at any time. So this version plays every game and
 saves its rooms and the site's data. The older code then opens all of it and plays each room on.
+
+Older code often fills in an empty value for something it cannot find, so a lost board would not fail by itself. That
+is why the older version plays and saves every game too: a field that it saves and looks for has to be in the new
+rooms as well. New fields, and fields that the older code no longer looks for, make no difference.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -21,7 +26,7 @@ import time
 import urllib.request
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 LIVE_URL = "https://chillinwithchai.fun/api/health"
 ROOT = Path(__file__).resolve().parent.parent
@@ -66,8 +71,77 @@ def save(folder: Path, games: Optional[List[str]] = None) -> int:
     return len(kept)
 
 
-def read(folder: Path) -> List[str]:
-    """Open the saved data with the code in the current folder, and say what it cannot read."""
+Field = Tuple[str, ...]  # where a value is in a room, such as ("codenames", "board", "[]", "word")
+
+
+def _name(key: Any) -> str:
+    return re.sub(r"^qa-[0-9a-f]+-", "player ", str(key))  # some fields are kept per player, whose id is random
+
+
+def fields(value: Any, at: Field = ()) -> Iterator[Field]:
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield (*at, _name(key))
+            yield from fields(inner, (*at, _name(key)))
+    elif isinstance(value, list):
+        for inner in value:
+            yield from fields(inner, (*at, "[]"))
+
+
+class Watched(dict):
+    """A part of a room that notes which fields the code looks for and does not find."""
+
+    at: Field = ()
+    missed: Set[Field] = set()
+
+    def _look(self, key: Any) -> None:
+        if not dict.__contains__(self, key):
+            self.missed.add((*self.at, _name(key)))
+
+    def __contains__(self, key):
+        self._look(key)
+        return super().__contains__(key)
+
+    def __getitem__(self, key):
+        self._look(key)
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        self._look(key)
+        return super().get(key, default)
+
+    def setdefault(self, key, default=None):
+        self._look(key)
+        return super().setdefault(key, default)
+
+    def pop(self, key, *default):
+        self._look(key)
+        return super().pop(key, *default)
+
+
+def watch(value: Any, missed: Set[Field], at: Field = ()) -> Any:
+    if isinstance(value, dict):
+        watched = Watched((key, watch(inner, missed, (*at, _name(key)))) for key, inner in value.items())
+        watched.at, watched.missed = at, missed
+        return watched
+    if isinstance(value, list):
+        return [watch(inner, missed, (*at, "[]")) for inner in value]
+    return value
+
+
+def fields_by_game(folder: Path) -> Dict[str, Set[Field]]:
+    found: Dict[str, Set[Field]] = {}
+    for path in (folder / "rooms").glob("*.json"):
+        room = json.loads(path.read_text(encoding="utf-8"))
+        found.setdefault(room["gameId"], set()).update(fields(room))
+    return found
+
+
+def read(folder: Path, own: Path) -> List[str]:
+    """Open the saved data with the code in the current folder, and say what it cannot read.
+
+    `own` has what that code saves itself.
+    """
     saved = json.loads((folder / "arcade.json").read_text(encoding="utf-8"))
     from server import app
     from server.store import _default_games
@@ -85,16 +159,24 @@ def read(folder: Path) -> List[str]:
                 problems.append(f"The site's data: {key} of {game['id']} is lost or changed")
 
     known = {g["id"] for g in _default_games()}
+    own_fields, new_fields = fields_by_game(own), fields_by_game(folder)
+    missed: Dict[str, Set[Field]] = {}
+    load_room = app.room_snapshots.load_room
+    app.room_snapshots.load_room = lambda *args, **kwargs: watch(load_room(*args, **kwargs), looked_for)
     for path in sorted((folder / "rooms").glob("*.json")):
         before = json.loads(path.read_text(encoding="utf-8"))
         if before["gameId"] not in known:
             continue  # a new game: the older version never had it
+        looked_for = missed.setdefault(before["gameId"], set())
         try:
             problem = play_on(app, before)
         except Exception as error:  # whatever the older code does with it is the result
             problem = f"{type(error).__name__}: {error}"
         if problem:
             problems.append(f"A room of {before['gameId']} in {before['phase']}, round {before.get('round')}: {problem}")
+    for game, looked in sorted(missed.items()):
+        for field in sorted((looked & own_fields.get(game, set())) - new_fields[game]):
+            problems.append(f"Rooms of {game}: {'.'.join(field)} is gone, and that version looks for it")
     return problems
 
 
@@ -147,11 +229,17 @@ def older_version(ref: str) -> str:
 def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--against", default="", metavar="REF")
-    parser.add_argument("--read", default="", metavar="FOLDER", help=argparse.SUPPRESS)  # run inside the older version
+    parser.add_argument("--read", default="", metavar="FOLDER", help=argparse.SUPPRESS)  # these run inside the older version
+    parser.add_argument("--own", default="", metavar="FOLDER", help=argparse.SUPPRESS)
+    parser.add_argument("--save", default="", metavar="FOLDER", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.save:
+        sys.path.insert(0, os.getcwd())
+        save(Path(args.save))
+        return 0
     if args.read:
         sys.path.insert(0, os.getcwd())
-        problems = read(Path(args.read))
+        problems = read(Path(args.read), Path(args.own))
         print("\n".join(problems))
         return 1 if problems else 0
 
@@ -162,14 +250,25 @@ def main(argv: Sequence[str]) -> int:
         archive = subprocess.run(["git", "archive", older], cwd=ROOT, capture_output=True, check=True).stdout
         with tarfile.open(fileobj=BytesIO(archive)) as files:
             files.extractall(code)
+        own = Path(tmp) / "own"
+
+        def run_older(*options: str) -> subprocess.Popen:
+            return subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve()), *options], cwd=code, text=True,
+                env={**os.environ, "ARCADE_DATA_DIR": options[1]}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            )
+
+        saving = run_older("--save", str(own))
         count = save(data)
-        result = subprocess.run(
-            [sys.executable, str(Path(__file__).resolve()), "--read", str(data)],
-            cwd=code, env={**os.environ, "ARCADE_DATA_DIR": str(data)}, capture_output=True, text=True,
-        )
-    if result.returncode:
+        said = saving.communicate()[0]
+        if saving.returncode:
+            print(f"Version {older[:7]} could not play its own games, so nothing was compared:\n{said}")
+            return 1
+        reading = run_older("--read", str(data), "--own", str(own))
+        said = reading.communicate()[0]
+    if reading.returncode:
         print(f"Version {older[:7]} cannot read what this version saves, so going back would break it:")
-        print(result.stdout + result.stderr)
+        print(said)
         return 1
     print(f"Version {older[:7]} opened the site's data and {count} rooms that this version saved.")
     return 0
