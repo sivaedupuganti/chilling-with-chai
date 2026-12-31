@@ -9,7 +9,7 @@ How a change goes from an issue to the live site, with several teams working at 
 3. **Prioritize and claim.** Admin prioritizes issues in the [admin view](https://chillinwithchai.fun/admin#releases). A team or contributor claims one, so nobody else works on it.
 4. **PR.** It says `Fixes #N` for each issue it fixes. GitHub runs the unit tests and plays every game (`tests.yml`).
 5. **Check and merge.** Another agent, never the one that wrote it, reviews the code, runs the PR's version where it may, makes any other checks it can, writes down what it tried, and merges it. A PR that passes is merged without asking Admin, also when it changes how the site looks, except for the ones only Admin merges ([Rules](#rules)). The full check starts as soon as the PR is ready (`pending.yml`). An hourly run picks up the rest, including PRs from forks, which are read and never run. Contributors' agents may review a ready PR too, and only comment. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
-6. **Cut.** Staging holds one locked release at a time. Every hour, if no release waits for Admin and the app has changed, the latest `main` is cut: it goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) and every game is played there end to end (`cut.yml` starts `stage.yml`). Changes to documents or agent instructions alone are not cut.
+6. **Cut.** Staging holds one locked release at a time, made of a set of merged PRs. At the end of each release to Production, the latest `main` is cut at once, with everything merged meanwhile. Otherwise, when no release waits for Admin, it is cut once 3 merged PRs change the app, or once the oldest of them has waited 4 hours: it goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) and every game is played there end to end (`cut.yml` starts `stage.yml`). `cut.yml` runs after each release and every hour, not after each merge. GitHub's timer can be late, so a run that finds changes waiting waits out the 4 hours itself. Changes to documents or agent instructions alone are not cut.
 7. **Evidence.** [`staging-tester.md`](../.agents/agents/staging-tester.md) makes one private page for that commit: the end-to-end results, then before and after for each issue in the release, each marked pass, fail or not tested. The result also goes on each issue in text. A fail becomes a new issue and does not block the approval.
 8. **Approval.** Once each issue has a result, GitHub asks Admin to approve that commit. The request names the issues it fixes, with what failed or was not tested first. After 2 hours without all results, it comes anyway. Admin approves or rejects it on GitHub or in the GitHub mobile app. Merges go on meanwhile and are queued for the next release.
 9. **Production.** The build that passed on Staging goes live (`publish.yml`).
@@ -18,7 +18,7 @@ How a change goes from an issue to the live site, with several teams working at 
 
 | State | Meaning | What ends it |
 | --- | --- | --- |
-| **Open** | Nothing waits for Admin | The next cut |
+| **Open** | Nothing waits for Admin | After a release, what waits. Otherwise 3 app PRs, or 4 hours |
 | **Testing** | A commit is on Staging, and its changes are being tested there | The request for approval, after 2 hours at most, or **Update release** |
 | **Locked** | The tested commit waits for Admin | Approve, reject, or **Update release** |
 | **Publishing** | The approved commit is going live | Live, or a failure |
@@ -39,7 +39,7 @@ Every job that runs on a schedule, and what it does. A job does nothing when not
 | **Check new reports** | Hourly, at :05 | Checks up to three new issues (report or design check). It only comments |
 | **Pending work** (`pending.yml`, run by GitHub) | Hourly, at :07 and :37, and when something changes | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work) and starts the check of a ready PR |
 | **Fix issues** (Team Masala) | Every 2 hours, at :18 | Claims prioritized issues and opens PRs |
-| **Cut** (`cut.yml`, run by GitHub) | Hourly, at :23. GitHub's timer can be late | Puts `main` on Staging when no release waits and the app changed |
+| **Cut** (`cut.yml`, run by GitHub) | After each release, and hourly at :23 | Puts `main` on Staging after a release, or when no release waits and enough has been merged |
 | **Staging tester** | Hourly, at :35 | Tests a new release before and after, and sends Admin the report |
 | **Check a PR** | As soon as a PR is ready | The full check, and the merge |
 | **Backup PR check** | Hourly, at :48 | Catches any PR that was not checked when it became ready |
@@ -150,7 +150,7 @@ To check somebody else's PR, follow [`goal-validator.md`](../.agents/agents/goal
 
 **Revert a PR:** the **Revert** button on the PR opens a new one. Reopen the issue.
 
-**Go back to an older version:** in **Actions, Publish, Run workflow**, enter the full commit id of a version that passed on Staging. Admin approves it like any other. This works for versions released with this process (from #94 on); before that, only the rollback below works. In an emergency, `./scripts/deploy_blue_green.sh --rollback` moves players to the previous version within seconds. It needs a computer that is signed in to Google Cloud. It leaves no publish run, so the hourly cut does not pause: revert the bad PR too.
+**Go back to an older version:** in **Actions, Publish, Run workflow**, enter the full commit id of a version that passed on Staging. Admin approves it like any other. This works for versions released with this process (from #94 on); before that, only the rollback below works. In an emergency, `./scripts/deploy_blue_green.sh --rollback` moves players to the previous version within seconds. It needs a computer that is signed in to Google Cloud. It leaves no publish run, so cutting does not pause: revert the bad PR too.
 
 ## Access
 

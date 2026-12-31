@@ -63,3 +63,15 @@ jobs:
           service_account: production-publisher@great-minds-party-8472.iam.gserviceaccount.com
       - name: Release
         run: ./scripts/deploy_blue_green.sh
+
+  # What was merged while this release waited is the next one.
+  cut-next:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts cut.yml
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main -f "inputs[now]=true"

@@ -33,11 +33,21 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", text)
         self.assertNotIn("ref: ${{", text)
 
-    def test_the_hourly_cut_only_starts_staging(self):
+    def test_the_cut_only_starts_staging_and_itself(self):
         text = read("cut.yml")
         self.assertIn("\n  schedule:\n", text)
         self.assertIn("release_train.py cut", text)
+        self.assertIn("inputs[now]=${NOW:-false}", text)  # kept while a run waits for the publish to end
         self.assertIn("workflows/stage.yml/dispatches", text)
+        self.assertIn("workflows/cut.yml/dispatches", text)
+        self.assertNotIn("publish.yml/dispatches", text)
+        self.assertNotIn("\n  push:\n", text)  # a merge alone starts no cut
+        self.assertIn("  cancel-in-progress: true", text)
+        next_job = read("publish.yml").split("\n  cut-next:\n")[1]
+        self.assertIn("    needs: publish\n", next_job)
+        self.assertIn("inputs[now]=true", next_job)  # the end of a release cuts whatever waits
+        self.assertIn("release_train.py cut $(", text)
+        self.assertNotIn("id-token", next_job)
         self.assertNotIn("id-token", text)
         self.assertNotIn("${{ secrets", text)
 
