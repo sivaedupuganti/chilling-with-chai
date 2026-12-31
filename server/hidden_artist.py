@@ -17,7 +17,7 @@ from typing import Dict, List, Optional, Tuple
 
 from server.hidden_artist_bank import HIDDEN_ARTIST_PACKS, HIDDEN_ARTIST_WORDS
 from server.security import check_kids_friendly
-from server.hidden_artist_meanings import CARD_MEANINGS
+from server.hidden_artist_meanings import CARD_MEANINGS, REAL_WORDS_NOT_SLIPS
 from server.spell_fix import is_known_english_word
 
 TEMPLATE = "hidden-artist"
@@ -534,7 +534,22 @@ def _matches_close_answer(guess: str, word: str) -> bool:
     # "lunch box" and "lunchbox" are the same answer.
     if guess.replace(" ", "") in {name.replace(" ", "") for name in names}:
         return True
-    return any(_is_spelling_slip(guess, name) for name in names)
+    # A short worked-out meaning is too close to other words to forgive a slip on it.
+    meanings = set(CARD_MEANINGS.get(word, ())) - set(ANSWER_ALIASES.get(word, ()))
+    return any(
+        _is_spelling_slip(guess, name) if name not in meanings or len(name) >= 7
+        else guess not in _DRAWABLE_WORDS and guess in _plurals(name)
+        for name in names)
+
+
+def _plurals(name: str) -> tuple:
+    """Plural spellings of an accepted name, changing only its last word."""
+    forms = [name + "s", name + "es"]
+    if name.endswith("y"):
+        forms.append(name[:-1] + "ies")
+    if name.endswith(("f", "fe")):
+        forms.append(name[:name.rindex("f")] + "ves")
+    return tuple(forms)
 
 
 def _is_spelling_slip(guess: str, word: str) -> bool:
@@ -552,7 +567,7 @@ def _is_spelling_slip(guess: str, word: str) -> bool:
     if len(edits) != 1:
         return False
     guessed, answer = edits[0]
-    if is_known_english_word(guessed) or _damerau_levenshtein(guessed, answer, limit=1) != 1:
+    if is_known_english_word(guessed) or guessed in REAL_WORDS_NOT_SLIPS or _damerau_levenshtein(guessed, answer, limit=1) != 1:
         return False
     if len(guessed) != len(answer) or sorted(guessed) == sorted(answer):
         return True
@@ -1117,7 +1132,9 @@ def submit_guess(room: Dict, player: Dict, raw_guess: str) -> Tuple[bool, str, b
     # Another accepted name gives the answer away only as a whole word: "sub" must not hide "subway".
     padded = f" {_normalize_guess(clean)} "
     is_public = safe and not _contains_secret_word(clean, word) and not any(
-        f" {name} " in padded for name in _accepted_names(_normalize_guess(word)))
+        f" {form} " in padded
+        for name in _accepted_names(_normalize_guess(word))
+        for form in (name, *_plurals(name)))
     if is_public:
         feed = state.setdefault("guessFeed", [])
         feed.append({

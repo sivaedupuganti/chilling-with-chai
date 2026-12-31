@@ -276,6 +276,20 @@ class TestHiddenArtist(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertFalse(hidden_artist._matches_close_answer("dog", "Cat"))
 
+    def test_other_real_words_are_not_spelling_slips(self):
+        for card, guess in (("clay pot", "kinda"), ("bread", "breed"), ("blender", "blunder"),
+                            ("bandage", "bondage"), ("battery", "buttery"), ("cheetah", "leopard"),
+                            ("turkey dinner", "roast chicken"), ("spoon", "ladle"), ("river", "canal")):
+            self.assertFalse(hidden_artist._matches_close_answer(guess, card), (card, guess))
+        for card, guess in (("cat", "kittens"), ("crib", "beds"), ("elephant", "elephent")):
+            self.assertTrue(hidden_artist._matches_close_answer(guess, card), (card, guess))
+
+    def test_plurals_of_accepted_names_cover_the_word_forms(self):
+        for name, plural in (("bike", "bikes"), ("couch", "couches"), ("pushchair", "pushchairs"),
+                             ("bunny", "bunnies"), ("kitten", "kittens")):
+            self.assertIn(plural, hidden_artist._plurals(name))
+        self.assertNotIn("subway", hidden_artist._plurals("sub"))
+
     def test_meanings_score_but_related_things_do_not(self):
         for guess, word in (("bed", "Crib"), ("crib", "Bed"), ("kitten", "Cat"), ("kitty", "Cat"), ("lunch box", "Lunchbox"),
                             ("clapping", "Applauding"), ("speed breaker", "Speed Bump"), ("loudspeaker", "Megaphone"),

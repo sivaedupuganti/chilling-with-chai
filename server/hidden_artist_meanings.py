@@ -6,6 +6,10 @@ name, the pair must be listed in CARD_NAMES_ALLOWED in the tests, so that it is 
 """
 
 _LINES = """\
+leaf: leaves
+panda: panda bear
+violin: fiddle
+saxophone: sax
 accordion: squeezebox
 acorn: oak nut
 action camera: gopro|action cam
@@ -34,7 +38,7 @@ bedtime story: story time|storytime|reading a story
 birthday cake: cake
 biryani pot: biryani|biryani handi|handi
 black hole: blackhole
-blender: mixer|mixie|juicer
+blender: mixer|mixie
 blushing: blush
 boardwalk: promenade|wooden walkway
 boat: ship
@@ -47,7 +51,7 @@ broom: broomstick
 brush: paintbrush|paint brush|hairbrush|hair brush
 bubble wand: bubble blower
 bunny ears: rabbit ears
-buoy: float|life buoy
+buoy: life buoy
 bush: shrub
 camouflage: camo
 campfire: bonfire|fire
@@ -63,7 +67,6 @@ cave: cavern
 chair: seat
 chai cup: cup
 chalk rangoli: rangoli|kolam|muggu
-cheetah: leopard
 claw machine: crane game|claw game|toy crane
 clay pot: earthen pot|matka|kunda
 cliff: precipice
@@ -134,7 +137,6 @@ kite string: string|manja
 kite tail: tail
 knitting: knit
 kurta: kurti
-lake: pond
 lantern festival: sky lanterns|lanterns
 lazy river: water ride
 lemonade stand: lemonade stall|juice stall
@@ -159,7 +161,6 @@ monsoon puddle: puddle
 morning sun: sunrise|sun rise
 mountain: mountains|mount
 murphy bed: wall bed|folding bed|bed
-museum: gallery
 music box: musical box
 musical chairs: chair game
 neon sign: neon light
@@ -171,7 +172,6 @@ paper boat: boat
 parade float: float
 party balloon: balloon
 peacock feather: feather
-pie: tart
 pillow fort: blanket fort
 pine tree: pine|christmas tree|fir
 palm tree: coconut tree
@@ -191,7 +191,7 @@ red carpet: carpet
 redwood: sequoia
 reflection: mirror image
 revolving door: rotating door
-river: stream|canal
+river: stream
 rock climbing: climbing|mountain climbing
 rollerblading: roller skating|rollerskating|skating|inline skating
 rooftop: roof|terrace
@@ -232,7 +232,6 @@ sound wave: sound|audio wave
 sparkler: phuljhari
 speech bubble: speech balloon|chat bubble
 speed bump: speed breaker|hump|speed hump
-spoon: ladle
 spotlight stage: spotlight|stage
 stage curtain: curtain|curtains
 star: stars
@@ -261,7 +260,7 @@ treasure hunt: treasure search
 treasure map: map
 trophy: cup trophy|award
 tumbleweed: tumble weed
-turkey dinner: turkey|roast turkey|roast chicken
+turkey dinner: turkey|roast turkey
 turmeric pot: pasupu|turmeric
 underground cave: cave|cavern
 vending machine: snack machine|drink machine
@@ -286,3 +285,22 @@ CARD_MEANINGS = {
     card: tuple(meanings.split("|"))
     for card, meanings in (line.split(": ", 1) for line in _LINES.splitlines())
 }
+
+# Common real words that are one letter from a card word or a meaning. They are a different word, not a typo.
+REAL_WORDS_NOT_SLIPS = frozenset("""
+abby able aboard acne actin acton adrift affect afield afloat aide aint airy alas alight alloy aloud amid amir
+amor andi anew ante anti arden arid arise arty ashore atrophy audi avid baggy banda bard barr barrow bathe
+bebe been beep bello benny berger bland bled blight blunder boast boko bona bondage bong bonn bono boon boos
+borne bosom bots bouts bowel brag brat breach bred bree breed brice bridget brock brom brow bruh bucs bumpy
+bums buttery cain caine came camo canon cant capt carb carlo caro carole carr carte cary cass caste chan chet
+chino choral cindy classy clot cock colo cont conte cooke cora corny corral coven cowell crap crock cunt curt
+cusp czar dogg domingo dont doug dreamt driven duane dunne duress ebook elon emigration ennis esports ester
+ewing facet faction faire fairfield fishy flak footy forte foxx foxy fran frick galley garde gardiner gardner
+gould grassy greene greta gusto handy hanna hari harmonic harrow hart hast hath hearst hess hilly holt hone
+horne horny hoyt icloud jens jody kant kurt lama landry lange leafy leigh lien limo mage mana mani mann manu
+mari marian marr medial melo mich mick miley milly mobil muse nigh oily ouch owing ozil paine parity peed pell
+photon plat puig rabbi rape realty redo reid ringo risen rivera robo romo saloon sana santo sata scot sean
+secs sect seer sent sept sera shadowy shaw shay shea shit shorty slade sludge snuck sped stan starr stature
+statute stinky storey sugary sung sunk thea thee theo ther toby tory tran trope tsar tully tung turk wally
+watery writ
+""".split())
