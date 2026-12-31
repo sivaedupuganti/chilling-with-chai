@@ -2,14 +2,16 @@
 
 How a change goes from an issue to the live site, with several teams working at once.
 
+Before Admin prioritizes a new report, an agent checks it, without fixing anything: a bug is reproduced with "before" screens ([`ux-reviewer.md`](../.agents/agents/ux-reviewer.md)), and a feature request gets today's screen and a mock-up ([`product-designer.md`](../.agents/agents/product-designer.md)).
+
 1. **Claim.** Admin prioritizes issues in the [admin view](https://chillinwithchai.fun/admin#releases). A team or contributor claims one, so nobody else works on it.
 2. **PR.** It says `Fixes #N` for each issue it fixes. GitHub runs the unit tests and plays every game (`tests.yml`).
 3. **Check and merge.** Another agent, never the one that wrote it, runs the PR's version, confirms that it does what the issue asked for, writes down what it tried, and merges it. The full check starts as soon as the PR is ready (`pending.yml`). An hourly run picks up the rest, including PRs from forks. Contributors' agents may review a ready PR too, and only comment. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
-4. **Staging.** Every change to `main` goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) by itself, and every game is played there (`stage.yml`).
+4. **Staging.** Every change to `main` goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) by itself, and every game is played there (`stage.yml`). Then [`staging-tester.md`](../.agents/agents/staging-tester.md) checks what each change's issue asked for and says pass or fail, with screens. A fail becomes a new issue and does not block the approval.
 5. **Approval.** GitHub asks Admin to approve that version, and names the issues it fixes, in the request's title and on its page. Admin tries it on Staging, then approves or rejects it on GitHub or in the GitHub mobile app.
 6. **Production.** The build that passed on Staging goes live (`publish.yml`).
 
-Admin does two things: prioritize issues and approve versions. Only Admin, and people Admin has added as approvers, can approve.
+Screens go on a private page, and the result in text on the issue. Admin does two things: prioritize issues and approve versions. Only Admin, and people Admin has added as approvers, can approve.
 
 ## The admin view
 

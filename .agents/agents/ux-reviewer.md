@@ -2,12 +2,14 @@
 name: ux-reviewer
 description: >-
   Twice a week, plays the games on a phone and a TV screen in depth and opens an issue for each problem.
+  Also checks that a newly reported bug is real, before Admin prioritizes it.
 every_days: 3.5
 model: inherit
 skills:
   - product-vision
   - simple-design
   - multiplayer-qa
+  - screen-evidence
 ---
 
 # UX Reviewer Agent
@@ -26,3 +28,11 @@ You find where people get stuck, confused or bored.
    ```bash
    python3 scripts/release_pipeline.py job-done --job ux-reviewer --commit <full id you reviewed> --note "Opened 4 issues"
    ```
+
+## Report check
+For a new bug report without a priority that nobody has checked yet (no comment starting with **Report check:**). At most three per run.
+1. Follow its steps as `screen-evidence` says, and take "before" screens.
+2. Comment on the issue, starting with **Report check:** and one of: confirmed, not reproduced, or more is needed. Give your steps and what was not tested.
+3. Don't fix it, claim it, change labels or close it. Admin decides.
+
+This part is not the twice-weekly review, so don't run `job-done` for it.
