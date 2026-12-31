@@ -842,8 +842,24 @@ function renderVoteResults(room) {
     <ol class="qb-results">${rows}</ol>`;
 }
 
+// The page is redrawn on every room update, so remember what this viewer opened and scrolled to.
+function bindVoteResults() {
+  const scores = document.getElementById("qb-scores");
+  scores?.querySelector("summary").addEventListener("click", () => {
+    state.qbScoresOpen = !scores.open;
+  });
+  const list = document.querySelector(".qb-results");
+  if (!list) return;
+  const key = `${state.room.code}:${state.room.round}`;
+  if (state.qbScroll?.key === key) list.scrollTop = state.qbScroll.top;
+  list.addEventListener("scroll", () => {
+    state.qbScroll = { key, top: list.scrollTop };
+  });
+}
+
 function renderQuickBluffScored(room) {
-  const wide = window.matchMedia("(min-width: 900px)").matches;
+  // Once opened or closed by hand, "Scores" stays that way through every room update.
+  const open = state.qbScoresOpen ?? window.matchMedia("(min-width: 900px)").matches;
   return `
     <section class="stage-stack">
       <div class="reveal-banner">
@@ -851,13 +867,13 @@ function renderQuickBluffScored(room) {
         <h2>${esc(room.currentPrompt?.text || "The answers")}</h2>
       </div>
       ${renderVoteResults(room)}
-      <details class="all-scores" ${wide ? "open" : ""}>
+      <div class="host-controls">
+        ${room.isHost ? `<button id="btn-next-round" class="btn btn-gold btn-lg">Next Round →</button>` : `<span class="pill pill-round">Waiting for host...</span>`}
+      </div>
+      <details id="qb-scores" class="all-scores" ${open ? "open" : ""}>
         <summary>Scores</summary>
         ${renderLeaderboard(room)}
       </details>
-      <div class="host-controls ${room.isHost ? "host-controls-sticky" : ""}">
-        ${room.isHost ? `<button id="btn-next-round" class="btn btn-gold btn-lg">Next Round →</button>` : `<span class="pill pill-round">Waiting for host...</span>`}
-      </div>
     </section>
   `;
 }
@@ -1043,6 +1059,8 @@ function bindRoomEvents(phase) {
     }
     document.getElementById("btn-lock-scores")?.addEventListener("click", () => sendAction({ type: "lock_scores" }));
   }
+
+  if (phase === "scored" || phase === "finished") bindVoteResults();
 
   if (phase === "scored") {
     document.getElementById("btn-next-round")?.addEventListener("click", () => {

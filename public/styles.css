@@ -2829,9 +2829,13 @@ code {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* A long list scrolls by itself, so the host's button stays on screen. */
+  max-height: 48dvh;
+  overflow-y: auto;
 }
 
 .qb-result {
+  flex: 0 0 auto;
   padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

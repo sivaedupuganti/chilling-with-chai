@@ -518,9 +518,9 @@ function renderFinished(room) {
         <h1 class="winner-title">${esc(info.winnerHeading)}</h1>
         <p class="victory-stat">${esc(info.funStat)}</p>
       </div>
-      ${room.template === "prompt-vote" ? renderVoteResults(room) : ""}
       ${renderTopScores(room, info)}
       ${renderAfterGame(room)}
+      ${room.template === "prompt-vote" ? renderVoteResults(room) : ""}
       ${room.template === "most-likely" ? renderMostLikelyTitles(room) : ""}
       <details id="all-scores" class="all-scores" ${state.allScores === moreShareKey(room) ? "open" : ""}>
         <summary>All scores</summary>
