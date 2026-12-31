@@ -495,6 +495,28 @@ class TestHiddenArtist(unittest.TestCase):
             self.assertTrue(is_pub, (secret, safe_phrase))
             self.assertEqual(serialize_room_for_client(room, "tv")["hiddenArtist"]["guessFeed"][0]["text"], safe_phrase)
 
+    def test_misspelled_accepted_names_stay_off_the_public_feed(self):
+        room = new_room(players=3, rounds=2)
+        artist = room["hiddenArtist"]["artistId"]
+        guesser = [p for p in room["players"] if p["id"] != artist][0]
+        room["hiddenArtist"]["wordChoices"] = []
+        room["hiddenArtist"]["step"] = hidden_artist.STEP_DRAW
+        room["roundEndsAt"] = hidden_artist._now_ms() + 45000
+
+        def feed(secret, guess):
+            room["hiddenArtist"]["secretWord"] = secret
+            room["hiddenArtist"]["guessFeed"] = []
+            self.assertNotEqual(hidden_artist.submit_guess(room, guesser, guess)[1], "correct", (secret, guess))
+            return serialize_room_for_client(room, "tv")["hiddenArtist"]["guessFeed"]
+
+        for secret, guess in (("Bicycle", "byke"), ("Bicycle", "my bikee"), ("Bicycle", "mybike"),
+                              ("Bicycle", "two bikes"), ("TV", "televizion"), ("Sofa", "kouch"),
+                              ("Sofa", "red cuoch"), ("Airplane", "aeroplain"), ("Elevator", "lifft"),
+                              ("Stroller", "pushchear"), ("Present", "giftbox")):
+            self.assertEqual(feed(secret, guess), [], (secret, guess))
+        for secret, guess in (("Submarine", "subway"), ("Bicycle", "red car")):
+            self.assertEqual(feed(secret, guess)[-1]["text"], guess, (secret, guess))
+
     def test_play_again_offers_fresh_word_choices(self):
         room = new_room(players=4, rounds=2)
         first_choices = [c["word"] for c in room["hiddenArtist"]["wordChoices"]]

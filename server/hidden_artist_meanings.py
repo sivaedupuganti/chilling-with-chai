@@ -289,18 +289,18 @@ CARD_MEANINGS = {
 # Common real words that are one letter from a card word or a meaning. They are a different word, not a typo.
 REAL_WORDS_NOT_SLIPS = frozenset("""
 abby able aboard acne actin acton adrift affect afield afloat aide aint airy alas alight alloy aloud amid amir
-amor andi anew ante anti arden arid arise arty ashore atrophy audi avid baggy banda bard barr barrow bathe
-bebe been beep bello benny berger bland bled blight blunder boast boko bona bondage bong bonn bono boon boos
-borne bosom bots bouts bowel brag brat breach bred bree breed brice bridget brock brom brow bruh bucs bumpy
-bums buttery cain caine came camo canon cant capt carb carlo caro carole carr carte cary cass caste chan chet
-chino choral cindy classy clot cock colo cont conte cooke cora corny corral coven cowell crap crock cunt curt
-cusp czar dogg domingo dont doug dreamt driven duane dunne duress ebook elon emigration ennis esports ester
-ewing facet faction faire fairfield fishy flak footy forte foxx foxy fran frick galley garde gardiner gardner
-gould grassy greene greta gusto handy hanna hari harmonic harrow hart hast hath hearst hess hilly holt hone
-horne horny hoyt icloud jens jody kant kurt lama landry lange leafy leigh lien limo mage mana mani mann manu
-mari marian marr medial melo mich mick miley milly mobil muse nigh oily ouch owing ozil paine parity peed pell
-photon plat puig rabbi rape realty redo reid ringo risen rivera robo romo saloon sana santo sata scot sean
-secs sect seer sent sept sera shadowy shaw shay shea shit shorty slade sludge snuck sped stan starr stature
-statute stinky storey sugary sung sunk thea thee theo ther toby tory tran trope tsar tully tung turk wally
-watery writ
+amor andi anew ante anti arden arid arise arty ashore atrophy audi avid babble baggy banda bard barr barrow
+bathe bawling bebe becket been beep bello benny berger bland bled blight blunder boast boko bona bondage bong
+bonn bono boon boos borne bosom bots bouts bowel brag brash brat breach bred bree breed brice bridget brock
+brom brow bruh bucs bumpy bums buttery cain caine came camo canon cant capt carb carlo caro carole carr carte
+cary cass caste chan chet chino choral chump cindy classy clot cock colo cont conte cooke cora corny corral
+coven cowell crap crock cunt curt cusp czar dogg domingo dont doug dreamt driven duane dunne duress ebook elon
+emigration ennis esports ester ewing facet faction faire fairfield fishy flak footy forte foxx foxy fran frick
+galley garde gardiner gardner gould grassy greene greta gripe gusto handy hanna hari harmonic harrow hart hast
+hath hearst hess hilly holt hone horne horny hoyt icloud jens jody kant kurt lama landry lange leafy leigh
+lien limo mage mana mani mann manu mari marian marr medial melo mich mick miley milly mobil muse nigh oily
+ouch owing ozil paine parity peed pell photon plat puig rabbi rape realty redo reid ringo risen rivera robo
+romo saloon sana santo sata scot sean secs sect seer sent sept sera shadowy shaw shay shea shit shorty slade
+sludge snuck sped stan starr stature statute stinky storey sugary sung sunk thea thee theo ther toby tory tran
+trope tsar tully tung turk wally watery writ
 """.split())

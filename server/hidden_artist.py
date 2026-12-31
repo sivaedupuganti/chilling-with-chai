@@ -527,19 +527,39 @@ def _accepted_names(word: str) -> tuple:
     return tuple(dict.fromkeys((*ANSWER_ALIASES.get(word, ()), *CARD_MEANINGS.get(word, ()))))
 
 
+def _names_the_answer(guess: str, card: str) -> bool:
+    """Whether a wrong guess shows another accepted name of the card, also misspelled."""
+    card = _normalize_guess(card)
+    text = _normalize_guess(guess)
+    padded = f" {text} "
+    if any(f" {form} " in padded for name in _accepted_names(card) for form in (name, *_plurals(name))):
+        return True
+    tokens = text.split()
+    misspelled = not all(is_known_english_word(token) for token in tokens)
+    for name in _accepted_names(card):
+        # A worked-out meaning is matched loosely only when the guess is not spelled as real words.
+        if (name in ANSWER_ALIASES.get(card, ()) or misspelled) and _contains_secret_word(guess, name):
+            # A longer real word that only starts like the name stays visible ("subway" for "sub").
+            if not any(token.startswith(name) and len(token) > len(name) + 1 and is_known_english_word(token)
+                       for token in tokens):
+                return True
+    return False
+
+
 def _matches_close_answer(guess: str, word: str) -> bool:
     guess = _normalize_guess(guess)
     word = _normalize_guess(word)
     names = (word, *_accepted_names(word))
+    if guess not in _DRAWABLE_WORDS and any(guess in _plurals(name) for name in _accepted_names(word)):
+        return True
     # "lunch box" and "lunchbox" are the same answer.
     if guess.replace(" ", "") in {name.replace(" ", "") for name in names}:
         return True
     # A short worked-out meaning is too close to other words to forgive a slip on it.
     meanings = set(CARD_MEANINGS.get(word, ())) - set(ANSWER_ALIASES.get(word, ()))
     return any(
-        _is_spelling_slip(guess, name) if name not in meanings or len(name) >= 7
-        else guess not in _DRAWABLE_WORDS and guess in _plurals(name)
-        for name in names)
+        _is_spelling_slip(guess, name) for name in names
+        if name not in meanings or len(name) >= 7)
 
 
 def _plurals(name: str) -> tuple:
@@ -1129,12 +1149,7 @@ def submit_guess(room: Dict, player: Dict, raw_guess: str) -> Tuple[bool, str, b
         "guess": clean,
         "seq": seq,
     }
-    # Another accepted name gives the answer away only as a whole word: "sub" must not hide "subway".
-    padded = f" {_normalize_guess(clean)} "
-    is_public = safe and not _contains_secret_word(clean, word) and not any(
-        f" {form} " in padded
-        for name in _accepted_names(_normalize_guess(word))
-        for form in (name, *_plurals(name)))
+    is_public = safe and not _contains_secret_word(clean, word) and not _names_the_answer(clean, word)
     if is_public:
         feed = state.setdefault("guessFeed", [])
         feed.append({
