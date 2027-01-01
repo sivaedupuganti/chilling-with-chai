@@ -540,6 +540,10 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             connected = sum(1 for p in players if p.get("connected", True))
             sse_cnt = len(subscribers.get(code, []))
             gid = str(room.get("gameId") or "")
+            idle_seconds = max(0, int((now_ms - int(room.get("updatedAt") or now_ms)) / 1000))
+            is_test = not _counts_toward_analytics(room)
+            # A forgotten tab stays connected for hours, so a connection alone does not mean that somebody plays.
+            active_now = not is_test and connected > 0 and idle_seconds <= RECENT_PLAY_SECONDS
             raw_max = room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or DEFAULT_MAX_PLAYERS
             live_rooms_list.append(
                 {
@@ -556,13 +560,15 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
                     "maxPlayers": max(2, min(MAX_PLAYERS_PER_ROOM, int(raw_max))),
                     "createdAt": int(room.get("createdAt") or now_ms),
                     "updatedAt": int(room.get("updatedAt") or now_ms),
-                    "idleSeconds": max(0, int((now_ms - int(room.get("updatedAt") or now_ms)) / 1000)),
+                    "idleSeconds": idle_seconds,
+                    "isTest": is_test,
+                    "activeNow": active_now,
                 }
             )
-            if gid and _counts_toward_analytics(room):
+            if gid and active_now:
                 slot = live_by_game.setdefault(gid, {"rooms": 0, "players": 0})
                 slot["rooms"] += 1
-                slot["players"] += len(players)
+                slot["players"] += connected
 
     live_rooms_list.sort(key=lambda r: (-r["playerCount"], -r["updatedAt"]))
     for g in store_data.get("games", []):

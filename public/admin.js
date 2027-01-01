@@ -41,6 +41,7 @@
     sortBy: "rank", // rank | plays | p7 | r7 | rd7 | p30 | pop | live
     sortDir: "asc",
     insightsRange: 30, // 7 | 30
+    roomWindow: "now", // now | 30m | 1h
     autoRefresh: true,
     refreshTimer: null,
     gsiLoading: false,
@@ -243,6 +244,8 @@
     if (active.dataset?.gfSort) return `[data-gf-sort="${active.dataset.gfSort}"]`;
     if (active.dataset?.sort) return `[data-sort="${active.dataset.sort}"]`;
     if (active.dataset?.gameFunnelRange) return `[data-game-funnel-range="${active.dataset.gameFunnelRange}"]`;
+    if (active.dataset?.roomWindow) return `[data-room-window="${active.dataset.roomWindow}"]`;
+    if (active.parentElement?.dataset?.roomFold) return `[data-room-fold="${active.parentElement.dataset.roomFold}"] > summary`;
     if (active.matches?.("[data-party-daily] > summary")) return "[data-party-daily] > summary";
     return "";
   }
@@ -1372,6 +1375,104 @@
     `;
   }
 
+  const ROOM_WINDOWS = [
+    { key: "now", label: "Active now", empty: "Nobody is playing right now.", fits: (r) => r.activeNow },
+    { key: "30m", label: "Last 30 min", empty: "No open room was active in the last 30 minutes.", fits: (r) => r.idleSeconds <= 1800 },
+    { key: "1h", label: "Last hour", empty: "No open room was active in the last hour.", fits: (r) => r.idleSeconds <= 3600 },
+  ];
+
+  // Sorts every open room into one place: active in a window, idle, or not a real game.
+  function sortLiveRooms(rooms) {
+    const real = rooms.filter((r) => !r.isTest && r.playerCount > 0);
+    const windows = ROOM_WINDOWS.map((w) => {
+      const list = real.filter(w.fits);
+      const players = list.reduce((sum, r) => sum + (w.key === "now" ? r.connectedCount : r.playerCount), 0);
+      return { ...w, rooms: list, players };
+    });
+    return {
+      real,
+      windows,
+      other: rooms.filter((r) => r.isTest || !r.playerCount),
+      playing: windows[0].rooms.filter((r) => !["lobby", "finished"].includes(r.phase)).length,
+    };
+  }
+
+  function renderRoomTable(rooms) {
+    return `
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Room</th>
+              <th>Game</th>
+              <th>Phase</th>
+              <th>Round</th>
+              <th>Players</th>
+              <th>Connections</th>
+              <th>Last Activity</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rooms
+              .map(
+                (r) => `
+              <tr>
+                <td><code class="admin-room-code">${esc(r.code)}</code>${r.isTest ? ` <span class="admin-muted">test</span>` : ""}</td>
+                <td><span class="admin-game-cell">${esc(r.gameIcon)} <strong>${esc(r.gameTitle)}</strong></span></td>
+                <td><span class="admin-phase-pill phase-${esc(r.phase)}">${esc(r.phase)}</span></td>
+                <td>${r.round > 0 ? `#${r.round}` : "—"}</td>
+                <td><strong>${r.playerCount}</strong> / ${r.maxPlayers} <span class="admin-muted">(${r.connectedCount} connected)</span></td>
+                <td>${r.sseCount}</td>
+                <td class="admin-muted">${esc(fmtIdle(r.idleSeconds))}</td>
+              </tr>
+            `
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function renderRoomFold(key, label, rooms) {
+    if (!rooms.length) return "";
+    return `
+      <details class="admin-party-daily" data-room-fold="${key}" data-version-ids="rooms-${key}" ${adminState.openVersionIds[`rooms-${key}`] ? "open" : ""}>
+        <summary>${label}</summary>
+        ${renderRoomTable(rooms)}
+      </details>`;
+  }
+
+  function renderLiveRoomsPanel(live) {
+    const shown = live.windows.find((w) => w.key === adminState.roomWindow) || live.windows[0];
+    const idle = live.real.filter((r) => !shown.rooms.includes(r));
+    const plural = (n, word) => `${fmtNum(n)} ${word}${n === 1 ? "" : "s"}`;
+    return `
+        <div class="admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <h2>Rooms</h2>
+              <p class="admin-panel-sub">Active now: a player is connected and something happened in the last 15 minutes. Rooms that closed are not listed.</p>
+            </div>
+            <span class="${live.playing ? "admin-active-deploy-pill" : "admin-safe-deploy-pill"}">${
+              live.playing ? `● ${plural(live.playing, "game")} in progress` : "✓ No games in progress"
+            }</span>
+          </div>
+          <div class="admin-chart-controls">
+            <div class="admin-seg" role="group" aria-label="Show rooms by last activity">
+              ${live.windows
+                .map(
+                  (w) =>
+                    `<button type="button" class="admin-seg-btn ${w === shown ? "active" : ""}" data-room-window="${w.key}" aria-pressed="${w === shown}">${w.label} (${w.rooms.length})</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+          ${shown.rooms.length ? renderRoomTable(shown.rooms) : `<div class="admin-empty">${shown.empty}</div>`}
+          ${renderRoomFold("idle", `${plural(idle.length, "idle room")} open`, idle)}
+          ${renderRoomFold("other", plural(live.other.length, "test or empty room"), live.other)}
+        </div>`;
+  }
+
   function renderDashboard() {
     const hasOverview = Boolean(adminState.data);
     const d = adminState.data || {};
@@ -1379,7 +1480,7 @@
     const s = d.summary || {};
     const lim = d.limits || {};
     const dep = d.deployment || {};
-    const liveRooms = d.liveRooms || [];
+    const live = sortLiveRooms(d.liveRooms || []);
     const games = sortGames(d.games || []);
     const fb = d.feedback || {};
     const maxPlays = Math.max(1, ...games.map((g) => Number(g.plays || 0)));
@@ -2304,8 +2405,8 @@
         <div class="admin-kpi-grid">
           <div class="admin-kpi-card is-highlight">
             <div class="admin-kpi-label">Live Right Now</div>
-            <div class="admin-kpi-val">${fmtNum(h.activePlayers)} <span class="admin-kpi-unit">players</span></div>
-            <div class="admin-kpi-sub">${fmtNum(h.activeRooms)} room(s) · ${fmtNum(h.activeSse)} SSE · ${fmtNum(h.uniqueLiveIps)} IP(s)</div>
+            <div class="admin-kpi-val">${fmtNum(live.windows[0].players)} <span class="admin-kpi-unit">players</span></div>
+            <div class="admin-kpi-sub">Last 30 min: ${fmtNum(live.windows[1].players)} · Last hour: ${fmtNum(live.windows[2].players)}</div>
           </div>
           <div class="admin-kpi-card">
             <div class="admin-kpi-label">All-Time Plays</div>
@@ -2339,55 +2440,7 @@
         </div>
 
         <!-- Live Rooms -->
-        <div class="admin-panel">
-          <div class="admin-panel-head">
-            <div>
-              <h2>Live Rooms (${liveRooms.length})</h2>
-              <p class="admin-panel-sub">Real-time active rooms on this revision</p>
-            </div>
-            ${
-              liveRooms.length === 0
-                ? `<span class="admin-safe-deploy-pill">✓ 0 active rooms — safe window for deploy</span>`
-                : `<span class="admin-active-deploy-pill">● ${liveRooms.length} game(s) in progress</span>`
-            }
-          </div>
-          ${
-            liveRooms.length === 0
-              ? `<div class="admin-empty">No live rooms are open right now.</div>`
-              : `<div class="admin-table-wrap">
-                   <table class="admin-table">
-                     <thead>
-                       <tr>
-                         <th>Room</th>
-                         <th>Game</th>
-                         <th>Phase</th>
-                         <th>Round</th>
-                         <th>Players</th>
-                         <th>SSE</th>
-                         <th>Last Activity</th>
-                       </tr>
-                     </thead>
-                     <tbody>
-                       ${liveRooms
-                         .map(
-                           (r) => `
-                         <tr>
-                           <td><code class="admin-room-code">${esc(r.code)}</code></td>
-                           <td><span class="admin-game-cell">${esc(r.gameIcon)} <strong>${esc(r.gameTitle)}</strong></span></td>
-                           <td><span class="admin-phase-pill phase-${esc(r.phase)}">${esc(r.phase)}</span></td>
-                           <td>${r.round > 0 ? `#${r.round}` : "—"}</td>
-                           <td><strong>${r.playerCount}</strong> / ${r.maxPlayers} <span class="admin-muted">(${r.connectedCount} online)</span></td>
-                           <td>${r.sseCount}</td>
-                           <td class="admin-muted">${esc(fmtIdle(r.idleSeconds))}</td>
-                         </tr>
-                       `
-                         )
-                         .join("")}
-                     </tbody>
-                   </table>
-                 </div>`
-          }
-        </div>
+        ${renderLiveRoomsPanel(live)}
 
         <!-- Growth & Attribution Funnel -->
         ${renderGrowthFunnelPanel(d.growth)}
@@ -2528,7 +2581,7 @@
               </div>
             </div>
             <div class="admin-cap-list">
-              ${renderCapRow("Active Rooms", h.activeRooms || 0, lim.maxRooms || 2000)}
+              ${renderCapRow("Open Rooms, With Test Rooms", h.activeRooms || 0, lim.maxRooms || 2000)}
               ${renderCapRow("Global Live SSE Connections", h.activeSse || 0, lim.maxSseGlobal || 3000)}
               <div class="admin-cap-kv"><span>Default / Hard Max Players per Room</span><strong>${lim.defaultMaxPlayers || 40} / ${lim.maxPlayersPerRoom || 50}</strong></div>
               <div class="admin-cap-kv"><span>Max SSE per Room</span><strong>${fmtNum(lim.maxSsePerRoom || 120)}</strong></div>
@@ -3271,6 +3324,13 @@
     document.querySelectorAll("[data-growth-range]").forEach((btn) => {
       btn.addEventListener("click", () => {
         adminState.growthRange = Number(btn.dataset.growthRange) === 7 ? 7 : 30;
+        repaint();
+      });
+    });
+
+    document.querySelectorAll("[data-room-window]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        adminState.roomWindow = btn.dataset.roomWindow;
         repaint();
       });
     });
