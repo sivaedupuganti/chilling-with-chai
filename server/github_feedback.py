@@ -305,8 +305,11 @@ def _player_text(text: str) -> str:
 
 
 def _public_item(item: Dict) -> Dict:
-    """A stored suggestion without what only Admin may read."""
-    return {k: v for k, v in item.items() if k not in ("body", "context", "notes", "contact")}
+    """A suggestion as anyone may see it. One kept on the server has no link: its stored link holds the whole report."""
+    out = {k: v for k, v in item.items() if k not in ("body", "context", "notes", "contact")}
+    if str(out.get("id") or "").startswith("local-") and "url" in out:
+        out["url"] = ""
+    return out
 
 
 def clean_player_note(details: str, contact: str = "") -> Tuple[str, str, str]:
@@ -1765,7 +1768,7 @@ class GitHubFeedbackService:
                         "kind": issue.get("kind", "feature"),
                         "game": _feedback_game_name(issue.get("game") or ""),
                         "votes": int(issue.get("votes") or 1),
-                        "url": issue.get("url", ""),
+                        "url": _public_item(issue).get("url", ""),
                         "upvotedByMe": st.has_feedback_vote(issue["id"], client_id) if client_id else False,
                         "similarity": round(eff_score, 3),
                         "autoMatch": eff_score >= auto_threshold,
@@ -2148,7 +2151,7 @@ class GitHubFeedbackService:
             "action": "created",
             "syncedToGitHub": False,
             "githubNewIssueUrl": prefill_url,
-            "issue": saved,
+            "issue": {**_public_item(saved), "upvotedByMe": True},
             "message": "Sent! Thanks for helping improve Chilling with Chai.",
             **self.get_config_info(),
         }
