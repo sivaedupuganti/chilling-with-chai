@@ -45,7 +45,7 @@ THEMES: Dict[str, Dict[str, str]] = {
     "ocean": {"name": "Sky Teal", "accent": "#0284c7", "secondary": "#4f46e5", "cardBg": "#f0f9ff"},
 }
 
-TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "most-likely", "mind-dial", "hidden-artist", "custom-code")
+TEMPLATES = ("blank-slate", "prompt-vote", "trivia", "bubble-pop", "codenames", "starshot", "imposter", "most-likely", "keep-one", "mind-dial", "hidden-artist", "custom-code")
 
 SAME_ANSWER_TITLE = "Think Alike"
 SAME_ANSWER_TAGLINE = "Fill in the blank. Earn 1 point for each other player who matches your answer."
@@ -76,6 +76,7 @@ INITIAL_GAME_RANK_ORDER: List[Tuple[str, ...]] = [
     ("trivia-showdown", "trivia showdown"),
     ("quick-bluff", "quick bluff"),
     ("most-likely-to", "most likely to"),
+    ("keep-one", "keep one"),
     ("mind-dial", "mind dial"),
     ("hidden-artist", "hidden artist"),
 ]
@@ -649,6 +650,23 @@ def _default_games() -> List[Dict]:
         },
     }
 
+    keep_one_live = {
+        "id": "keep-one",
+        "slug": "keep-one",
+        "title": "Keep One",
+        "tagline": "Show two numbers, keep one in secret. The lowest number nobody else kept wins!",
+        "icon": "🃏",
+        "template": "keep-one",
+        "theme": "coral",
+        "minPlayers": 3,
+        "maxPlayers": 40,
+        "settings": {
+            "roundCount": 7,
+            "timerSeconds": 25,
+        },
+        "content": {},
+    }
+
     mind_dial_live = {
         "id": "mind-dial",
         "slug": "mind-dial",
@@ -701,6 +719,7 @@ def _default_games() -> List[Dict]:
         wrap(trivia_showdown_live, featured=True),
         wrap(quick_bluff_live, featured=True),
         wrap(most_likely_live, featured=True),
+        wrap(keep_one_live, featured=True),
         wrap(mind_dial_live, featured=True),
         wrap(hidden_artist_live, featured=True),
     ]

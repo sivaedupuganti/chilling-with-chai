@@ -1,0 +1,145 @@
+/* --- Keep One (.ko-*) --- */
+.ko-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: clamp(1.5rem, 4.2vw, 2.6rem);
+  text-align: center;
+}
+
+.ko-note {
+  margin: 0;
+  max-width: 640px;
+  text-align: center;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+.ko-hand {
+  width: 100%;
+  max-width: 420px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 8px;
+}
+
+.ko-card {
+  min-height: 56px;
+  border: 2px solid var(--primary-border);
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--ink);
+  font: 800 1.4rem var(--font-display);
+  cursor: pointer;
+}
+
+.ko-card.ko-picked {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary);
+}
+
+.ko-keep {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+}
+
+.ko-big {
+  width: 104px;
+  min-height: 128px;
+  font-size: 3rem;
+}
+
+.ko-table {
+  width: 100%;
+  max-width: 900px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.ko-seat {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px;
+  border: 1px solid var(--primary-border);
+  border-radius: 12px;
+}
+
+.ko-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.ko-shown {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+}
+
+.ko-shown b {
+  min-width: 34px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  text-align: center;
+  font-size: 1.15rem;
+}
+
+.ko-done {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.ko-results {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ko-bucket {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 2px solid var(--primary-border);
+  border-radius: 14px;
+}
+
+.ko-bucket.ko-won {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.ko-bucket.ko-canceled {
+  border-style: dashed;
+}
+
+.ko-number {
+  min-width: 48px;
+  font: 900 2rem var(--font-display);
+  text-align: center;
+}
+
+.ko-canceled .ko-number {
+  text-decoration: line-through;
+  color: var(--ink-soft);
+}
+
+.ko-verdict {
+  font-weight: 800;
+}
+
+.ko-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--ink-soft);
+}

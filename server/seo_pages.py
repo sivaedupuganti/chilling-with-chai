@@ -567,6 +567,45 @@ GAME_LANDING_PAGES: Dict[str, Dict[str, Any]] = {
         ],
         "occasions": ["holiday-party-games", "family-game-night", "indian-family-party-games"],
     },
+    "keep-one": {
+        "slug": "keep-one",
+        "gameId": "keep-one",
+        "icon": "🃏",
+        "title": "Keep One",
+        "seoTitle": "Play Keep One Online Free — Lowest Unique Number Party Game | Chilling with Chai",
+        "description": (
+            "Play Keep One free online! Show two numbers, secretly keep one, and win with the lowest "
+            "number nobody else kept. For 3 to 40 players on their phones."
+        ),
+        "tagline": "Show two numbers, keep one in secret. The lowest number nobody else kept wins.",
+        "players": "3–40 players",
+        "duration": "5–8 min",
+        "genre": "Number bluffing party game",
+        "badge": "Quick to learn",
+        "accent": "#e11d48",
+        "highlights": [
+            "Learn it in 20 seconds: the lowest number nobody else kept wins the round.",
+            "Everyone plays at once on their own phone, so big rooms stay fast.",
+            "The TV shows which numbers canceled each other out.",
+        ],
+        "rules": [
+            "Launch a free room on the TV and have at least 3 players join on their own phones.",
+            "Secretly pick two different numbers. The TV then shows everyone's two.",
+            "Secretly keep one of your two numbers.",
+            "The lowest number that nobody else kept earns +1. The most points after the last round wins.",
+        ],
+        "faqs": [
+            {
+                "q": "What happens when two players keep the same number?",
+                "a": "That number is canceled for both. If every kept number is canceled, nobody scores that round.",
+            },
+            {
+                "q": "How many players do you need for Keep One?",
+                "a": "Keep One works with 3 to 40 players, each on their own phone.",
+            },
+        ],
+        "occasions": ["family-game-night"],
+    },
 }
 
 RENAMED_GAME_SLUGS = {
@@ -689,6 +728,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             "hidden-artist",
             "quick-bluff",
             "most-likely-to",
+            "keep-one",
         ],
         "tips": [
             "Start with Think Alike or Flag Quest as an easy 5-minute warm-up everyone grasps immediately.",

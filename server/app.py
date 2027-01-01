@@ -28,7 +28,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from server import daily, geo, hidden_artist, insights as insights_mod, mind_dial, most_likely
+from server import daily, geo, hidden_artist, insights as insights_mod, keep_one, mind_dial, most_likely
 from server.identity import hide_keys, keys_from_ids
 from server.auth import (
     ADMIN_INVITE_CODE,
@@ -1589,6 +1589,12 @@ def handle_action(
             target = data.get("targetScore")
             if isinstance(target, int) and 3 <= target <= 1000:
                 room["settings"]["targetScore"] = target
+            if (
+                keep_one.is_keep_one(room)
+                and room["phase"] == Phases.LOBBY
+                and data.get("roundCount") in keep_one.ROUND_CHOICES
+            ):
+                room["settings"]["roundCount"] = int(data["roundCount"])
             if (
                 most_likely.is_most_likely(room)
                 and room["phase"] == Phases.LOBBY

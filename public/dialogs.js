@@ -140,6 +140,23 @@ const GAME_RULES_CATALOG = [
     ],
   },
   {
+    key: "keep-one",
+    match: (id, tpl) => id === "keep-one" || tpl === "keep-one",
+    icon: "🃏",
+    badgeClass: "badge-coral",
+    title: "Keep One",
+    summary: "Show two numbers, then secretly keep one. The lowest number that nobody else kept scores +1.",
+    details: [
+      "<strong>Show two:</strong> Everyone picks two numbers in secret, then the TV shows them all.",
+      "<strong>Keep one:</strong> Secretly keep one of your two. A number kept by two or more players is canceled.",
+      "<strong>Scoring:</strong> The lowest number left wins <strong>+1</strong>. The most points after the last round wins.",
+    ],
+    host: [
+      "Pick the number of rounds and the timer in the lobby.",
+      "Show the cards or reveal early when everyone is ready.",
+    ],
+  },
+  {
     key: "most-likely-to",
     match: (id, tpl) => id === "most-likely-to" || tpl === "most-likely",
     icon: "🏆",

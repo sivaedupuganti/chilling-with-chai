@@ -21,7 +21,7 @@ function renderCueCard(prompt, previewWord = "") {
 function renderLeaderboard(room) {
   const topScore = room.players.length ? room.players[0].score : 0;
   const isLightning = room.template === "trivia" && Boolean(room.settings?.lightningMode);
-  const target = room.template === "most-likely" ? room.round || 1 : room.template === "mind-dial" ? Math.max(8, topScore) : room.template === "hidden-artist" ? Math.max(10, topScore) : isLightning ? Math.max(10, topScore) : (room.settings.targetScore || 25);
+  const target = room.template === "most-likely" ? room.round || 1 : room.template === "keep-one" ? Math.max(3, topScore) : room.template === "mind-dial" ? Math.max(8, topScore) : room.template === "hidden-artist" ? Math.max(10, topScore) : isLightning ? Math.max(10, topScore) : (room.settings.targetScore || 25);
   return `
     ${renderTeamScoreBanner(room)}
     <div class="leaderboard">
@@ -345,6 +345,8 @@ function renderLobbySettings(room, isTriviaModeSwitch, isTeamBlitz) {
              </div>`
           : room.template === "most-likely"
           ? renderMostLikelyRounds(room)
+          : room.template === "keep-one"
+          ? renderKeepOneRounds(room)
           : room.template === "mind-dial"
           ? renderMindDialSettings(room)
           : room.template === "hidden-artist"
@@ -1034,6 +1036,7 @@ function bindRoomEvents(phase) {
   }
 
   if (state.room?.template === "most-likely") bindMostLikelyEvents(state.room);
+  if (state.room?.template === "keep-one" && (phase === "writing" || phase === "voting")) bindKeepOneEvents();
 
   if (phase === "voting") {
     document.querySelectorAll("[data-vote-id]").forEach((btn) => {

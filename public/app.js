@@ -267,6 +267,7 @@ function renderView(root) {
       return;
     }
     if (state.room.template === "most-likely" && phase !== "lobby") root.innerHTML = renderMostLikelyPlay(state.room);
+    else if (state.room.template === "keep-one" && phase !== "lobby") root.innerHTML = renderKeepOnePlay(state.room);
     else if (phase === "lobby") root.innerHTML = renderLobby(state.room);
     else if (phase === "writing") root.innerHTML = renderWriting(state.room);
     else if (phase === "voting") root.innerHTML = renderVoting(state.room);

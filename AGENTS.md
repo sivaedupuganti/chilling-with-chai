@@ -16,6 +16,7 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
   - `telugu-codenames` (`codenames`) — `server/telugu_words.py`, `server/telugu_clues.py`, `server/game_logic.py`
   - `imposter-word` (`imposter`) — `server/imposter_bank.py`, `server/game_logic.py`
   - `most-likely-to` (`most-likely`) — `server/most_likely.py`, `server/most_likely_bank.py`, `public/most-likely.js`
+  - `keep-one` (`keep-one`) — `server/keep_one.py`, `public/keep-one.js`
   - `mind-dial` (`mind-dial`) — `server/mind_dial.py`, `server/mind_dial_bank.py`, `public/mind-dial.js`
   - *(Unpublished Staging game: `bubble-hop` / `bubble-pop` — `public/bubble-hop.js`)*
 
@@ -26,6 +27,7 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
    - `melody-movie-maestro`: `audioUrl` is sent **ONLY** to the Host (`viewer_id == room["hostId"]`); non-hosts must receive `""`.
    - `quick-bluff`: during `voting`, `playerId` must be `""` and `votes` must be `0`; self-votes must be rejected.
    - `most-likely-to`: send only vote totals, never who voted for whom, also after the reveal; other players' `score` and `lastDelta` are `0` until the game is finished, because a new point gives a vote away.
+   - `keep-one`: while picking, a player's two cards go only to that player; while keeping, the kept card goes only to its player.
    - `mind-dial`: before the reveal, `secretTarget` goes **ONLY** to the clue giver, and nobody receives another player's dial.
    - `codenames`: Operatives & TV Displays must receive `viewerCanSeeKey: false`, `hints: []`, `hintsLeft: 0`, and `role: "hidden"` for every unrevealed card; hints must never target the unrevealed assassin.
 2. **Theme & Accessibility:** Any UI/CSS change must remain readable with high contrast in **both** light mode and dark mode (`html[data-theme="dark"]`).

@@ -432,12 +432,14 @@ function updateTopbar() {
         const turn = `Turn ${round}/${totalTurns}`;
         label = `Round ${cycle} · ${turn}`;
         compact = `R${cycle} ${turn}`;
-      } else if (template === "most-likely" || template === "mind-dial" || template === "hidden-artist") {
+      } else if (template === "most-likely" || template === "keep-one" || template === "mind-dial" || template === "hidden-artist") {
         const defaultCount =
           template === "hidden-artist"
             ? state.room.hiddenArtist?.totalRounds || Math.max(1, state.room.players.length)
             : template === "most-likely"
             ? 10
+            : template === "keep-one"
+            ? 7
             : 8;
         const count = Math.max(round, settings.roundCount || defaultCount);
         label += ` of ${count}`;

@@ -19,7 +19,7 @@ Play live at **[chillinwithchai.fun](https://chillinwithchai.fun)**.
 
 ## Built-In Arcade Games
 
-All **11 published games** support **up to 40 simultaneous players** and are ranked daily on the Arcade Hub based on live room activity:
+All **13 published games** support **up to 40 simultaneous players** and are ranked daily on the Arcade Hub based on live room activity:
 
 | Game | Mode | Players | Bank Size | Description |
 | --- | --- | :---: | :---: | --- |
@@ -32,6 +32,7 @@ All **11 published games** support **up to 40 simultaneous players** and are ran
 | **🏁 Flag Quest** | World Flag Trivia (`trivia`) | 1–40 | **155** country flags | Identify flags from 155 countries around the globe — `+3` for every right answer and `0` for wrong (lose nothing!). |
 | **🎭 Quick Bluff** | Prompt & Vote (`prompt-vote`) | 3–40 | **12** prompts | Secretly write the funniest answer to a party prompt, then vote anonymously for your favorite (`+2` per vote received). |
 | **🏆 Most Likely To** | Secret Vote (`most-likely`) | 3–40 | **178** questions | Secretly pick the player each kind, kid-safe question fits best. Picking the most-voted player earns `+1`, and everyone takes home friendly titles. Players can check their own pick while voting. The room sees only totals. |
+| **🃏 Keep One** | Lowest Unique Number (`keep-one`) | 3–40 | Numbers 1–20 | Show two numbers, then secretly keep one. The lowest number nobody else kept earns `+1`. |
 | **🎯 Mind Dial** | Guess the Spot (`mind-dial`) | 2–40 | **170** cards | One player sees a secret spot between two opposites and gives a clue. Everyone else turns a dial on their phone: bullseye `+4`, close `+3`, near `+2`, and the clue giver earns the average. Free-for-all or 2 teams. |
 
 > **Staging (unpublished):** **🫧 Bubble Hop** (`bubble-pop`) is currently moved to staging (`published: false`) and hidden from the live Arcade Hub.

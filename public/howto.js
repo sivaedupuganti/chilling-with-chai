@@ -83,6 +83,11 @@ function howtoSteps(key, gameId = "") {
       [tv(chip(20, 30, 74, "“Summer”") + chip(106, 30, 74, "“Sweet”") + chip(63, 60, 74, "“Yellow”", "primary")), "Take turns giving a one-word clue."],
       [phone(text(100, 22, "Who is faking?", "soft") + howtoChoices(["Maya", "Ravi", "Asha"], 2)), "Vote. A caught Imposter gets one guess."],
     ],
+    "keep-one": () => [
+      [phone(text(100, 22, "Pick two cards", "soft", 9) + howtoChoices(["2", "5"], 0)), "Secretly pick two numbers."],
+      [tv(chip(30, 26, 140, "Maya  2 and 5", "card", 24) + chip(30, 56, 140, "Ravi  1 and 2", "card", 24)), "The TV shows everyone's two cards."],
+      [tv(chip(40, 26, 120, "2 canceled", "coral", 24) + chip(40, 56, 120, "5 wins +1", "gold", 24)), "Keep one. The lowest number nobody else kept wins."],
+    ],
     "most-likely-to": () => [
       [tv(text(100, 44, "Most likely to", "soft", 12) + text(100, 66, "sleep through a party?", "ink", 13)), "Read the question together."],
       [phone(text(100, 22, "Pick one", "soft") + howtoChoices(["Maya", "Ravi", "Asha"], 0)), "Secretly pick who fits best, even yourself."],

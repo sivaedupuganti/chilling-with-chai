@@ -65,6 +65,13 @@ function getWinnerCardSummary(room) {
       : "Nobody scored this time, but there are titles for all";
   }
 
+  if (room.template === "keep-one") {
+    const rounds = Number(room.round || 1);
+    const topScore = room.winners?.[0]?.score || 0;
+    if (!topScore) winnerHeading = "Nobody scored!";
+    funStat = `Kept the lowest unique number in ${topScore} of ${rounds} ${rounds === 1 ? "round" : "rounds"}`;
+  }
+
   if (room.template === "codenames") {
     winnerHeading = `${room.codenames?.winner === "blue" ? "Blue" : "Red"} Team Wins!`;
     funStat = codenamesWinnerLine(room);

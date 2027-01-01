@@ -42,6 +42,7 @@ KNOWN_GAME_SLUGS: Set[str] = {
     "telugu-code-rush",
     "imposter-word",
     "most-likely-to",
+    "keep-one",
     "mind-dial",
     "hidden-artist",
     "bubble-hop",

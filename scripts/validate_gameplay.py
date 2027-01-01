@@ -66,6 +66,7 @@ PUBLISHED_EXPECTED_GAMES = [
     "telugu-codenames",
     "imposter-word",
     "most-likely-to",
+    "keep-one",
     "mind-dial",
     "hidden-artist",
 ]
@@ -2035,6 +2036,103 @@ def validate_mind_dial(client: ArcadeClient, report: ValidationReport, timeout: 
 # ---------------------------------------------------------------------------
 
 
+def validate_keep_one(client: ArcadeClient, report: ValidationReport, timeout: float, verbose: bool) -> None:
+    gid = "keep-one"
+    sess = RoomSession(client, report, gid, timeout)
+    ids: List[str] = []
+    tv = ""
+
+    def seat(room: Dict[str, Any], player: str) -> Dict[str, Any]:
+        return next(s for s in room["keepOne"]["players"] if s["id"] == player)
+
+    def play_round(shown: Dict[str, str], kept: Dict[str, str], round_no: int, phase: str) -> Dict[str, Any]:
+        sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "writing" and rm["round"] == round_no, desc=f"round {round_no}")
+        order = list(shown)
+        for cid in order[:-1]:
+            st, _ = sess.act(cid, "submit_answer", answer=shown[cid])
+            require(st == 200, f"pick failed: {st}")
+        for viewer in order + [tv]:
+            state = sess.state(viewer)
+            for other in order:
+                if other != viewer:
+                    require(seat(state, other)["shownCards"] == [], f"LEAKED {other}'s cards to {viewer} while picking")
+                    p = next(p for p in state["players"] if p["id"] == other)
+                    require(not p["answer"], f"LEAKED {other}'s answer to {viewer} while picking")
+        sess.act(order[-1], "submit_answer", answer=shown[order[-1]])
+        sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "voting" and rm["round"] == round_no, desc="cards shown")
+        for cid in order[:-1]:
+            st, _ = sess.act(cid, "submit_vote", entryId=kept[cid])
+            require(st == 200, f"keep failed: {st}")
+        for viewer in order + [tv]:
+            state = sess.state(viewer)
+            for other in order:
+                require(len(seat(state, other)["shownCards"]) == 2, f"{viewer} cannot see {other}'s shown cards")
+                if other != viewer:
+                    require(seat(state, other)["keptCard"] is None, f"LEAKED {other}'s kept card to {viewer}")
+            require(state["keepOne"]["result"] is None, f"LEAKED the result to {viewer}")
+        sess.act(order[-1], "submit_vote", entryId=kept[order[-1]])
+        return sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == phase and rm["round"] == round_no, desc=f"{phase} {round_no}")
+
+    try:
+        def step_setup_and_guards() -> str:
+            nonlocal tv
+            h, code = sess.create("h1", "QA-Keep1")
+            ids.append(h)
+            ids.append(sess.join("p2", "QA-Keep2"))
+            st, _ = sess.act(h, "start_game")
+            if st == 200:  # Staging fills up with simulated players
+                sess.act(h, "reset_game")
+                for p in sess.state(h)["players"]:
+                    if p["id"] not in ids:
+                        sess.act(h, "kick_player", playerId=p["id"])
+            else:
+                require(st == 400, f"start with 2 players returned {st}")
+            ids.append(sess.join("p3", "QA-Keep3"))
+            tv = sess.join_display()
+            sess.connect_sse(ids + [tv])
+            for action in ("start_game", "update_settings", "reset_game"):
+                st, _ = sess.act(ids[1], action, roundCount=5)
+                require(st == 403, f"non-host {action} should return 403, got {st}")
+            st, _ = sess.act(h, "update_settings", roundCount=5, timerSeconds=0)
+            require(st == 200 and sess.state(h)["settings"]["roundCount"] == 5, "roundCount was not saved")
+            return f"room={code}, 3 players + TV, 3-player minimum & host guards OK"
+
+        def step_full_game() -> str:
+            h, p2, p3 = ids
+            sess.act(h, "start_game")
+            start = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "writing", desc="start")
+            require(start["keepOne"]["handSize"] == 8, f"hand size: {start['keepOne']['handSize']}")
+            for bad in ("1,1", "0,2", "1,9", "1", "a,b"):
+                sess.act(p2, "submit_answer", answer=bad)
+            require(not any(p["locked"] for p in sess.state(h)["players"]), "An invalid pick was accepted")
+            st, _ = sess.act(p2, "reveal_now")
+            require(st == 403, f"non-host reveal_now should return 403, got {st}")
+            one = play_round({h: "1,5", p2: "1,2", p3: "2,3"}, {h: "5", p2: "1", p3: "3"}, 1, "scored")
+            require(one["keepOne"]["result"]["winnerId"] == p2, f"winner mismatch: {one['keepOne']['result']}")
+            for number in (2, 3, 4, 5):
+                st, _ = sess.act(p2, "next_round")
+                require(st == 403, f"non-host next_round should return 403, got {st}")
+                sess.act(h, "next_round")
+                out = play_round({h: "1,5", p2: "1,2", p3: "2,3"}, {h: "5", p2: "2", p3: "2"}, number, "reveal" if number == 5 else "scored")
+                require(out["keepOne"]["result"]["winnerId"] == h, "two equal cards should cancel")
+            st, _ = sess.act(p2, "lock_scores")
+            require(st == 403, f"non-host lock_scores should return 403, got {st}")
+            sess.act(h, "lock_scores")
+            fin = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "finished", desc="finish")
+            scores = {p["id"]: p["score"] for p in fin["players"]}
+            require(scores == {h: 4, p2: 1, p3: 0}, f"Final scores mismatch: {scores}")
+            require([w["id"] for w in fin["winners"]] == [h], f"Winners mismatch: {fin['winners']}")
+            sess.act(h, "reset_game")
+            again = sess.sse[tv].wait_for(lambda rm, _e: rm["phase"] == "lobby", desc="reset")
+            require(again["round"] == 0 and again["keepOne"]["result"] is None, "reset kept the last game")
+            return "two cards hidden, kept card hidden, collisions, finish & reset OK"
+
+        run_check(report, gid, "room setup, minimum players & host guards", step_setup_and_guards, verbose)
+        run_check(report, gid, "secret picks, collisions, scoring & finish", step_full_game, verbose)
+    finally:
+        sess.cleanup()
+
+
 def validate_most_likely(client: ArcadeClient, report: ValidationReport, timeout: float, verbose: bool) -> None:
     gid = "most-likely-to"
     sess = RoomSession(client, report, gid, timeout)
@@ -2417,6 +2515,7 @@ GAME_VALIDATORS: Dict[str, Tuple[str, Callable[[ArcadeClient, ValidationReport, 
     "telugu-codenames": ("codenames", lambda c, r, t, v: validate_codenames(c, r, "telugu-codenames", t, v)),
     "imposter-word": ("imposter", validate_imposter_word),
     "most-likely-to": ("most-likely", validate_most_likely),
+    "keep-one": ("keep-one", validate_keep_one),
     "mind-dial": ("mind-dial", validate_mind_dial),
     "hidden-artist": ("hidden-artist", validate_hidden_artist),
     "bubble-hop": ("bubble-pop", validate_bubble_hop),
