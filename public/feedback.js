@@ -12,6 +12,7 @@
     submitting: false,
     result: null, // { action, autoUpvoted, issue, message }
     lastSubmittedPayload: null,
+    askedAbout: "", // the note for which the player was shown a match on sending
     liveGameNotice: "",
     // Open requests board state (/feedback)
     issues: [],
@@ -293,6 +294,7 @@
       return;
     }
     similarDebounceTimer = setTimeout(async () => {
+      if (fbState.askedAbout && fbState.askedAbout === fbState.message) return;
       const reqId = ++lastSimilarReqId;
       fbState.similarLoading = true;
       const qs = new URLSearchParams({
@@ -304,7 +306,7 @@
       });
       try {
         const { ok, data } = await apiJson(`/api/feedback/similar?${qs.toString()}`);
-        if (reqId !== lastSimilarReqId) return;
+        if (reqId !== lastSimilarReqId || (fbState.askedAbout && fbState.askedAbout === fbState.message)) return;
         fbState.similarMatches = ok && Array.isArray(data?.matches) ? data.matches : [];
       } catch {
         if (reqId !== lastSimilarReqId) return;
@@ -325,8 +327,8 @@
         <div class="fb-similar-head">
           <span>${
             hasAuto
-              ? "👍 Already requested — tap Upvote instead of adding a duplicate"
-              : "💡 Related open requests — tap to upvote instead"
+              ? "Same as this? Upvote it. If not, send yours as a new request."
+              : "Similar open requests"
           }</span>
         </div>
         <div class="fb-similar-list">
@@ -360,17 +362,6 @@
       slot.dataset.renderedHtml = nextHtml;
       slot.innerHTML = nextHtml;
       bindSimilarUpvoteButtons(slot, isHubView);
-    }
-    const btn = document.getElementById(`fb-submit-btn-${prefix}`);
-    if (btn && !fbState.submitting) {
-      const hasAuto = fbState.similarMatches.some((m) => m.autoMatch);
-      const isBug = fbState.kind === "bug";
-      const nextLabel = hasAuto
-        ? "👍 Upvote Matching Ask"
-        : isBug
-        ? "Send Bug"
-        : "Send Idea";
-      if (btn.textContent !== nextLabel) btn.textContent = nextLabel;
     }
   }
 
@@ -490,7 +481,6 @@
     }
 
     const isBug = fbState.kind === "bug";
-    const hasAuto = fbState.similarMatches.some((m) => m.autoMatch);
 
     return `
       <form id="fb-form-${prefix}" class="fb-form fb-form-minimal">
@@ -532,13 +522,10 @@
         />
 
         <div class="fb-submit-row">
-          <span class="fb-auto-hint">Similar asks auto-upvote</span>
-          <button id="fb-submit-btn-${prefix}" type="submit" class="btn ${isBug ? "btn-primary" : "btn-gold"} btn-sm fb-submit-btn" ${fbState.submitting ? "disabled" : ""}>
+          <button id="fb-submit-btn-${prefix}" type="submit" class="btn btn-gold fb-submit-btn" ${fbState.submitting ? "disabled" : ""}>
             ${
               fbState.submitting
                 ? "Sending…"
-                : hasAuto
-                ? "👍 Upvote Matching Ask"
                 : isBug
                 ? "Send Bug"
                 : "Send Idea"
@@ -615,7 +602,7 @@
                  <strong>No matching requests yet</strong>
                  <p>${
                    fbState.browseQuery || fbState.browseFilter !== "all"
-                     ? "Try clearing your filter, or add your idea on the left!"
+                     ? "Try clearing your filter, or send yours as a new one."
                      : "Be the first to suggest a new game, feature, or bug fix!"
                  }</p>
                </div>`
@@ -731,7 +718,7 @@
             <span class="hero-badge">Community Roadmap</span>
             <h1>Help Me Improve</h1>
             <p class="fb-hub-sub">
-              Got a new game idea, feature request, or bug? Drop a quick note — similar requests get upvoted automatically.
+              Got an idea for a game, or found a bug? Write a short note and send it.
             </p>
           </div>
           <div class="fb-hub-header-right">
@@ -748,7 +735,6 @@
             <div class="panel-card fb-hub-card">
               <div class="fb-card-head">
                 <h2>Share an Idea or Bug</h2>
-                <span class="fb-auto-pill">Auto-upvotes matches</span>
               </div>
               ${renderReportFormHtml("hub", true)}
             </div>
@@ -807,11 +793,10 @@
     refreshVisibleSurfaces(false);
 
     try {
-      const { details } = splitMessageIntoTitleAndDetails(fbState.message);
       const payload = {
         issueId,
         clientId: getClientId(),
-        details: fromSimilar ? details : "",
+        details: fromSimilar ? fbState.message.trim() : "",
         context: fromSimilar ? collectSelectedContext() : undefined,
       };
       const { ok, data } = await apiJson("/api/feedback/upvote", {
@@ -863,7 +848,9 @@
           details,
           clientId: getClientId(),
           context: collectSelectedContext(),
-          forceNew: false,
+          // The player has seen the match and still presses Send: it is a new request.
+          forceNew: fbState.askedAbout === fbState.message || fbState.similarMatches.some((m) => m.autoMatch),
+          askFirst: true,
           website: hpVal,
         };
 
@@ -883,6 +870,10 @@
       });
       if (!ok) {
         showToast(data.error || "Could not submit right now.", true);
+      } else if (data.action === "similar_found" && data.match) {
+        fbState.askedAbout = fbState.message;
+        fbState.similarMatches = [data.match];
+        showToast("Not sent yet. Is it the same as the open request shown?");
       } else {
         fbState.result = data;
         if (data.issue) {

@@ -2,6 +2,20 @@
    Seamless In-Game Feedback Drawer & GitHub Issues Hub
    ========================================================= */
 
+/* Browsers give buttons their own font. These use the site's. */
+.fb-hub-view button,
+.fb-drawer-wrap button {
+  font-family: var(--font-body);
+}
+
+/* The deep tones are for light backgrounds. As text in the dark theme they are under 4.5 to 1. */
+html[data-theme="dark"] .fb-hub-view,
+html[data-theme="dark"] .fb-drawer-wrap {
+  --coral-deep: var(--coral);
+  --gold-deep: var(--gold);
+  --teal-deep: var(--teal);
+}
+
 .nav-count-badge {
   display: inline-flex;
   align-items: center;
@@ -19,6 +33,20 @@
 
 .nav-pill.is-active {
   box-shadow: 0 0 0 2px var(--primary-border);
+}
+
+/* On this page the button leads nowhere, and without it the top bar fits one row on a phone. */
+@media (max-width: 640px) {
+  #btn-nav-feedback.is-active {
+    display: none;
+  }
+}
+
+@media (min-width: 375px) and (max-width: 640px) {
+  .topbar-right:has(> #btn-nav-feedback.is-active) {
+    flex: none;
+    flex-wrap: nowrap;
+  }
 }
 
 .icon-btn-feedback {
@@ -242,6 +270,7 @@
 }
 
 .fb-seg-btn {
+  min-height: 44px;
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
@@ -364,8 +393,10 @@
   color: var(--ink);
   text-decoration: none;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 
 .fb-similar-title:hover {
@@ -374,6 +405,7 @@
 }
 
 .fb-mini-upvote {
+  min-height: 44px;
   appearance: none;
   border: 1px solid var(--primary-border);
   background: var(--surface);
@@ -391,6 +423,10 @@
 .fb-mini-upvote:hover {
   background: var(--primary);
   color: #fff;
+}
+
+html[data-theme="dark"] .fb-mini-upvote:not(.is-voted):hover {
+  background: #4f46e5;
 }
 
 .fb-mini-upvote.is-voted {
@@ -563,20 +599,11 @@
 
 .fb-submit-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
   padding-top: 2px;
 }
 
-.fb-auto-hint {
-  font-size: 0.74rem;
-  color: var(--text-muted);
-}
-
 .fb-submit-btn {
-  min-width: 140px;
+  flex: 1;
 }
 
 /* --- Result Confirmation Card --- */
@@ -697,7 +724,6 @@
 /* --- Full Feedback Hub View (/feedback) --- */
 .fb-hub-view {
   width: 100%;
-  max-width: 1120px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -778,10 +804,12 @@
 
 @media (max-width: 880px) {
   .fb-hub-grid {
-    grid-template-columns: 1fr;
+    /* Not 1fr: it would grow to fit a long web address in a request (issue #279). */
+    grid-template-columns: minmax(0, 1fr);
   }
-  .fb-hub-header-right {
-    align-items: flex-start;
+  /* The filters of the list show the same numbers. Here they would push the send button off the first screen. */
+  .fb-hub-stats {
+    display: none;
   }
 }
 
@@ -805,16 +833,6 @@
   font-size: 1.08rem;
   font-weight: 800;
   color: var(--ink);
-}
-
-.fb-auto-pill {
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--teal-soft);
-  color: var(--teal-deep);
-  border: 1px solid var(--teal-border);
 }
 
 .fb-board-hint {
@@ -843,6 +861,7 @@
 }
 
 .fb-pill-filter {
+  min-height: 36px;
   appearance: none;
   border: 1px solid var(--border);
   background: var(--surface-elevated);
@@ -975,6 +994,7 @@
 
 .fb-issue-body {
   min-width: 0;
+  overflow-wrap: anywhere;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1479,10 +1499,10 @@
   border: none;
   background: var(--surface-inset);
   color: var(--ink-soft);
-  width: 18px;
-  height: 18px;
+  width: 30px;
+  height: 30px;
   border-radius: 999px;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   line-height: 1;
   font-weight: 700;
   display: inline-flex;

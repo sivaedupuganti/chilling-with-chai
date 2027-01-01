@@ -11,7 +11,7 @@ Play live at **[chillinwithchai.fun](https://chillinwithchai.fun)**.
 - **Auto spell-check built in**: Both **Think Alike** and **Shooting Stars** automatically fix typos and match spelling variants while protecting distinct valid words.
 - **Releases run on GitHub, without downtime**: One locked release at a time is tried on Staging, the owner approves it, and GitHub releases the same build with a Blue/Green switch. Per-room snapshots, silent SSE reconnects and a ~2-second rollback keep active games alive across updates.
 - **Owner Admin & Issue Triage**: Single owner-only dashboard on Production (`/admin`) with real-time analytics, GitHub issue priority triage (`P0`/`P1`/`prioritized`), and what is on Staging, waiting for approval or live.
-- **Built-in player feedback**: Tap **Help improve** in the top bar anytime mid-game to suggest features or report bugs straight to GitHub Issues — similar asks auto-upvote without interrupting your round.
+- **Built-in player feedback**: Tap **Help improve** in the top bar anytime mid-game to suggest features or report bugs straight to GitHub Issues — without interrupting your round. If an open request looks the same, you can upvote it or send yours as a new one.
 
 **Documentation:** [Design & Architecture](./docs/DESIGN.md) · [Contributing Guide](./CONTRIBUTING.md) · [Join with Your Agent](./docs/JOIN_WITH_AGENTS.md) · [Security](./SECURITY.md) · [Release Process](./docs/RELEASE_PROCESS.md) · [Agent Rules](./AGENTS.md)
 
@@ -180,7 +180,7 @@ curl -s https://chillinwithchai.fun/api/health | python3 -m json.tool
 
 Players can open the **Help Me Improve** drawer from the top bar without leaving their room or interrupting live SSE game updates:
 
-- **Duplicate detection & auto-upvote**: Matches paraphrased asks deterministically (with optional Gemini semantic matching) and upvotes existing open issues automatically.
+- **Duplicate detection**: Matches paraphrased asks deterministically (with optional Gemini semantic matching). The player chooses between upvoting the open issue, which keeps their words as a comment, and sending a new one.
 - **Privacy-first context chips**: Players choose exactly which context fields to attach; deselected fields are omitted and tokens/secrets are scrubbed before posting.
 - **Kid-safe & anti-spam guards**: Validates submissions and falls back gracefully with a pre-filled GitHub New Issue link when `GITHUB_TOKEN` is unset.
 

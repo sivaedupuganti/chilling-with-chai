@@ -571,6 +571,14 @@ def update_body_vote_count(body: str, new_votes: int) -> str:
     return text
 
 
+def _plain_text(text: str) -> str:
+    """Markdown as one line of plain text, for lists that do not render Markdown."""
+    out = re.sub(r"^\s*(?:#{1,6}|[-*+]|>)\s+", "", text, flags=re.M)
+    out = re.sub(r"!?\[([^\]]*)\]\([^)\s]*\)", r"\1", out)
+    out = out.replace("**", "").replace("`", "")
+    return re.sub(r"\s+", " ", out).strip()
+
+
 def extract_clean_summary(body: str) -> str:
     """Extract a concise human-readable description from a GitHub issue body."""
     text = str(body or "")
@@ -581,8 +589,9 @@ def extract_clean_summary(body: str) -> str:
         snippet = m.group(1).strip()
     else:
         snippet = text.split("\n### ")[0].strip()
-    snippet = re.sub(r"\*\*Type:\*\*.*?\n", "", snippet)
-    snippet = re.sub(r"\s+", " ", snippet).strip()
+    snippet = re.sub(r"\*\*Type:\*\*.*?(?:\n|$)", "", snippet)
+    snippet = re.sub(r"^👍 \*\*Player Votes:\*\* \d+[ \t]*$", "", snippet, flags=re.M)
+    snippet = _plain_text(snippet)
     if snippet.lower() == "_no additional description provided._":
         return ""
     return snippet[:260]
@@ -2060,7 +2069,13 @@ class GitHubFeedbackService:
         force_new: bool = False,
         honeypot: str = "",
         actor_key: str = "",
+        ask_first: bool = False,
     ) -> Tuple[int, Dict[str, Any]]:
+        """Send a note as a new issue.
+
+        When an open one looks the same, `ask_first` returns it as "similar_found" and changes
+        nothing, so the player chooses. Without it (pages loaded before this existed), it is upvoted.
+        """
         # Silent bot honeypot check
         if str(honeypot or "").strip():
             return 400, {"error": "Submission blocked by spam protection."}
@@ -2111,6 +2126,8 @@ class GitHubFeedbackService:
         )
         if not force_new and deterministic_matches and deterministic_matches[0].get("autoMatch"):
             best = deterministic_matches[0]
+            if ask_first:
+                return 200, {"action": "similar_found", "match": best}
             status, up_resp = self.upvote_issue(
                 issue_id=best["id"],
                 client_id=client_id,
@@ -2145,7 +2162,21 @@ class GitHubFeedbackService:
             if not ai_eval.get("relevant", True):
                 reason = ai_eval.get("reason") or "Please share a genuine bug report or feature idea related to Chilling with Chai."
                 return 400, {"error": reason}
-            if not force_new and ai_eval.get("matchedId"):
+            if not force_new and ask_first and ai_eval.get("matchedId"):
+                matched = next((i for i in same_kind_cands if i.get("id") == ai_eval["matchedId"]), None)
+                if matched:
+                    return 200, {
+                        "action": "similar_found",
+                        "match": {
+                            "id": matched["id"],
+                            "title": matched["title"],
+                            "kind": matched.get("kind", "feature"),
+                            "votes": int(matched.get("votes") or 1),
+                            "upvotedByMe": st.has_feedback_vote(matched["id"], client_id) if client_id else False,
+                            "autoMatch": True,
+                        },
+                    }
+            elif not force_new and ai_eval.get("matchedId"):
                 status, up_resp = self.upvote_issue(
                     issue_id=ai_eval["matchedId"],
                     client_id=client_id,
