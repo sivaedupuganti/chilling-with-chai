@@ -171,6 +171,45 @@ class TestFullCheckTiming(PendingCase):
 real = support.normalize_pr
 
 
+class TestAnsweredRework(PendingCase):
+    def setUp(self):
+        super().setUp()
+        self.svc.issues = {1: make_issue(1, "P1", "claimed:dev-a")}
+        self.svc.prs = {9: make_pr(9, body="Fixes #1", author="dev-a", association="NONE")}
+        fork = patch.object(support, "normalize_pr", lambda raw, repo: {**real(raw, repo), "sameRepo": False})
+        fork.start()
+        self.addCleanup(fork.stop)
+        self.run_as(MAINTAINER, "record-check", "--pr", "9", "--commit", SHA_A, "--result", "rework",
+                    "--body", "The second point of the issue is missing")
+
+    def sent_back(self):
+        self.page()
+        return pending_work.REWORK_LABEL in pending_work._labels(pending_work._pr(REPO, 9))
+
+    def answer(self, login):
+        self.run_as(login, "answer-review", "--pr", "9", "--body", "Added the second point")
+
+    def test_it_takes_both_a_new_commit_and_the_authors_answer(self):
+        self.answer("dev-a")
+        self.assertTrue(self.sent_back())  # no new commit
+        self.svc.comments[9].pop()
+        self.svc.prs[9]["headSha"] = SHA_B
+        self.assertTrue(self.sent_back())  # no answer
+        self.answer("dev-b")
+        self.assertTrue(self.sent_back())  # not the author
+        self.answer("dev-a")
+        self.assertFalse(self.sent_back())
+        self.assertEqual(self.plan(), [(9, "read-only")])
+
+    def test_an_answer_from_before_the_latest_check_does_not_count(self):
+        self.svc.prs[9]["headSha"] = SHA_B
+        self.answer("dev-a")
+        self.run_as(MAINTAINER, "record-check", "--pr", "9", "--commit", SHA_B, "--result", "rework",
+                    "--body", "The second point is still missing")
+        self.svc.prs[9]["headSha"] = "c" * 40
+        self.assertTrue(self.sent_back())
+
+
 class TestPage(PendingCase):
     def test_lists_only_what_waits(self):
         self.svc.issues = {

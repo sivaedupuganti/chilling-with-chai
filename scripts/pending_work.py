@@ -232,6 +232,30 @@ def mark_rule_changes(repo: str, prs: Sequence[Dict[str, Any]]) -> List[str]:
     return log
 
 
+def fixed_and_answered(pr: Dict[str, Any], comments: Sequence[Dict[str, Any]]) -> bool:
+    """The full check sent it back, there is a newer commit, and the author answered after that check."""
+    author, sent_back, answered = pr["author"]["login"].lower(), "", False
+    for comment in sorted(comments, key=lambda c: int(c["id"])):
+        body = str(comment.get("body") or "")
+        if (check := _CHECK_RE.match(body)) and _can_write(comment):
+            sent_back, answered = check.group(2) if check.group(1) == "rework" else "", False
+        elif _ANSWER_RE.match(body) and _login(comment) == author:
+            answered = True
+    return bool(sent_back) and answered and sent_back != pr["headSha"]
+
+
+def clear_answered_rework(repo: str, prs: Sequence[Dict[str, Any]]) -> List[str]:
+    """Authors from a fork can't remove the label, so it comes off here once they fixed their PR and answered."""
+    log = []
+    for pr in prs:
+        if pr["sameRepo"] or REWORK_LABEL not in _labels(pr):
+            continue
+        if fixed_and_answered(pr, support.list_comments(repo, pr["number"])):
+            support.remove_label(repo, pr["number"], REWORK_LABEL)
+            log.append(f"Ready to check again: #{pr['number']}")
+    return log
+
+
 def plan_checks(repo: str) -> List[Dict[str, Any]]:
     """For our own checker: the PRs to check now, and the ones that passed and wait for a merge."""
     plan = []
@@ -404,7 +428,7 @@ def render_page(repo: str, issues: List[Dict[str, Any]], prs: List[Dict[str, Any
 def update_page(repo: str) -> List[str]:
     """What the Pending work workflow does: free stale claims, then rewrite the page and tell Admin if releases stopped."""
     issues, prs = support.list_open_issues(repo), _open_prs(repo)
-    log = [*mark_rule_changes(repo, prs), *free_stale_claims(repo, issues, prs)]
+    log = [*mark_rule_changes(repo, prs), *clear_answered_rework(repo, prs), *free_stale_claims(repo, issues, prs)]
     prs = _open_prs(repo)
     page = find_page(repo)
     comments = support.list_comments(repo, page) if page else []

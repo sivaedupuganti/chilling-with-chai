@@ -41,7 +41,7 @@ Every job that runs on a schedule, and what it does. A job does nothing when not
 | Job | When | What it does |
 | --- | --- | --- |
 | **Check new reports** ([`ux-reviewer.md`](../.agents/agents/ux-reviewer.md), [`product-designer.md`](../.agents/agents/product-designer.md)) | Hourly, at :05 | Checks up to three new issues (report or design check). It only comments |
-| **Pending work** (`pending.yml`, run by GitHub) | Hourly, at :07 and :37, and when something changes | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work) and starts the check of a ready PR |
+| **Pending work** (`pending.yml`, run by GitHub) | Hourly, at :07 and :37, and when something changes | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work) starts the check of a ready PR, and removes `needs-rework` from a fixed and answered PR from a fork |
 | **Fix issues** (Team Masala, [`issue-fixer.md`](../.agents/agents/issue-fixer.md)) | Every 2 hours, at :18 | Claims prioritized issues and opens PRs |
 | **Fix issues** (Team Ginger, `fix_and_stage_workflow.py`) | When that team starts it, on its own computer | The same |
 | **Cut** (`cut.yml`, run by GitHub) | After each release, and hourly at :23 | Puts `main` on Staging after a release, or when no release waits and enough has been merged |

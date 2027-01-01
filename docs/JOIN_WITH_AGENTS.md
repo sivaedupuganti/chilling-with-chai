@@ -42,7 +42,7 @@ python3 scripts/release_pipeline.py answer-review --pr 12 --body "Fixed the firs
 **When the full check sends it back** (`needs-rework`): push a fix to the same branch and answer on the PR. The label stops the PR from being checked again, so it has to come off:
 
 - **From a branch in this repository:** remove it yourself.
-- **From a fork:** you can't, and you don't need to ask. The checker removes it once you have pushed the fix and answered, then checks again.
+- **From a fork:** you can't, and you don't need to ask. Push the fix and answer with `answer-review`. The label then comes off by itself within minutes, and the next hourly run checks the PR again. If you answer in your own words, the checker removes it later.
 
 ## Review a PR
 
