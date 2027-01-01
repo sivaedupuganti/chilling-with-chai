@@ -1024,6 +1024,100 @@ class TestHiddenArtist(unittest.TestCase):
             res = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 
+    def test_desktop_guess_history_expands_without_clipping_and_wraps_long_guesses(self):
+        ha_css = (PUBLIC / "hidden-artist.css").read_text(encoding="utf-8")
+        desktop_block = ha_css.split("@media (min-width: 900px)", 1)[1].split("@media (min-width: 1200px)", 1)[0]
+        hist_match = re.search(r"\.ha-guess-history\s*\{([^}]+)\}", desktop_block)
+        self.assertIsNotNone(hist_match)
+        hist_rules = hist_match.group(1)
+        self.assertIn("max-height: none;", hist_rules)
+        self.assertIn("overflow-y: visible;", hist_rules)
+        self.assertNotIn("100dvh - 540px", hist_rules)
+
+        item_match = re.search(r"\.ha-feed-item\s*\{([^}]+)\}", ha_css)
+        self.assertIsNotNone(item_match)
+        self.assertIn("min-width: 0;", item_match.group(1))
+        self.assertIn("overflow-wrap: anywhere;", item_match.group(1))
+        self.assertRegex(ha_css, r"\.ha-feed-item\s*>\s*span\s*\{[^}]*min-width:\s*0;")
+
+        if shutil.which("node"):
+            harness = r"""
+                const assert = require("node:assert/strict");
+                const fs = require("node:fs");
+                const vm = require("node:vm");
+                const src = fs.readFileSync("public/hidden-artist.js", "utf8");
+                const sandbox = {
+                  document: { getElementById: () => null, querySelectorAll: () => [] },
+                  window: {},
+                  getMe: () => ({ id: "host" }),
+                  esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
+                  initials: () => "AB",
+                  sendAction: () => Promise.resolve({ ok: true }),
+                  renderLeaderboard: () => "",
+                  showToast: () => {},
+                  resyncRoom: () => {},
+                  state: { room: {} },
+                };
+                vm.runInNewContext(src, sandbox);
+                const long36 = "supercalifragilisticexpialidocious12";
+                const room = {
+                  code: "DRAW",
+                  round: 1,
+                  phase: "scored",
+                  template: "hidden-artist",
+                  isHost: true,
+                  players: [
+                    { id: "p0", name: "ArtistPlayerOne" },
+                    { id: "p1", name: "GuesserPlayerOne" },
+                    { id: "p2", name: "GuesserPlayerTwo" },
+                    { id: "p3", name: "GuesserPlayerThree" },
+                  ],
+                  hiddenArtist: {
+                    artistId: "p0",
+                    artistName: "ArtistPlayerOne",
+                    solvedIds: ["p3"],
+                    result: { word: "Elephant", artistName: "ArtistPlayerOne", artistPoints: 4, solved: [{ name: "GuesserPlayerThree", points: 6 }] },
+                    guessHistory: [
+                      {
+                        playerId: "p1",
+                        name: "GuesserPlayerOne",
+                        guesses: [
+                          { seq: 1, text: long36, status: "missed" },
+                          { seq: 2, text: long36, status: "missed" },
+                          { seq: 3, text: long36, status: "missed" },
+                          { seq: 4, text: long36, status: "missed" },
+                        ],
+                      },
+                      {
+                        playerId: "p2",
+                        name: "GuesserPlayerTwo",
+                        guesses: [
+                          { seq: 1, text: long36, status: "missed" },
+                          { seq: 2, text: long36, status: "missed" },
+                          { seq: 3, text: long36, status: "missed" },
+                        ],
+                      },
+                      {
+                        playerId: "p3",
+                        name: "GuesserPlayerThree",
+                        guesses: [
+                          { seq: 1, text: long36, status: "missed" },
+                          { seq: 2, text: long36, status: "missed" },
+                          { seq: 3, text: "Elephant", status: "correct" },
+                        ],
+                      },
+                    ],
+                  },
+                };
+                const html = sandbox.renderHiddenArtistRevealMain(room);
+                assert.ok(html.includes('class="ha-feed ha-guess-history"'));
+                assert.ok(html.includes("Show 1 earlier guess"));
+                assert.equal((html.match(/Count it/g) || []).length, 7);
+                assert.ok(html.includes("✓ Correct"));
+            """
+            res = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
 
 class TestHiddenArtistBank(unittest.TestCase):
     ALL_WORDS = HIDDEN_ARTIST_WORDS + [w for pack in HIDDEN_ARTIST_PACKS.values() for w in pack]
