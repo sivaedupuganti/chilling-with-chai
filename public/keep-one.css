@@ -50,6 +50,17 @@
   font-size: 3rem;
 }
 
+/* As tall as the large button it replaces. */
+.ko-slot {
+  flex-basis: 100%;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
 .ko-table {
   width: 100%;
   max-width: 900px;

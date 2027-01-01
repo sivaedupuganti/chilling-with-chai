@@ -137,12 +137,12 @@ class KeepOneTest(unittest.TestCase):
 class TestKeepOneButtons(unittest.TestCase):
     """A crowded phone pins one button only, so the host's never covers their own."""
 
-    def actions(self, players, pin, is_host=True):
+    def actions(self, players, pin, is_host=True, done=""):
         source = (Path(__file__).resolve().parents[1] / "public" / "keep-one.js").read_text()
         start = source.index("function keepOneActions")
         function = source[start:source.index("\n}\n", start) + 3]
         room = {"players": [{}] * players, "isHost": is_host}
-        script = f"{function}console.log(keepOneActions({json.dumps(room)}, 'MINE', {json.dumps(pin)}, 'HOSTS'))"
+        script = f"{function}console.log(keepOneActions({json.dumps(room)}, 'MINE', {json.dumps(pin)}, 'HOSTS', {json.dumps(done)}))"
         return subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
 
     def test_players_button_is_pinned_above_the_hosts(self):
@@ -155,6 +155,12 @@ class TestKeepOneButtons(unittest.TestCase):
         html = self.actions(17, False)
         self.assertEqual(html.count("host-controls-sticky"), 1)
         self.assertNotIn("MINE", html)
+
+    def test_status_takes_the_players_spot_below_the_hosts_button(self):
+        html = self.actions(17, False, done="SENT")
+        self.assertLess(html.index("HOSTS"), html.index("ko-slot"))
+        self.assertNotIn("ko-slot", self.actions(12, False, done="SENT"))
+        self.assertNotIn("ko-slot", self.actions(17, True, done="SENT"))
 
     def test_small_room_pins_nothing(self):
         self.assertNotIn("host-controls-sticky", self.actions(12, False))
