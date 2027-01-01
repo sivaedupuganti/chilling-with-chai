@@ -625,7 +625,7 @@ OCCASION_PAGES: Dict[str, Dict[str, Any]] = {
             "Hidden Artist, or pick Holiday cards in Quick Bluff and Trivia Showdown."
         ),
         "intro": (
-            "Get the group playing before the New Year’s Eve countdown. Try Hidden Artist, our newest "
+            "Get the group playing at your next holiday get-together. Try Hidden Artist, our newest "
             "draw-and-guess game, or choose Holiday under Theme in Quick Bluff or Trivia Showdown."
         ),
         "accent": "#d97706",

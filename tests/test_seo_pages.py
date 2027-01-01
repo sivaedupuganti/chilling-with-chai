@@ -155,12 +155,12 @@ class TestSeoLandingPages(unittest.TestCase):
                 self.assertIn("FAQPage", types)
                 self.assertIn("CollectionPage", types)
 
-    def test_holiday_page_leads_with_hidden_artist_and_new_years_eve_games(self):
+    def test_holiday_page_leads_with_hidden_artist_and_holiday_games(self):
         landing = render_occasion_landing_page("holiday-party-games")
         starts = re.findall(r'data-start-game="([^"]+)"', landing)
         # The hero launches the first game, which also has its own card.
         self.assertEqual(starts[:4], ["hidden-artist", "hidden-artist", "quick-bluff", "trivia-showdown"])
-        self.assertIn("New Year’s Eve countdown", landing)
+        self.assertNotIn("countdown", landing)
 
     def test_sankranti_page_lists_supported_games_and_hosting_guide(self):
         landing = render_occasion_landing_page("sankranti-games")

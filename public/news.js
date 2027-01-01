@@ -3,6 +3,6 @@
 // itself after 14 days.
 const CHAI_NEWS = {
   date: "2026-12-31",
-  text: "NYE & Hidden Artist",
+  text: "Hidden Artist",
   href: "/holiday-party-games",
 };

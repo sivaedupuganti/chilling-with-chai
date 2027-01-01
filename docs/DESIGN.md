@@ -77,7 +77,7 @@ flowchart LR
 
 - **Shared:** `core.js` (state, session, API calls, topbar), `connection.js` (SSE and reconnecting), `growth.js`, `dialogs.js` (rules, leave, switch game), `app.js` (URLs, which screen to show, page-wide events), `styles.css` (light and dark theme tokens with `html[data-theme="dark"]`, layout, shared screens) and `phone.css` (loaded last).
 - **Hub and rooms:** `hub.js`, `hub.css` and `join.css` (Arcade Hub, join links, invites), `room.js` (screens most games share), `winner.js`.
-- **Home-page news:** `news.js` supplies one dated link that the hub hides after 14 days. The New Year’s Eve link opens the holiday guide in `server/seo_pages.py`, where Hidden Artist is the first game and the guide points hosts to the Holiday theme in Quick Bluff and Trivia Showdown.
+- **Home-page news:** `news.js` supplies one dated link that the hub hides after 14 days. The current link (Hidden Artist) opens the holiday guide in `server/seo_pages.py`, where Hidden Artist is the first game and the guide points hosts to the Holiday theme in Quick Bluff and Trivia Showdown.
 - **Games:** `codenames.*`, `imposter.*`, `mind-dial.*`, `most-likely.*`, `trivia.*` (also Flag Quest and Melody Maestro), `starshot-view.js` with `starshot.css`, and `bubble-view.js` with `bubble-hop.css`.
 - **Other modules:** `public/starshot.js` (launch animation), `public/daily.js` (the `/daily` page, served by `server/daily.py`), `public/bubble-hop.js` (unpublished on Staging), `public/audio.js` (Web Audio SFX), `public/qr.js` (offline QR generator), `public/feedback.js` (Help Me Improve drawer), `public/admin.js` (Production owner dashboard).
 
