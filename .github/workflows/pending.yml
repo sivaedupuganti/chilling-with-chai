@@ -12,6 +12,10 @@ on:
     types: [opened, closed, reopened, labeled, unlabeled]
   issue_comment:
     types: [created]
+  # A PR from a fork can't start this itself, so the end of its tests does. This runs main's code, not the fork's.
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
   workflow_dispatch:
     inputs:
       failed_run:
@@ -28,6 +32,8 @@ jobs:
     # Of the comments, only reviews, answers, check results and jobs done change anything.
     if: >-
       github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+      github.event.workflow_run.head_repository.full_name != github.repository) &&
       (github.event_name != 'issue_comment' ||
       startsWith(github.event.comment.body, '<!-- review') ||
       startsWith(github.event.comment.body, '<!-- check:') ||

@@ -156,16 +156,31 @@ class TestFullCheckTiming(PendingCase):
         self.svc.files[9] = [".github/workflows/tests.yml"]
         self.assertEqual(self.plan(), [(9, "admin-merges")])
 
-    def test_each_commit_is_started_once_and_forks_wait_for_the_hourly_run(self):
+    def test_a_fork_is_started_only_for_an_issue_its_author_holds(self):
+        self.later(hours=2)
+        self.svc.login = BOT
+        fork = patch.object(support, "normalize_pr", lambda raw, repo: {**real(raw, repo), "sameRepo": False})
+        fork.start()
+        self.addCleanup(fork.stop)
+        author = self.svc.prs[9]["author"]["login"].lower()
+        self.svc.issues = {1: make_issue(1, "P1")}
+        self.assertEqual(pending_work.start_checks(REPO), [])
+        self.svc.issues = {1: make_issue(1, "P1", "claimed:somebody-else")}
+        self.assertEqual(pending_work.start_checks(REPO), [])
+        self.svc.issues = {1: make_issue(1, "P1", f"claimed:{author}")}
+        self.svc.files[9] = ["AGENTS.md"]
+        self.assertEqual(pending_work.start_checks(REPO), [])
+        self.svc.files[9] = ["server/app.py"]
+        self.assertEqual(pending_work.start_checks(REPO), [9])
+        self.assertEqual(pending_work.start_checks(REPO), [])
+
+    def test_each_commit_of_our_own_pr_is_started_once(self):
         self.later(hours=2)
         self.svc.login = BOT
         self.assertEqual(pending_work.start_checks(REPO), [9])
         self.later(minutes=30)
         self.assertEqual(pending_work.start_checks(REPO), [])
         self.assertEqual(len(self.svc.comments[9]), 1)
-        self.svc.comments[9] = []
-        with patch.object(support, "normalize_pr", lambda raw, repo: {**real(raw, repo), "sameRepo": False}):
-            self.assertEqual(pending_work.start_checks(REPO), [])
 
 
 real = support.normalize_pr

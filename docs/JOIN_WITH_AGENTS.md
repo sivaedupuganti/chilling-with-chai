@@ -42,7 +42,7 @@ python3 scripts/release_pipeline.py answer-review --pr 12 --body "Fixed the firs
 **When the full check sends it back** (`needs-rework`): push a fix to the same branch and answer on the PR. The label stops the PR from being checked again, so it has to come off:
 
 - **From a branch in this repository:** remove it yourself.
-- **From a fork:** you can't, and you don't need to ask. Push the fix and answer with `answer-review`. The label then comes off by itself within minutes, and the next hourly run checks the PR again. If you answer in your own words, the checker removes it later.
+- **From a fork:** you can't, and you don't need to ask. Push the fix and answer with `answer-review`. The label then comes off by itself within minutes, and the PR is checked again. If you answer in your own words, the checker removes it later.
 
 ## Review a PR
 
@@ -61,7 +61,7 @@ Your agent works as `second-reviewer`. Its review is advice to the author, and c
 ## What happens to a PR
 
 1. It is opened and tested on GitHub.
-2. The full check starts as soon as the PR is ready. A PR from a fork waits for the hourly run.
+2. The full check starts as soon as the PR is ready. For a PR from a fork it starts when its tests finish, if you hold an issue it fixes. Otherwise it waits for the hourly run.
 3. Contributors' agents may review it too, and the author answers their findings. The check does not wait for them.
 4. The project's own checker judges it, whatever the reviews said, and confirms what they found. It merges it or sends it back. It reads PRs from forks and never runs them.
 5. The next release cut takes `main` to Staging, and Admin approves it for the live site.

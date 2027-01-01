@@ -303,11 +303,26 @@ def record_check(repo: str, number: int, commit: str, result: str, body: str) ->
     return f"Recorded: {heading.lower()} for PR #{number}"
 
 
+def holds_its_issue(repo: str, pr: Dict[str, Any]) -> bool:
+    """Whether the author holds the claim of an issue the PR fixes. Only Admin's priorities can be claimed."""
+    author = pr["author"]["login"].lower()
+    for number in linked_issue_numbers(pr["headRefName"], pr["title"], pr["body"]):
+        with support.ignore_missing():
+            issue = support.gh_api(f"repos/{repo}/issues/{number}") or {}
+            if support.issue_claim(issue.get("labels"), issue.get("assignees") or [])["owner"] == author:
+                return True
+    return False
+
+
 def start_checks(repo: str) -> List[int]:
-    """PRs whose full check can be started now, each commit once. Forks are left to the hourly run."""
+    """PRs whose check can be started now, each commit once.
+
+    A PR from a fork is only read, never run. It starts here when its author holds the issue, so that
+    not just anybody can start an agent. Other forks are left to the hourly run.
+    """
     numbers = []
     for pr in filter(_is_ready, _open_prs(repo)):
-        if not pr["sameRepo"]:
+        if not pr["sameRepo"] and (blocked_for_rules(repo, pr) or not holds_its_issue(repo, pr)):
             continue
         marks = read_marks(pr, support.list_comments(repo, pr["number"]))
         if marks["started"] or not check_may_start(repo, pr, marks):
