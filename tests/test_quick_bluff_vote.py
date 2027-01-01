@@ -100,6 +100,16 @@ class TestQuickBluffVoteConfirmation(unittest.TestCase):
         self.assertEqual(reveal_entries[p1_entry]["playerId"], "p1")
         self.assertEqual(reveal_entries[p1_entry]["votes"], 2)
 
+    def test_voting_view_does_not_pair_names_with_answers(self):
+        room = _setup_voting_room()
+        for viewer in ("p1", "host-1", ""):
+            for player in serialize_room_for_client(room, viewer)["players"]:
+                if player["id"] != viewer:
+                    self.assertEqual(player["answer"], "")
+        ids = [e["id"] for e in room["voteEntries"]]
+        self.assertEqual(len(set(ids)), 3)
+        self.assertFalse(set(ids) & {"v-1", "v-2", "v-3", "v-4"})
+
 
 if __name__ == "__main__":
     unittest.main()
