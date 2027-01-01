@@ -525,6 +525,21 @@ html[data-theme="dark"] .ha-feed-dot {
   display: none;
 }
 
+/* The host's Next Artist stays in view on every screen, however many guesses there are. */
+.ha-reveal-host {
+  padding-bottom: calc(72px + env(safe-area-inset-bottom));
+}
+
+.ha-reveal-actions {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 5;
+  margin: 0;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
 @media (max-width: 899px) {
   .ha-stage-artist .ha-canvas-frame {
     max-width: min(100%, calc(31dvh * 4 / 3));
@@ -534,20 +549,6 @@ html[data-theme="dark"] .ha-feed-dot {
   .ha-artist-feed .ha-feed {
     height: 52px;
     margin-top: 4px;
-  }
-
-  .ha-reveal-host {
-    padding-bottom: calc(72px + env(safe-area-inset-bottom));
-  }
-
-  .ha-reveal-actions {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 5;
-    margin: 0;
-    padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--border);
-    background: var(--surface);
   }
 }
 

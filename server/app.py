@@ -1059,7 +1059,7 @@ def suggest_next_game(room: Dict) -> Optional[Dict]:
 # What still works while a game waits for more players.
 ALLOWED_WHILE_WAITING = {
     "rejoin", "leave_room", "join_as_player", "rename_player", "kick_player", "add_bots",
-    "update_settings", "start_game", "switch_game", "trivia_set_team", "cn_set_role",
+    "update_settings", "start_game", "switch_game", "trivia_set_team", "cn_set_role", "end_game",
 }
 
 

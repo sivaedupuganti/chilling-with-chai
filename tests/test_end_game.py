@@ -27,6 +27,11 @@ class EndGameTests(unittest.TestCase):
         self.assertEqual((self.room["phase"], self.room["round"]), ("lobby", 0))
         self.assertEqual({p["score"] for p in self.room["players"]}, {0})
 
+    def test_a_paused_game_can_be_ended(self):
+        self.room["waitingForPlayers"] = True
+        self.assertEqual(self._act("end_game", HOST)[0], 200)
+        self.assertEqual(self.room["phase"], "lobby")
+
     def test_only_the_host_can_end_it(self):
         phase = self.room["phase"]
         self.assertEqual(self._act("end_game", ASHA)[0], 403)
