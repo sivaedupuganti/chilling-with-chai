@@ -93,6 +93,12 @@ class TestDailyPage(unittest.TestCase):
         self.assertEqual(status, 200)
         for part in ("Shooting Stars", "/daily.js?v=", "/daily.css?v=", 'data-start-game="starshot"', "/daily?utm_source=daily"):
             self.assertIn(part, html)
+        head, _, _ = html.partition("</head>")
+        home_status, home = self._request("GET", "/")
+        self.assertEqual(home_status, 200)
+        font_url = next(line.strip().split('"')[1] for line in home.splitlines() if "fonts.googleapis.com/css2" in line)
+        self.assertIn(font_url.replace("&", "&amp;"), head)
+        self.assertIn("/daily.css?v=", head)
         status, raw = self._request("GET", f"/api/daily?date={today}")
         self.assertEqual((status, len(json.loads(raw)["prompts"])), (200, 3))
         self.assertNotIn("tiers", raw)

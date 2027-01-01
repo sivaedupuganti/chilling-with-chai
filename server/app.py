@@ -639,7 +639,9 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
     except Exception:
         open_prs = []
     try:
-        merged_prs = feedback_service.list_merged_pull_requests(limit=20, force_refresh=force_refresh).get("pullRequests") or []
+        merged_prs = feedback_service.list_merged_pull_requests(
+            limit=20, force_refresh=force_refresh, since_sha=get_deploy_git_info()["gitSha"]
+        ).get("pullRequests") or []
     except Exception:
         merged_prs = []
     try:

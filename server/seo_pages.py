@@ -1059,6 +1059,7 @@ def _render_shell(
     game_id: str = "",
     theme_pack: str = "",
     dark_accent: str = "",
+    head_links: str = "",
 ) -> str:
     json_ld = _safe_json_ld({"@context": "https://schema.org", "@graph": json_ld_graph})
     dark_accent_css = (
@@ -1092,6 +1093,7 @@ def _render_shell(
         f'    <script type="application/ld+json">{json_ld}</script>\n'
         f"    <script>{_THEME_BOOT_JS}</script>\n"
         f"    <style>{_BASE_CSS}\n:root {{ --accent: {_esc(accent)}; }}{dark_accent_css}</style>\n"
+        f"{head_links}"
         "  </head>\n"
         f'  <body data-landing-game-id="{_esc(game_id)}" data-theme-pack="{_esc(theme_pack)}">\n'
         '    <header class="topbar">\n'

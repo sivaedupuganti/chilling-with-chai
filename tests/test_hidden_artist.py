@@ -1024,6 +1024,24 @@ class TestHiddenArtist(unittest.TestCase):
             res = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 
+    def test_small_phone_artist_toolbar_fits_above_fold(self):
+        ha_css = (PUBLIC / "hidden-artist.css").read_text(encoding="utf-8")
+        self.assertIn(".ha-stage:has(.ha-stage-draw) .stage-stack", ha_css)
+        self.assertNotIn(".ha-stage .stage-stack", ha_css)
+        self.assertIn("flex: none;", ha_css)
+        self.assertIn(
+            "@media (max-width: 360px), (max-width: 899px) and (max-height: 600px)",
+            ha_css,
+        )
+        self.assertNotIn("@media (max-width: 360px), (max-height: 600px)", ha_css)
+        self.assertIn("calc(30dvh * 4 / 3)", ha_css)
+        self.assertIn("max-height: 30dvh;", ha_css)
+        self.assertIn("grid-template-columns: repeat(6, minmax(44px, 1fr));", ha_css)
+        self.assertIn("@media (max-width: 317px)", ha_css)
+        self.assertIn("grid-template-columns: repeat(3, minmax(44px, 1fr));", ha_css)
+        self.assertIn("min-width: 44px;", ha_css)
+        self.assertIn("min-height: 44px;", ha_css)
+
     def test_desktop_guess_history_expands_without_clipping_and_wraps_long_guesses(self):
         ha_css = (PUBLIC / "hidden-artist.css").read_text(encoding="utf-8")
         desktop_block = ha_css.split("@media (min-width: 900px)", 1)[1].split("@media (min-width: 1200px)", 1)[0]

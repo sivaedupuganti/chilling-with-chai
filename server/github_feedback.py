@@ -611,6 +611,31 @@ PRIORITY_LABEL_META = {
 REWORK_LABEL = "needs-rework"
 
 
+MERGED_PR_MAX_PAGES = 5
+
+
+def _reaches_back_to(closed: List[Dict], sha: str) -> bool:
+    """Whether pages of closed PRs, newest update first, hold every PR merged after the one with `sha`.
+
+    A PR is updated when it is merged, so once an update is older than that merge, none can follow.
+    """
+    merged_at = next(
+        (str(raw.get("merged_at") or "") for raw in closed
+         if str(raw.get("merge_commit_sha") or "").startswith(sha)),
+        "",
+    )
+    return bool(merged_at) and str(closed[-1].get("updated_at") or "") <= merged_at
+
+
+def _merged_back_to(prs: List[Dict], limit: int, sha: str) -> List[Dict]:
+    """The newest `limit` merged PRs, or more if the one with `sha` is further back."""
+    if sha:
+        for index, pr in enumerate(prs):
+            if pr["sha"].startswith(sha):
+                return list(prs[: max(limit, index + 1)])
+    return list(prs[:limit])
+
+
 def extract_issue_priority(labels: List[str]) -> str:
     """Return the highest priority label on an issue, or '' if unprioritized."""
     by_lower = {str(lbl).strip().lower(): str(lbl).strip() for lbl in (labels or []) if str(lbl).strip()}
@@ -882,6 +907,7 @@ class GitHubFeedbackService:
         self._merged_pr_cache_at: float = 0.0
         self._merged_pr_cache_valid: bool = False
         self._merged_pr_cache_repo: str = ""
+        self._merged_pr_cache_since: str = ""
         self._staging_checks_cache: Tuple[float, str, str, List[Dict]] = (0.0, "", "", [])
         self._staging_checks_issue_cache: Dict[Tuple[str, int], Tuple[float, str, List[Dict]]] = {}
         self._release_runs_cache: List[Dict[str, str]] = []
@@ -1053,8 +1079,14 @@ class GitHubFeedbackService:
             cached = list(self._pr_cache[:limit]) if self._pr_cache_repo == repo else []
         return {"pullRequests": cached, "githubOk": False, "repo": repo}
 
-    def list_merged_pull_requests(self, limit: int = 15, force_refresh: bool = False) -> Dict[str, Any]:
-        """List recently merged pull requests from GitHub for the /admin Done list."""
+    def list_merged_pull_requests(
+        self, limit: int = 15, force_refresh: bool = False, since_sha: str = ""
+    ) -> Dict[str, Any]:
+        """List recently merged pull requests from GitHub for the /admin Done list.
+
+        `since_sha` is the live version. The list then reaches back to its PR, also past `limit`, because
+        everything merged after it is still waiting for a release.
+        """
         repo = get_github_repo()
         now = time.time()
         with self._lock:
@@ -1062,22 +1094,34 @@ class GitHubFeedbackService:
                 not force_refresh
                 and self._merged_pr_cache_valid
                 and self._merged_pr_cache_repo == repo
+                and self._merged_pr_cache_since == since_sha
                 and (now - self._merged_pr_cache_at) < CACHE_TTL_SEC
             ):
                 return {
-                    "pullRequests": list(self._merged_pr_cache[:limit]),
+                    "pullRequests": _merged_back_to(self._merged_pr_cache, limit, since_sha),
                     "githubOk": True,
                     "repo": repo,
                 }
 
-        per_page = max(1, min(50, int(limit or 15) * 2))
-        status, data = self._github_request(
-            "GET",
-            f"/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page={per_page}",
-            require_token=False,
-            timeout=6.0,
-        )
-        if status == 200 and isinstance(data, list):
+        per_page = 50 if since_sha else max(1, min(50, int(limit or 15) * 2))
+        status, data = 0, []
+        for page in range(1, MERGED_PR_MAX_PAGES + 1):
+            status, batch = self._github_request(
+                "GET",
+                f"/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page={per_page}"
+                + (f"&page={page}" if page > 1 else ""),
+                require_token=False,
+                timeout=6.0,
+            )
+            if status != 200 or not isinstance(batch, list):
+                # A later page failing must not drop the pages already here.
+                if data:
+                    status = 200
+                break
+            data += batch
+            if not since_sha or len(batch) < per_page or _reaches_back_to(data, since_sha):
+                break
+        if status == 200:
             prs: List[Dict[str, Any]] = []
             for raw in data:
                 if not isinstance(raw, dict):
@@ -1147,10 +1191,13 @@ class GitHubFeedbackService:
                 self._merged_pr_cache_at = time.time()
                 self._merged_pr_cache_valid = True
                 self._merged_pr_cache_repo = repo
-            return {"pullRequests": list(prs[:limit]), "githubOk": True, "repo": repo}
+                self._merged_pr_cache_since = since_sha
+            return {"pullRequests": _merged_back_to(prs, limit, since_sha), "githubOk": True, "repo": repo}
 
         with self._lock:
-            cached = list(self._merged_pr_cache[:limit]) if self._merged_pr_cache_repo == repo else []
+            cached = (
+                _merged_back_to(self._merged_pr_cache, limit, since_sha) if self._merged_pr_cache_repo == repo else []
+            )
         return {"pullRequests": cached, "githubOk": False, "repo": repo}
 
     def list_release_runs(self, force_refresh: bool = False) -> List[Dict[str, str]]:

@@ -88,7 +88,6 @@ def render_daily_page(base_url: Optional[str] = None) -> str:
         "stars you get. Play alone in a minute, free, and compare with your family."
     )
     body_html = (
-        '<link rel="stylesheet" href="/daily.css" />'
         '<section class="seo-hero">'
         '<span class="seo-badge" id="daily-date">Daily challenge</span>'
         f"<h1>🚀 {_esc(title)}</h1>"
@@ -131,7 +130,15 @@ def render_daily_page(base_url: Optional[str] = None) -> str:
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
             }
         ],
-        accent="#7c3aed",
+        accent="#4f46e5",
+        dark_accent="#818cf8",
+        head_links=(
+            '    <link rel="preconnect" href="https://fonts.googleapis.com" />\n'
+            '    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n'
+            '    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800'
+            '&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" />\n'
+            '    <link rel="stylesheet" href="/daily.css" />\n'
+        ),
         body_html=body_html,
         game_id="starshot",
     )

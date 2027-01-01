@@ -3,6 +3,10 @@
   gap: 10px;
 }
 
+.ha-stage:has(.ha-stage-draw) .stage-stack {
+  gap: 10px;
+}
+
 .ha-top-row {
   display: flex;
   align-items: center;
@@ -69,6 +73,7 @@
 .ha-timer-bar {
   width: 100%;
   height: 6px;
+  flex: none;
 }
 
 .ha-stage-draw {
@@ -541,21 +546,66 @@ html[data-theme="dark"] .ha-feed-dot {
 }
 
 @media (max-width: 899px) {
+  .ha-stage:has(.ha-stage-draw) .stage-stack {
+    gap: 8px;
+  }
+
+  .ha-stage-draw,
+  .ha-canvas-col {
+    gap: 8px;
+  }
+
   .ha-stage-artist .ha-canvas-frame {
     max-width: min(100%, calc(31dvh * 4 / 3));
     max-height: 31dvh;
   }
 
+  .ha-artist-feed {
+    padding: 8px 10px;
+  }
+
   .ha-artist-feed .ha-feed {
-    height: 52px;
+    height: 42px;
     margin-top: 4px;
+    gap: 4px;
+  }
+
+  .ha-artist-feed .ha-feed-item {
+    padding: 4px 8px;
+    font-size: 0.85rem;
+  }
+}
+
+@media (max-width: 360px), (max-width: 899px) and (max-height: 600px) {
+  .ha-stage:has(.ha-stage-draw) .stage-stack,
+  .ha-stage-draw,
+  .ha-canvas-col {
+    gap: 6px;
+  }
+
+  .ha-artist-feed {
+    padding: 6px 10px;
+  }
+
+  .ha-artist-feed .ha-feed {
+    height: 38px;
+  }
+
+  .ha-stage-artist .ha-canvas-frame {
+    max-width: min(100%, calc(30dvh * 4 / 3));
+    max-height: 30dvh;
   }
 }
 
 @media (max-width: 360px) {
-  .ha-palette {
-    grid-template-columns: repeat(3, minmax(44px, 1fr));
+  .ha-toolbar {
+    padding: 6px 4px;
     gap: 6px;
+  }
+
+  .ha-palette {
+    grid-template-columns: repeat(6, minmax(44px, 1fr));
+    gap: 2px;
   }
 
   .ha-tools-row,
@@ -575,6 +625,13 @@ html[data-theme="dark"] .ha-feed-dot {
 
   .ha-send-btn {
     width: 100%;
+  }
+}
+
+@media (max-width: 317px) {
+  .ha-palette {
+    grid-template-columns: repeat(3, minmax(44px, 1fr));
+    gap: 4px;
   }
 }
 
