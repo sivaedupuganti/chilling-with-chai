@@ -1,25 +1,21 @@
 name: Cut a release
 
-# Puts the latest `main` on Staging when no release waits for Admin and enough has been merged: 3 PRs that change
-# the app, or one that has waited 4 hours (docs/RELEASE_PROCESS.md). At the end of each release, whatever waits is cut
-# at once. Otherwise it runs every hour, and a merge alone starts nothing. A run that finds changes waiting also
-# waits out the 4 hours itself.
+# Puts the latest `main` on Staging when no release waits for Admin and the app differs from the live version
+# (docs/RELEASE_PROCESS.md). It runs on every merge, so a merge goes to Staging straight away, and at the end of
+# each release, which takes whatever was merged meanwhile. The hourly run catches anything missed.
 # It only starts stage.yml. To replace a waiting release, Admin runs Deploy Staging by hand instead.
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
-    inputs:
-      now:
-        description: "Cut whatever waits, without filling the set (used right after a release)"
-        type: boolean
-        default: false
 
 permissions: {}
 
 concurrency:
   group: cut
-  cancel-in-progress: true # the newest run counts again, so an older one has nothing left to wait for
+  cancel-in-progress: true # the newest run looks again, so an older one has nothing left to wait for
 
 jobs:
   cut:
@@ -37,8 +33,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          NOW: ${{ inputs.now }}
-        run: python3 scripts/release_train.py cut $([ "$NOW" = true ] && echo now)
+        run: python3 scripts/release_train.py cut
       - if: steps.plan.outputs.cut == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,7 +43,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WAIT: ${{ steps.plan.outputs.wait }}
-          NOW: ${{ inputs.now }}
         run: |
           sleep "$WAIT"
-          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main -f "inputs[now]=${NOW:-false}"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main

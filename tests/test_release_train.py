@@ -70,14 +70,6 @@ class TestReleaseTrain(unittest.TestCase):
         self.assertTrue(train.offered(rejected, HEAD, "2026-12-31T09:03:00Z"))
         self.assertFalse(train.offered(rejected, HEAD, "2026-12-31T09:07:00Z"))  # Update release, after the rejection
 
-    def test_a_release_takes_a_set_of_prs_unless_one_has_waited_too_long(self):
-        now, hour = 100_000, 60 * 60
-        self.assertEqual(train.batch_wait([now], now), 4 * hour)
-        self.assertEqual(train.batch_wait([now, now - 3 * hour], now), hour)
-        self.assertEqual(train.batch_wait([now - 4 * hour], now), 0)
-        self.assertEqual(train.batch_wait([now, now, now], now), 0)
-        self.assertEqual(train.batch_wait([], now), 0)
-
     def test_an_update_withdraws_the_older_request_but_not_one_to_go_back(self):
         def withdrawn(live, *shas):
             runs = [publish(sha, "waiting", None) for sha in shas] + [publish(live)]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keep one locked release on Staging (docs/RELEASE_PROCESS.md).
 
-release_train.py cut             Should the latest `main` be cut now, and if not, when to look again? (cut.yml)
+release_train.py cut             Should the latest `main` be cut now, and if not, look again soon? (cut.yml)
 release_train.py update-check    May Staging take a new version at all? (stage.yml, also run by hand)
 release_train.py put-back        Which version belongs on Staging after a failed update? (stage.yml)
 release_train.py withdraw        Cancel the waiting request that this version replaces (stage.yml)
@@ -17,7 +17,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Sequence, Tuple
@@ -29,8 +28,6 @@ from scripts import release_support as support  # noqa: E402
 LIVE_URL = "https://chillinwithchai.fun/api/health"
 # What ends up in the running app (Dockerfile). Anything else is nothing to approve.
 APP_PATHS = ("server/", "public/", "Dockerfile")
-# A release takes a set of merged PRs: cut when this many change the app, or when the oldest has waited this long.
-BATCH_SIZE, BATCH_WAIT_SECONDS = 3, 4 * 60 * 60
 PUBLISHING_RETRY_SECONDS = 120
 
 Run = Dict[str, Any]
@@ -65,13 +62,6 @@ def release_state(publish_runs: Sequence[Run], is_ancestor: Callable[[str, str],
 
 def same(a: str, b: str) -> bool:
     return bool(a and b) and (a.startswith(b) or b.startswith(a))
-
-
-def batch_wait(merged: Sequence[int], now: float) -> int:
-    """Seconds until the waiting PRs make a release. 0 is now. `merged` has the time of each one's merge."""
-    if not merged or len(merged) >= BATCH_SIZE:
-        return 0
-    return max(0, int(min(merged) + BATCH_WAIT_SECONDS - now))
 
 
 def offered(publish_runs: Sequence[Run], version: str, since: str = "") -> bool:
@@ -188,7 +178,7 @@ def main(argv: Sequence[str]) -> int:
             print(f"Cancelling the older request for {version_of(run)[:7]}")
             support.gh_api(f"repos/{repo}/actions/runs/{run['id']}/cancel", "POST")
         return 0
-    if list(argv) not in (["cut"], ["cut", "now"]):
+    if list(argv) != ["cut"]:
         print(__doc__, file=sys.stderr)
         return 2
     head = _git("rev-parse", "HEAD").stdout.strip()
@@ -197,12 +187,7 @@ def main(argv: Sequence[str]) -> int:
     publish_runs = runs(repo, "publish")
     cut, why = decide(head, live, publish_runs, runs(repo, "stage"), changed, is_ancestor)
     wait = 0
-    if cut and live and "now" not in argv:  # right after a release, whatever waits is cut
-        merged = _git("log", "--first-parent", "--format=%ct", f"{live}..{head}", "--", *APP_PATHS).stdout.split()
-        wait = batch_wait([int(t) for t in merged], time.time())
-        if wait:
-            cut, why = False, f"{len(merged)} of {BATCH_SIZE} PRs wait. Cutting in {wait // 60} minutes at the latest."
-    elif not cut and publishing(publish_runs) and any(path.startswith(APP_PATHS) for path in changed):
+    if not cut and publishing(publish_runs) and any(path.startswith(APP_PATHS) for path in changed):
         wait = PUBLISHING_RETRY_SECONDS  # the last job of publish.yml asks while its own run is still going
     print(why)
     output = os.environ.get("GITHUB_OUTPUT")

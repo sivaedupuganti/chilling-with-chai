@@ -75,7 +75,7 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main -f "inputs[now]=true"
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main
 
   # GitHub starts nothing by itself when a run ends that a workflow started, and its timer can be hours late.
   tell-admin:
