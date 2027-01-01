@@ -58,6 +58,7 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("workflows/stage.yml/dispatches", text)
         self.assertIn("workflows/cut.yml/dispatches", text)
         self.assertNotIn("publish.yml/dispatches", text)
+        self.assertIn("\n      now:\n", text)  # still accepted from a Publish run that started earlier
         self.assertIn("\n  push:\n    branches: [main]\n", text)  # a merge goes to Staging straight away
         self.assertIn("  cancel-in-progress: true", text)
         next_job = read("publish.yml").split("\n  cut-next:\n")[1]
