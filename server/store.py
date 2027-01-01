@@ -592,7 +592,7 @@ def _default_games() -> List[Dict]:
         "id": "starshot",
         "slug": "shooting-stars",
         "title": "Shooting Stars",
-        "tagline": "Think obscure, launch farthest! Niche answers blast your rocket into deep space for max points (with auto spell-check).",
+        "tagline": "Think obscure, launch farthest! Niche answers blast your rocket into deep space for max points.",
         "icon": "🌠",
         "template": "starshot",
         "theme": "midnight",

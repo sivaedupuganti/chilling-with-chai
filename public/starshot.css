@@ -250,17 +250,6 @@
   color: var(--ink);
 }
 
-.ss-spell-pill {
-  font-size: 0.76rem;
-  font-weight: 700;
-  color: #047857;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  border-radius: 8px;
-  padding: 3px 8px;
-  align-self: flex-start;
-}
-
 .ss-shared-pill {
   font-size: 0.72rem;
   font-weight: 700;

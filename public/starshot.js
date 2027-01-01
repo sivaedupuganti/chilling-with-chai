@@ -726,7 +726,7 @@
           ? `"${r.rawAnswer}"`
           : "(no answer)";
         const nameText = truncate(r.playerName, compact ? 10 : 14);
-        const ansText = truncate(shownAnswer + (r.spellCorrected ? " ✨" : ""), compact ? 13 : 18);
+        const ansText = truncate(shownAnswer, compact ? 13 : 18);
         const altNow = Math.round(r.currentAlt);
         const ptsText = r.validating
           ? "📡 Verifying…"

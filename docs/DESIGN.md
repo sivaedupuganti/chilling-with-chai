@@ -65,7 +65,7 @@ flowchart LR
 | `server/auth.py` | Owner-only Google Sign-In verification and signed `HttpOnly` admin sessions. |
 | `server/security.py` | Shared-Wi-Fi rate limiting, abuse guards, kid-safe content filter, and origin validation. |
 | `server/github_feedback.py` | Player feedback issue creation and upvoting, PR listing, and issue priority triage. |
-| `server/spell_fix.py` | Offline spell-check, US/UK variant normalization, and OOV typo grouping for Think Alike & Shooting Stars. |
+| `server/spell_fix.py` | Offline spell-check, US/UK variant normalization, and OOV typo grouping for Think Alike. |
 | `server/live_validator.py` | Optional Gemini-backed live fact validation for Shooting Stars with persistent cache and deterministic offline fallback. |
 | `server/*_bank*.py`, `server/*_words.py`, `server/*_clues.py`, `server/prompts.py` | Curated game prompt, trivia, flag, melody, and Codenames word/clue banks. |
 
@@ -90,7 +90,7 @@ All multiplayer state updates pass through `serialize_room_for_client(room, view
 | Template | Games | Critical Invariants |
 | --- | --- | --- |
 | `blank-slate` | `great-minds` | Hide other players' answers during `writing`; auto spell-fix pairs typos without merging distinct valid words (`HOUSE` vs `MOUSE`); each player earns one point per other matching answer. |
-| `starshot` | `starshot` | Never leak `tiers` during `writing`; host-only (`403`) override via `starshot_override_tier`; 6 altitude tiers + `scrubbed` (`0`). |
+| `starshot` | `starshot` | Never leak `tiers` during `writing`; host-only (`403`) override via `starshot_override_tier`; 6 altitude tiers + `scrubbed` (`0`). Spelling is never auto-corrected (only case, accents, punctuation, plurals and a leading article are ignored); the host can award a misspelled answer on reveal. |
 | `trivia` | `trivia-showdown`, `melody-movie-maestro`, `flag-quest` | Hide `answerIndex` and `songTitle` during `writing`; `melody-movie-maestro` sends `audioUrl` **only** to Host (`viewer_id == room["hostId"]`); non-hosts get `""`. Team Blitz enforces 1 Scribe per team. |
 | `prompt-vote` | `quick-bluff` | During `voting`, strip `playerId` (`""`) and `votes` (`0`); reject self-votes; `+2` per vote received. |
 | `most-likely` | `most-likely-to` | A player can show their own pick on demand during voting. The host and TV show no individual picks. Individual votes are erased once counted and the room sees only totals; other players' `score` and `lastDelta` stay `0` until `finished` (a new point gives a vote away); fewer than 2 votes = no result; ties share the title and the `+1`; host-only (`403`) skip and early reveal. |

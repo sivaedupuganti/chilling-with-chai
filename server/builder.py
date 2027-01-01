@@ -1468,19 +1468,19 @@ def build_finalized_description(cfg: Dict) -> Dict:
             open_questions.append("Add at least 1 prompt.")
     elif template == "starshot":
         style_label = "Shooting Stars (Space Launch Niche Trivia)"
-        rules = "Every question has many valid answers! Type the most obscure correct answer you can think of — auto spell-check fixes minor typos, and rarer answers blast your rocket farther from Earth for up to +100 pts (1,000 km)."
+        rules = "Every question has many valid answers! Type the most obscure correct answer you can think of — spelling counts (the host can award near misses), and rarer answers blast your rocket farther from Earth for up to +100 pts (1,000 km)."
         win_rule = f"First to {target} points ({target * 10:,} km altitude) wins."
         content_label = f"{len(items)} launch prompts"
         controls = "Type any valid answer on your device before time runs out; host can adjust tier rulings on reveal."
         core_loop = [
             "Everyone sees the same multi-answer prompt and secretly types their most niche valid answer.",
-            "Spelling is automatically corrected to the most relevant valid answer for that prompt.",
+            "Spelling counts: answers are not auto-corrected, and the host can award a near miss.",
             "Once locked in, every player's rocket launches simultaneously from Earth into space based on answer rarity (10–100 pts).",
             f"Award points and race to {target} pts!",
         ]
         acceptance_criteria = [
             "Contains multi-answer prompts stratified into rarity tiers (Liftoff to One in a Galaxy).",
-            "Auto-corrects misspellings to the closest relevant valid answer.",
+            "Never auto-corrects spelling; the host can award a misspelled answer.",
             "Niche answers score strictly higher points and reach higher altitudes than common answers.",
             "Animated space-launch reveal shows all players blasting off simultaneously.",
         ]

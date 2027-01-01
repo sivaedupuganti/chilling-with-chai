@@ -13,7 +13,7 @@ const GAME_RULES_CATALOG = [
     icon: "🌠",
     badgeClass: "badge-card",
     title: "Shooting Stars",
-    summary: "Think obscure! Type the rarest valid answer you know (auto spell-checked) to launch your rocket farthest.",
+    summary: "Think obscure! Type the rarest valid answer you know (spelled correctly) to launch your rocket farthest.",
     details: [
       "<strong>How rounds work:</strong> Everyone secretly submits an answer to the prompt before the timer runs out.",
       "<strong>Scoring:</strong> Niche, rarer answers blast farther into deep space for up to <strong>+100 pts (1,000 km)</strong>; common answers score less.",

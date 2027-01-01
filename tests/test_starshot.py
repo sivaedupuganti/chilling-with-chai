@@ -47,42 +47,22 @@ class StarshotGameTests(unittest.TestCase):
         ok, reason = check_kids_friendly(json.dumps(STARSHOT_QUESTIONS))
         self.assertTrue(ok, f"Kids-safe check failed: {reason}")
 
-    def test_auto_spelling_correction_to_most_relevant_answer(self):
+    def test_misspellings_are_not_auto_corrected(self):
         water_birds = next(q for q in STARSHOT_QUESTIONS if q["id"] == "ss-1")
         fruits = next(q for q in STARSHOT_QUESTIONS if q["id"] == "ss-2")
-        flowers = next(q for q in STARSHOT_QUESTIONS if q["id"] == "ss-21")
         dinos = next(q for q in STARSHOT_QUESTIONS if q["id"] == "ss-24")
 
-        # Exact match
         r_exact = match_starshot_answer(water_birds, "Shoebill")
         self.assertTrue(r_exact["matched"])
-        self.assertFalse(r_exact["spellCorrected"])
         self.assertEqual(r_exact["tier"], "supernova")
         self.assertEqual(r_exact["points"], 100)
         self.assertEqual(r_exact["altitude"], 1000)
 
-        # Typo -> auto-corrected to most relevant valid answer
-        r_typo = match_starshot_answer(water_birds, "flamengo")
-        self.assertTrue(r_typo["matched"])
-        self.assertTrue(r_typo["spellCorrected"])
-        self.assertEqual(r_typo["canonical"], "Flamingo")
-        self.assertEqual(r_typo["tier"], "liftoff")
-
-        r_typo2 = match_starshot_answer(water_birds, "shobill")
-        self.assertTrue(r_typo2["matched"])
-        self.assertTrue(r_typo2["spellCorrected"])
-        self.assertEqual(r_typo2["canonical"], "Shoebill")
-        self.assertEqual(r_typo2["tier"], "supernova")
-
-        r_typo3 = match_starshot_answer(fruits, "pomgranate")
-        self.assertTrue(r_typo3["matched"])
-        self.assertTrue(r_typo3["spellCorrected"])
-        self.assertEqual(r_typo3["canonical"], "Pomegranate")
-
-        r_typo4 = match_starshot_answer(flowers, "krysanthemum")
-        self.assertTrue(r_typo4["matched"])
-        self.assertTrue(r_typo4["spellCorrected"])
-        self.assertEqual(r_typo4["canonical"], "Chrysanthemum")
+        for prompt, typo in ((water_birds, "flamengo"), (water_birds, "shobill"), (fruits, "pomgranate")):
+            result = match_starshot_answer(prompt, typo)
+            self.assertFalse(result["matched"], typo)
+            self.assertFalse(result["spellCorrected"], typo)
+            self.assertEqual(result["tier"], "scrubbed", typo)
 
         r_alias = match_starshot_answer(dinos, "t rex")
         self.assertTrue(r_alias["matched"])
@@ -114,7 +94,7 @@ class StarshotGameTests(unittest.TestCase):
         self.assertNotIn("tiers", pub_writing["currentPrompt"])
 
         submit_answer(room, "p1", "Duck")
-        submit_answer(room, "p2", "shobill")
+        submit_answer(room, "p2", "Shoebill")
         submit_answer(room, "p3", "MyMadeUpBird")
 
         # Other players' answers stay hidden during writing
@@ -127,7 +107,6 @@ class StarshotGameTests(unittest.TestCase):
         res_by_id = {r["playerId"]: r for r in room["starshotResults"]}
         self.assertEqual(res_by_id["p2"]["tier"], "supernova")
         self.assertEqual(res_by_id["p2"]["altitude"], 1000)
-        self.assertTrue(res_by_id["p2"]["spellCorrected"])
         self.assertEqual(res_by_id["p1"]["tier"], "liftoff")
         self.assertEqual(res_by_id["p1"]["altitude"], 100)
         self.assertTrue(res_by_id["p3"]["validating"])
@@ -175,7 +154,7 @@ class StarshotGameTests(unittest.TestCase):
             "status": "verified",
             "valid": True,
             "canonical": "Great Crested Grebe",
-            "spellCorrected": True,
+            "spellCorrected": False,
             "tier": "interplanetary",
             "tierLabel": STARSHOT_TIERS["interplanetary"]["label"],
             "points": 85,
@@ -224,6 +203,21 @@ class StarshotGameTests(unittest.TestCase):
                 v2 = validate_new_answer_realtime(prompt, "white-cheeked pintail", cache=cache)
                 self.assertEqual(v2["source"], "cache")
                 self.assertEqual(v2["points"], 100)
+
+    def test_live_check_does_not_pass_a_misspelled_answer(self):
+        with tempfile.TemporaryDirectory() as td:
+            cache = VerifiedAnswerCache(Path(td) / "verified.json")
+            prompt = STARSHOT_QUESTIONS[0]
+            fixed = {"valid": True, "canonical": "White-cheeked Pintail", "spellCorrected": True,
+                     "tier": "supernova", "reason": "", "source": "ai"}
+            with mock.patch("server.live_validator._validate_via_gemini", return_value=fixed):
+                first = validate_new_answer_realtime(prompt, "White-cheked Pintale", cache=cache)
+            self.assertFalse(first["valid"])
+            self.assertEqual(first["tier"], "scrubbed")
+            self.assertIn("host", first["reason"])
+            # An older cache entry that passed after a fix no longer counts either.
+            cache.put(prompt["id"], "Shobil", {**fixed, "canonical": "Shoebill"})
+            self.assertFalse(cache.get(prompt["id"], "Shobil")["valid"])
 
     def test_store_migrates_legacy_deep_dive_to_starshot_without_duplicates(self):
         with tempfile.TemporaryDirectory() as td:

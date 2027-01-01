@@ -529,7 +529,7 @@ function renderWriting(room) {
       <div class="ss-prompt-card">
         <div class="ss-prompt-meta">
           <span class="ss-cat-pill">🌠 ${esc(pr.category || "Shooting Stars")}</span>
-          <span class="ss-spell-note">✨ Auto Spell-Check On</span>
+          <span class="ss-spell-note">Spelling counts. The host can award near misses.</span>
           ${room.settings?.liveValidation !== false ? `<span class="ss-live-note">🛰️ Live Fact-Check On</span>` : ""}
         </div>
         <h2 class="ss-prompt-title">${esc(pr.text || "")}</h2>
@@ -547,7 +547,7 @@ function renderWriting(room) {
     if (me) {
       inputHtml = me.locked
         ? `<div class="locked-card ss-locked-card"><div class="pill pill-round">Rocket Fueled ✓</div><div class="locked-word">${esc(me.answer)}</div><p style="margin:0; font-size:0.84rem; color:var(--text-muted);">Waiting for every astronaut to lock in for liftoff…</p><button id="btn-unlock-answer" class="btn btn-ghost btn-sm">Change Answer</button></div>`
-        : `<form id="answer-form" class="answer-box"><input id="answer-input" class="dry-erase-input" style="text-transform:none; font-size:1.35rem;" type="text" maxlength="48" placeholder="Type your most obscure valid answer..." value="${esc(state.draftAnswer)}" autocomplete="off" /><button type="submit" class="btn btn-teal btn-lg">🚀 Lock In Launch</button></form>`;
+        : `<form id="answer-form" class="answer-box"><input id="answer-input" class="dry-erase-input" style="text-transform:none; font-size:1.35rem;" type="text" maxlength="48" placeholder="Type your most obscure valid answer..." value="${esc(state.draftAnswer)}" autocomplete="off" autocorrect="off" spellcheck="false" /><button type="submit" class="btn btn-teal btn-lg">🚀 Lock In Launch</button></form>`;
     }
   } else if (template === "trivia") {
     const flagHtml = renderFlagHtml(room.currentPrompt, false);

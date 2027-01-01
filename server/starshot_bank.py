@@ -291,7 +291,7 @@ def _iter_prompt_candidates(prompt: Dict) -> List[Tuple[str, str, str]]:
 
 
 def match_starshot_answer(prompt: Dict, raw_answer: str) -> Dict:
-    """Evaluate a player's answer against a Starshot prompt, auto-correcting spelling to the most relevant valid answer.
+    """Evaluate a player's answer against a Starshot prompt, without correcting spelling.
 
     Returns a dict with:
       matched, canonical, rawAnswer, spellCorrected, tier, tierLabel, points, altitude, zone
@@ -352,100 +352,7 @@ def match_starshot_answer(prompt: Dict, raw_answer: str) -> Dict:
                 "zone": t["zone"],
             }
 
-    # Pass 3: Spelling correction based on most relevant answer (Damerau-Levenshtein + phonetic skeleton)
-    base_input = _strip_leading_article(norm)
-    if len(base_input.replace(" ", "")) < 4:
-        return {
-            "matched": False,
-            "canonical": "",
-            "rawAnswer": raw,
-            "spellCorrected": False,
-            "tier": "scrubbed",
-            "tierLabel": scrubbed_tier["label"],
-            "points": 0,
-            "altitude": 0,
-            "zone": scrubbed_tier["zone"],
-        }
-
-    in_phon = _phonetic_key(base_input)
-    in_compact = base_input.replace(" ", "")
-    best = None
-
-    tier_familiarity = {
-        "liftoff": 0.015,
-        "stratosphere": 0.013,
-        "low_orbit": 0.011,
-        "lunar": 0.009,
-        "interplanetary": 0.007,
-        "supernova": 0.005,
-    }
-
-    for tier_id, canonical, cand_text in candidates:
-        cand_norm = _strip_leading_article(normalize_starshot_text(cand_text))
-        cand_compact = cand_norm.replace(" ", "")
-        if not cand_compact:
-            continue
-
-        best_dist = _damerau_levenshtein(in_compact, cand_compact)
-        for iv in input_variants:
-            iv_c = iv.replace(" ", "")
-            if len(iv_c) >= 4:
-                d = _damerau_levenshtein(iv_c, cand_compact)
-                if d < best_dist:
-                    best_dist = d
-
-        max_len = max(len(in_compact), len(cand_compact))
-        if max_len == 0:
-            continue
-        char_sim = 1.0 - (best_dist / max_len)
-
-        cand_phon = _phonetic_key(cand_norm)
-        phon_dist = _damerau_levenshtein(in_phon, cand_phon) if (in_phon and cand_phon) else 99
-        phon_max = max(len(in_phon), len(cand_phon), 1)
-        phon_sim = 1.0 - (phon_dist / phon_max)
-        exact_phon = bool(in_phon and cand_phon and in_phon == cand_phon and len(in_phon) >= 3)
-
-        accepted = False
-        if max_len <= 5:
-            accepted = (best_dist <= 1 and char_sim >= 0.75) or (exact_phon and best_dist <= 2 and char_sim >= 0.6)
-        elif max_len <= 8:
-            accepted = (
-                (best_dist <= 2 and char_sim >= 0.71)
-                or (exact_phon and best_dist <= 2 and char_sim >= 0.62)
-                or (phon_dist <= 1 and best_dist <= 2 and char_sim >= 0.66)
-            )
-        else:
-            max_allowed_dist = min(4, max(2, int(max_len * 0.30)))
-            accepted = (
-                (best_dist <= max_allowed_dist and char_sim >= 0.70)
-                or (exact_phon and best_dist <= max_allowed_dist + 1 and char_sim >= 0.62)
-                or (phon_sim >= 0.80 and best_dist <= max_allowed_dist and char_sim >= 0.65)
-            )
-
-        if not accepted:
-            continue
-
-        same_start = 0.03 if (in_compact[0] == cand_compact[0] or (in_phon and cand_phon and in_phon[0] == cand_phon[0])) else 0.0
-        phon_bonus = 0.14 if exact_phon else (0.08 * phon_sim)
-        score = (char_sim * 0.82) + phon_bonus + same_start + tier_familiarity.get(tier_id, 0.0)
-        if best is None or score > best[0]:
-            best = (score, tier_id, canonical)
-
-    if best is not None:
-        _, tier_id, canonical = best
-        t = STARSHOT_TIERS[tier_id]
-        return {
-            "matched": True,
-            "canonical": canonical,
-            "rawAnswer": raw,
-            "spellCorrected": True,
-            "tier": tier_id,
-            "tierLabel": t["label"],
-            "points": t["points"],
-            "altitude": t["altitude"],
-            "zone": t["zone"],
-        }
-
+    # Spelling is never corrected (#411). The host can still award a misspelled answer.
     return {
         "matched": False,
         "canonical": "",

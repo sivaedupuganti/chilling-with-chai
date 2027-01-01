@@ -34,9 +34,6 @@ function renderStarshotResultCards(room) {
       const displayAns = r.matched
         ? r.canonical || r.rawAnswer
         : r.rawAnswer || "(No answer)";
-      const spellHtml = r.spellCorrected
-        ? `<div class="ss-spell-pill">✨ Spell-corrected from "${esc(r.rawAnswer)}"</div>`
-        : "";
       const liveBadgeHtml = isValidating
         ? `<span class="ss-validating-pill">🛰️ Verifying accuracy…</span>`
         : r.liveVerified
@@ -93,7 +90,6 @@ function renderStarshotResultCards(room) {
             ${sharedHtml}
             ${r.overridden ? `<span class="ss-shared-pill">⚖️ Host Ruling</span>` : ""}
           </div>
-          ${spellHtml}
           ${reasonHtml}
           ${overrideHtml}
         </div>
