@@ -1,6 +1,6 @@
 name: Cut a release
 
-# Puts the latest `main` on Staging when no release waits for Admin and the app differs from the live version
+# Puts the latest `main` on Staging when no release waits for Admin and something was merged since the live version
 # (docs/RELEASE_PROCESS.md). It runs on every merge, so a merge goes to Staging straight away, and at the end of
 # each release, which takes whatever was merged meanwhile. The hourly run catches anything missed.
 # It only starts stage.yml. To replace a waiting release, Admin runs Deploy Staging by hand instead.

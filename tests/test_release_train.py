@@ -15,8 +15,8 @@ def publish(sha, status="completed", conclusion="success", minute=0):
             "created_at": f"2026-12-31T09:{minute:02}:00Z"}
 
 
-def cut(publish_runs=(), stage_runs=(), changed=("public/app.js",), live=LIVE):
-    return train.decide(HEAD, live, list(publish_runs), list(stage_runs), list(changed), older)[0]
+def cut(publish_runs=(), stage_runs=(), live=LIVE):
+    return train.decide(HEAD, live, list(publish_runs), list(stage_runs), older)[0]
 
 
 class TestReleaseTrain(unittest.TestCase):
@@ -43,9 +43,10 @@ class TestReleaseTrain(unittest.TestCase):
         self.assertFalse(cut([publish("b" * 7), publish(LIVE, minute=5)]))
         self.assertTrue(cut([publish(LIVE), publish("b" * 7, minute=5)], live="b" * 40))
 
-    def test_documents_alone_are_not_cut(self):
-        self.assertFalse(cut(changed=["docs/RELEASE_PROCESS.md", ".agents/agents/staging-tester.md", "tests/test_x.py"]))
-        self.assertTrue(cut(changed=[], live=""))  # the live site did not answer
+    def test_every_merge_is_cut_and_the_live_version_is_not(self):
+        self.assertTrue(cut())  # whatever it changes
+        self.assertFalse(cut(live=HEAD))
+        self.assertTrue(cut(live=""))  # the live site did not answer
 
     def test_waits_for_a_running_test_and_for_main_to_move_after_a_failure(self):
         self.assertFalse(cut(stage_runs=[{"status": "in_progress", "head_sha": "b" * 40}]))

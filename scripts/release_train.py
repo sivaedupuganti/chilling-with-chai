@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts import release_support as support  # noqa: E402
 
 LIVE_URL = "https://chillinwithchai.fun/api/health"
-# What ends up in the running app (Dockerfile). Anything else is nothing to approve.
+# What ends up in the running app (Dockerfile). Anything else has nothing to try on Staging (release_changes.py).
 APP_PATHS = ("server/", "public/", "Dockerfile")
 PUBLISHING_RETRY_SECONDS = 120
 
@@ -107,17 +107,16 @@ def decide(
     live: str,
     publish_runs: Sequence[Run],
     stage_runs: Sequence[Run],
-    changed: Sequence[str],
     is_ancestor: Callable[[str, str], bool],
 ) -> Tuple[bool, str]:
-    """Whether to cut `head` now. `changed` are the files that differ from the live version."""
+    """Whether to cut `head` now. Every merge is cut, whatever it changes."""
     state, why = release_state(publish_runs, is_ancestor)
     if state != "open":
         return False, why
     if any(r.get("status") != "completed" for r in stage_runs):
         return False, "A version is being tested on Staging."
-    if live and not any(path.startswith(APP_PATHS) for path in changed):
-        return False, "The app has not changed since the live version."
+    if same(head, live):
+        return False, "Nothing was merged since the live version."
     tried = [r for r in newest_first(stage_runs) if same(str(r.get("head_sha") or ""), head)]
     if tried and tried[0].get("conclusion") == "failure":
         return False, "This commit already failed on Staging."
@@ -183,11 +182,10 @@ def main(argv: Sequence[str]) -> int:
         return 2
     head = _git("rev-parse", "HEAD").stdout.strip()
     live = _live()
-    changed = _git("diff", "--name-only", live, head).stdout.splitlines() if live else []
     publish_runs = runs(repo, "publish")
-    cut, why = decide(head, live, publish_runs, runs(repo, "stage"), changed, is_ancestor)
+    cut, why = decide(head, live, publish_runs, runs(repo, "stage"), is_ancestor)
     wait = 0
-    if not cut and publishing(publish_runs) and any(path.startswith(APP_PATHS) for path in changed):
+    if not cut and publishing(publish_runs) and live and not same(head, live):
         wait = PUBLISHING_RETRY_SECONDS  # the last job of publish.yml asks while its own run is still going
     print(why)
     output = os.environ.get("GITHUB_OUTPUT")
