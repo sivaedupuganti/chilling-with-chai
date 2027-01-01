@@ -10,6 +10,7 @@ Supports three real-time party-game templates on one shared room/QR/SSE engine:
 """
 
 import random
+import secrets
 import re
 import time
 from typing import Dict, List, Optional, Set, Tuple
@@ -1093,11 +1094,11 @@ def all_active_players_locked(room: Dict) -> bool:
 
 def enter_voting(room: Dict) -> None:
     entries = []
-    for idx, p in enumerate(room["players"]):
+    for p in room["players"]:
         ans = (p.get("answer") or "").strip()
         if not ans:
             continue
-        entries.append({"id": f"v-{idx + 1}", "playerId": p["id"], "text": ans, "votes": []})
+        entries.append({"id": f"v-{secrets.token_hex(4)}", "playerId": p["id"], "text": ans, "votes": []})
     random.shuffle(entries)
     room["voteEntries"] = entries
     for p in room["players"]:
@@ -1790,8 +1791,10 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
             )
             if template == "bubble-pop"
             else 0,
-            # Never leak other players' answers while writing!
-            "answer": p["answer"] if (not is_writing or p["id"] == viewer_id) else "",
+            # Never leak other players' answers while writing, or who wrote what while voting.
+            "answer": p["answer"]
+            if p["id"] == viewer_id or not (is_writing or (is_voting and template == "prompt-vote"))
+            else "",
         }
         for p in room["players"]
     ]
