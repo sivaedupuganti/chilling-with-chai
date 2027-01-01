@@ -514,6 +514,18 @@ html[data-theme="dark"] .topbar--room .room-leave-btn {
   display: inline;
 }
 
+.room-menu-host {
+  margin: 0;
+  max-width: 220px;
+  padding: 6px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
 #my-name-label {
   display: block;
   max-width: 180px;

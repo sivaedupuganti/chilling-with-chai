@@ -40,7 +40,7 @@ A daemon thread wakes every `300 ms` to:
 ```text
 LOBBY ──(start_game)──▶ WRITING ──(all locked / timer / reveal_now)──▶ VOTING* ──▶ REVEAL ──(lock_scores)──▶ SCORED ──(next_round)──▶ WRITING
                            │                                                                                     │
-                           └───────────────────(winner reached / bubble-pop / codenames)─────────────────────────┴──▶ FINISHED ──(reset_game)──▶ LOBBY
+                           └───────────────────(winner reached / bubble-pop / codenames)─────────────────────────┴──▶ FINISHED ──(reset_game)──▶ LOBBY  (end_game: any phase ──▶ LOBBY)
 ```
 *\*`VOTING` is used only by `prompt-vote`. `bubble-pop` and `codenames` transition directly from `WRITING` to `FINISHED`.*
 

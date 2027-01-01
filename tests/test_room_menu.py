@@ -23,7 +23,7 @@ class TestRoomMenu(unittest.TestCase):
         actions = header.split('<div id="room-menu-actions"', 1)[1].split('<div id="connection-status"', 1)[0]
         self.assertCountEqual(
             re.findall(r'<button\b[^>]*\bid="([^"]+)"', actions),
-            ["btn-edit-name", "btn-rules", "btn-mute", "btn-theme", "btn-ingame-feedback"],
+            ["btn-edit-name", "btn-rules", "btn-mute", "btn-theme", "btn-ingame-feedback", "btn-end-game"],
         )
         self.assertRegex(header, r'id="connection-status"[^>]+role="status"')
 

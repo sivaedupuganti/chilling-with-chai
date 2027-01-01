@@ -95,6 +95,7 @@ Every request sends `{ type, clientId, code?, ... }`:
 | `split_player` | `groupId`, `playerId` | Host splits a player out of a `blank-slate` group on Reveal |
 | `lock_scores` | — | Applies round points and transitions to `scored` or `finished` |
 | `reset_game` | — | Returns room to `lobby`, resets scores (keeps remaining deck so Play Again avoids repeats) |
+| `end_game` | — | Host ends a game partway from the room menu: back to `lobby` with scores cleared, not counted as a replay |
 | `bubble_pop` | `bonus?` | Records popped word, awards `(10 + bonus) * streakMult`, checks 25-word win |
 | `bubble_burst` | — | Deducts 1 life, eliminates at 0, checks last-stick-standing win |
 | `trivia_set_team` | `playerId?`, `team` | Moves player to `red`/`blue`/`green`/`amber` |

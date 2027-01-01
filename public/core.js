@@ -344,6 +344,8 @@ function updateTopbar() {
   const leaveBtn = document.getElementById("btn-leave");
   const editNameBtn = document.getElementById("btn-edit-name");
   const nameLabel = document.getElementById("my-name-label");
+  const hostLine = document.getElementById("room-menu-host");
+  const endBtn = document.getElementById("btn-end-game");
   const navArcade = document.getElementById("btn-nav-arcade");
   const navAdmin = document.getElementById("btn-nav-admin");
   const navReleases = document.getElementById("btn-nav-releases");
@@ -421,6 +423,10 @@ function updateTopbar() {
       roundPill.title = label;
     }
     const me = getMe();
+    const hostName = state.room.players.find((p) => p.id === state.room.hostRef)?.name;
+    hostLine.textContent = `Host: ${state.room.isHost ? "You" : hostName || "the shared screen"}`;
+    hostLine.classList.remove("hidden");
+    endBtn.classList.toggle("hidden", !state.room.isHost || state.room.phase === "lobby");
     if (me) {
       editNameBtn.classList.remove("hidden");
       nameLabel.textContent = me.name;
@@ -432,6 +438,8 @@ function updateTopbar() {
     roundPill.classList.add("hidden");
     leaveBtn.classList.add("hidden");
     editNameBtn.classList.add("hidden");
+    hostLine.classList.add("hidden");
+    endBtn.classList.add("hidden");
     navArcade.classList.toggle("hidden", state.view === "arcade" && !state.pendingJoinCode);
     const hideOwnerNav = !state.isOwnerAdmin || Boolean(state.serverInfo?.isStaging) || inActiveGame;
     const adminTab =

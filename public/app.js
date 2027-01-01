@@ -496,6 +496,18 @@ function bindGlobalEvents() {
     updateTopbar();
   });
 
+  const endModal = document.getElementById("end-modal");
+  document.getElementById("btn-end-game")?.addEventListener("click", () => {
+    closeRoomMenu(true);
+    endModal?.classList.remove("hidden");
+    endModal?.querySelector("button[data-close-end].btn")?.focus();
+  });
+  endModal?.querySelectorAll("[data-close-end]").forEach((el) => el.addEventListener("click", () => closeMenuModal(endModal)));
+  document.getElementById("btn-confirm-end")?.addEventListener("click", async () => {
+    closeMenuModal(endModal);
+    await sendAction({ type: "end_game" });
+  });
+
   document.getElementById("btn-leave")?.addEventListener("click", (event) => {
     closeRoomMenu();
     openLeaveModal(event.currentTarget);
@@ -518,6 +530,7 @@ function bindGlobalEvents() {
       closeMenuModal(renameModal);
       closeSwitchGameModal();
       closeLeaveModal();
+      closeMenuModal(endModal);
     }
   });
 }

@@ -200,6 +200,7 @@ function disconnectRoom() {
   state.pendingJoinEditCode = false;
   state.pendingJoinLoading = false;
   closeLeaveModal();
+  document.getElementById("end-modal")?.classList.add("hidden");
   clearRoomSession();
   render();
 }

@@ -2123,17 +2123,19 @@ def handle_action(
                 broadcast_room(room, event=ev)
             return 200, {"ok": True}
 
-        if action_type in ("reset_game", "play_again"):
+        if action_type in ("reset_game", "play_again", "end_game"):
             if client_id != room["hostId"]:
-                return 403, {"type": "error", "message": "Only the host can reset the game."}
+                return 403, {"type": "error", "message": "Only the host can end or reset the game."}
             with store.batch_save():
-                if _counts_toward_analytics(room) and (room.get("_funnelCompleted") or int(room.get("round") or 0) >= 1):
-                    store.record_funnel_event(
-                        "replay",
-                        attribution=room.get("attribution"),
-                        game_id=str(room.get("gameId") or ""),
-                    )
-                _maybe_record_game_replay(room)
+                # Ending a game partway is not a replay.
+                if action_type != "end_game":
+                    if _counts_toward_analytics(room) and (room.get("_funnelCompleted") or int(room.get("round") or 0) >= 1):
+                        store.record_funnel_event(
+                            "replay",
+                            attribution=room.get("attribution"),
+                            game_id=str(room.get("gameId") or ""),
+                        )
+                    _maybe_record_game_replay(room)
                 _clear_room_dropoff(room)
             room["_funnelCompleted"] = False
             reset_game(room)

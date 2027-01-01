@@ -149,6 +149,7 @@
             </svg>
           </button>
           <div id="room-menu-actions" class="topbar-actions">
+            <p id="room-menu-host" class="room-menu-host hidden"></p>
             <button id="btn-edit-name" type="button" class="hidden" title="Change your name" aria-label="Change your name" aria-describedby="my-name-label">
               <span class="topbar-action-icon" aria-hidden="true">✎</span>
               <span>Change your name <small id="my-name-label"></small></span>
@@ -168,6 +169,10 @@
             <button id="btn-mute" type="button" class="icon-btn" title="Toggle sound" aria-label="Toggle sound">
               <span class="topbar-action-icon" aria-hidden="true">🔊</span>
               <span class="topbar-action-label">Mute sound</span>
+            </button>
+            <button id="btn-end-game" type="button" class="hidden">
+              <span class="topbar-action-icon" aria-hidden="true">⏹</span>
+              <span>End game</span>
             </button>
           </div>
         </div>
@@ -283,6 +288,23 @@
     </div>
 
     <!-- Leave Room Modal -->
+    <div id="end-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="end-title" aria-describedby="end-text">
+      <div class="modal-backdrop" data-close-end="true"></div>
+      <div class="modal-card modal-card-sm">
+        <div class="modal-header">
+          <h2 id="end-title">End this game?</h2>
+          <button class="icon-btn" data-close-end="true" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p id="end-text" class="rule-intro">Everyone goes back to the lobby and scores are cleared. You can then start again or switch games.</p>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:4px;">
+            <button type="button" class="btn btn-ghost btn-sm" data-close-end="true">Keep playing</button>
+            <button id="btn-confirm-end" type="button" class="btn btn-coral btn-sm">End game</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="leave-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-text">
       <div class="modal-backdrop" data-close-leave="true"></div>
       <div class="modal-card modal-card-sm">
