@@ -102,7 +102,7 @@
       if (!this.canvas) return;
       const rect = this.canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(320, Math.round(rect.width || 720));
+      const w = Math.round(rect.width || 720);
       const h = Math.max(480, Math.round(rect.height || 580));
       this.width = w;
       this.height = h;
@@ -657,6 +657,30 @@
       const rightMargin = compact ? 54 : 132;
       const laneSpan = Math.max(120, w - leftMargin - rightMargin);
 
+      // Labels keep clear of each other and of the rockets (#400). A crowded picture shows
+      // initials instead; the cards below it have every name and answer in full.
+      const taken = this.rockets.map((r) => ({
+        x: leftMargin + r.laneFrac * laneSpan - 10,
+        y: this._altToY(r.currentAlt) - 16,
+        w: 20,
+        h: 32,
+      }));
+      const fullLabels = this.rockets.length <= 2 * Math.floor((w - 16) / 92);
+      const labels = [];
+      const place = (rx, ry, bw, bh, levels) => {
+        const bx = clamp(rx - bw / 2, 4, w - bw - 4);
+        for (let level = 0; level < levels; level++) {
+          for (const by of [ry + 20 + level * (bh + 3), ry - 20 - bh - level * (bh + 3)]) {
+            if (by < 4 || by + bh > h - 4) continue;
+            const hit = taken.some((t) => bx < t.x + t.w + 2 && t.x < bx + bw + 2 && by < t.y + t.h + 2 && t.y < by + bh + 2);
+            if (hit) continue;
+            taken.push({ x: bx, y: by, w: bw, h: bh });
+            return { x: bx, y: by };
+          }
+        }
+        return null;
+      };
+
       for (const r of this.rockets) {
         const rx = leftMargin + r.laneFrac * laneSpan;
         const ry = this._altToY(r.currentAlt);
@@ -726,7 +750,7 @@
           ? `"${r.rawAnswer}"`
           : "(no answer)";
         const nameText = truncate(r.playerName, compact ? 10 : 14);
-        const ansText = truncate(shownAnswer + (r.spellCorrected ? " ✨" : ""), compact ? 13 : 18);
+        const ansText = truncate(shownAnswer, compact ? 13 : 18);
         const altNow = Math.round(r.currentAlt);
         const ptsText = r.validating
           ? "📡 Verifying…"
@@ -734,42 +758,56 @@
           ? `${altNow} km · +${r.points}`
           : `${altNow} km ↑`;
 
-        ctx.font = "700 11px Inter, system-ui, sans-serif";
+        ctx.font = "800 11px Inter, system-ui, sans-serif";
         const w1 = ctx.measureText(nameText).width;
-        ctx.font = "600 10.5px Inter, system-ui, sans-serif";
+        ctx.font = "600 10px Inter, system-ui, sans-serif";
         const w2 = ctx.measureText(ansText).width;
         ctx.font = "800 10px Inter, system-ui, sans-serif";
         const w3 = ctx.measureText(ptsText).width;
-        const boxW = clamp(Math.max(w1, w2, w3) + 18, 78, compact ? 118 : 150);
-        const boxH = 44;
+        const boxW = clamp(Math.max(w1, w2, w3) + 14, 72, compact ? 92 : 150);
+        labels.push({ r, rx, ry, style, nameText, ansText, ptsText, boxW });
+      }
 
-        const nearBottom = ry > h - 110;
-        const staggerY = this.rockets.length >= 5 && r.labelRow === 1 ? (nearBottom ? -14 : 14) : 0;
-        let bx = clamp(rx - boxW / 2, 8, w - boxW - 8);
-        let by = nearBottom ? ry - boxH - 24 + staggerY : ry + 20 + staggerY;
-        by = clamp(by, 8, h - boxH - 8);
+      // Drawn after every rocket, so no rocket or trail runs over a label.
+      for (const { r, rx, ry, style, nameText, ansText, ptsText, boxW } of labels) {
+        const boxH = 44;
+        const full = fullLabels ? place(rx, ry, boxW, boxH, 3) : null;
+        const chipW = 24;
+        const chipH = 16;
+        const spot =
+          full ||
+          place(rx, ry, chipW, chipH, 14) || { x: clamp(rx - chipW / 2, 4, w - chipW - 4), y: clamp(ry + 20, 4, h - chipH - 4) };
+        const bx = spot.x;
+        const by = spot.y;
+        const bw = full ? boxW : chipW;
 
         ctx.save();
-        roundRectPath(ctx, bx, by, boxW, boxH, 9);
+        roundRectPath(ctx, bx, by, bw, full ? boxH : chipH, full ? 9 : 6);
         ctx.fillStyle = "rgba(9, 13, 30, 0.86)";
         ctx.fill();
-        ctx.strokeStyle = r.validating ? "#22D3EE" : r.landed ? style.border : "rgba(255,255,255,0.28)";
-        ctx.lineWidth = r.isFarthest && r.landed ? 2 : 1.25;
+        ctx.strokeStyle = !full ? r.playerColor || "#F43F5E" : r.validating ? "#22D3EE" : r.landed ? style.border : "rgba(255,255,255,0.28)";
+        ctx.lineWidth = !full || (r.isFarthest && r.landed) ? 2 : 1.25;
         ctx.stroke();
 
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         ctx.font = "800 11px Inter, system-ui, sans-serif";
         ctx.fillStyle = "#FFFFFF";
-        ctx.fillText(nameText, bx + boxW / 2, by + 5);
+        if (!full) {
+          ctx.fillText(initials(r.playerName), bx + bw / 2, by + 3);
+          ctx.restore();
+          continue;
+        }
+        // A long name or answer is squeezed to the box rather than run past it.
+        ctx.fillText(nameText, bx + bw / 2, by + 5, bw - 8);
 
         ctx.font = "600 10px Inter, system-ui, sans-serif";
         ctx.fillStyle = r.matched ? "#E2E8F0" : "#94A3B8";
-        ctx.fillText(ansText, bx + boxW / 2, by + 18);
+        ctx.fillText(ansText, bx + bw / 2, by + 18, bw - 8);
 
         ctx.font = "800 10px Inter, system-ui, sans-serif";
         ctx.fillStyle = style.text;
-        ctx.fillText(ptsText, bx + boxW / 2, by + 30);
+        ctx.fillText(ptsText, bx + bw / 2, by + 30, bw - 8);
         ctx.restore();
       }
     }

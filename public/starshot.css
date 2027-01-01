@@ -191,7 +191,10 @@
   min-width: 0;
 }
 
+.ss-res-player > div:last-child { min-width: 0; }
+
 .ss-res-name {
+  overflow-wrap: anywhere;
   font-weight: 800;
   font-size: 0.94rem;
   color: var(--ink);
