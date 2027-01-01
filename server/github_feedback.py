@@ -531,8 +531,12 @@ def build_upvote_comment(
     contact: str = "",
     new_votes: int = 2,
     is_auto_merge: bool = True,
+    new_vote: bool = True,
 ) -> str:
     header = (
+        "💬 **A player who already voted added a note**"
+        if not new_vote
+        else
         f"👍 **+1 Auto-Upvoted (now {new_votes} player votes)** — a player submitted a similar {kind} report."
         if is_auto_merge
         else f"👍 **+1 Player Upvote (now {new_votes} player votes)**"
@@ -1978,6 +1982,17 @@ class GitHubFeedbackService:
             existing = next((i for i in local_items if i.get("id") == clean_id), None)
             if not existing:
                 return 404, {"error": "Feedback item not found."}
+            if already_voted and extra_details and not is_auto_merge:
+                updated = st.upvote_local_feedback_issue(
+                    clean_id, note=extra_details, context=sanitized_ctx, add_vote=False
+                )
+                return 200, {
+                    "action": "note_added",
+                    "noteSaved": True,
+                    "issue": {**_public_item(updated), "upvotedByMe": True},
+                    "message": f'Your note was added to "{updated["title"]}".',
+                    **self.get_config_info(),
+                }
             if already_voted:
                 return 200, {
                     "action": "already_upvoted",
@@ -1989,6 +2004,7 @@ class GitHubFeedbackService:
             st.record_feedback_vote(clean_id, client_id)
             return 200, {
                 "action": "upvoted",
+                "noteSaved": bool(extra_details),
                 "issue": {**_public_item(updated), "upvotedByMe": True},
                 "message": f'Upvoted "{updated["title"]}" (now {updated["votes"]} votes)!',
                 **self.get_config_info(),
@@ -2016,11 +2032,56 @@ class GitHubFeedbackService:
         if not target:
             return 404, {"error": f"GitHub issue #{issue_num} not found."}
 
+        def post_note() -> bool:
+            """Add the player's words to the issue as a comment. False when nothing was written."""
+            # Words a player chose to add are kept at any length. An automatic match needs a real note.
+            has_note = len(extra_details.strip()) >= (15 if is_auto_merge else 1)
+            has_error_ctx = bool(sanitized_ctx.get("recentErrors")) and not already_voted
+            note_key = f"note:{actor_key or client_id}"
+            if not (has_note or has_error_ctx) or not self._check_create_quota(note_key)[0]:
+                return False
+            self._record_create(note_key)
+            comment_body = build_upvote_comment(
+                kind=target.get("kind") or "feature",
+                title=extra_title,
+                details=extra_details,
+                context=sanitized_ctx,
+                contact=contact,
+                new_votes=target["votes"],
+                is_auto_merge=is_auto_merge,
+                new_vote=not already_voted,
+            )
+            st_c, _ = self._github_request(
+                "POST",
+                f"/repos/{repo}/issues/{issue_num}/comments",
+                payload={"body": comment_body},
+                require_token=True,
+            )
+            if st_c not in (200, 201):
+                return False
+            target["comments"] = int(target.get("comments") or 0) + 1
+            return has_note
+
         if already_voted:
+            note_saved = (
+                bool(extra_details) and not is_auto_merge and is_github_write_configured() and post_note()
+            )
+            if note_saved:
+                self.invalidate_cache()
             out_issue = {k: v for k, v in target.items() if k != "body"}
             out_issue["upvotedByMe"] = True
+            if note_saved:
+                return 200, {
+                    "action": "note_added",
+                    "noteSaved": True,
+                    "syncedToGitHub": True,
+                    "issue": out_issue,
+                    "message": f'Your note was added to "{target["title"]}".',
+                    **self.get_config_info(),
+                }
             return 200, {
                 "action": "already_upvoted",
+                "noteSaved": False,
                 "issue": out_issue,
                 "message": f'You already supported #{issue_num}: "{target["title"]}" ({target["votes"]} votes).',
                 **self.get_config_info(),
@@ -2047,30 +2108,8 @@ class GitHubFeedbackService:
                     payload={"content": "+1"},
                     require_token=True,
                 )
-                # 3. Only post a GitHub comment when player contributed substantive new details or error context
-                #    (avoids spamming GitHub issue threads on plain +1 upvotes)
-                has_substantive_note = len(str(extra_details or "").strip()) >= 15
-                has_error_ctx = bool(sanitized_ctx.get("recentErrors"))
-                note_key = f"note:{actor_key or client_id}"
-                if (has_substantive_note or has_error_ctx) and self._check_create_quota(note_key)[0]:
-                    self._record_create(note_key)
-                    comment_body = build_upvote_comment(
-                        kind=target.get("kind") or "feature",
-                        title=extra_title,
-                        details=extra_details,
-                        context=sanitized_ctx,
-                        contact=contact,
-                        new_votes=target["votes"],
-                        is_auto_merge=is_auto_merge,
-                    )
-                    st_c, _ = self._github_request(
-                        "POST",
-                        f"/repos/{repo}/issues/{issue_num}/comments",
-                        payload={"body": comment_body},
-                        require_token=True,
-                    )
-                    if st_c in (200, 201):
-                        target["comments"] = int(target.get("comments") or 0) + 1
+                # 3. The player's words, if any. A plain vote adds no comment.
+                note_saved = post_note()
 
                 self.invalidate_cache()
                 st.record_feedback_vote(clean_id, client_id)
@@ -2079,6 +2118,7 @@ class GitHubFeedbackService:
                 return 200, {
                     "action": "upvoted",
                     "syncedToGitHub": True,
+                    "noteSaved": note_saved,
                     "issue": out_issue,
                     "message": (
                         f'Similar request already open — added your upvote! ({out_issue["votes"]} votes)'
@@ -2096,6 +2136,7 @@ class GitHubFeedbackService:
         return 200, {
             "action": "upvoted",
             "syncedToGitHub": False,
+            "noteSaved": False,
             "issue": out_issue,
             "message": (
                 f'Similar request already open — added your upvote! ({next_votes} votes)'

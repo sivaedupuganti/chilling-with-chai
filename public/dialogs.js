@@ -283,7 +283,7 @@ function renderRulesModal() {
       </div>
     </div>`;
 
-  const tipHtml = `<p class="rule-tip"><strong>Have an idea or spotted a bug?</strong> Open the room menu and choose <strong>Help improve</strong> anytime mid-game — similar asks get upvoted automatically without interrupting your round.</p>`;
+  const tipHtml = `<p class="rule-tip"><strong>Have an idea or spotted a bug?</strong> Open the room menu and choose <strong>Help improve</strong> anytime mid-game, without interrupting your round.</p>`;
 
   if (activeEntry) {
     if (titleEl) titleEl.textContent = `How to Play — ${activeTitle}`;

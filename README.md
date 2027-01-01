@@ -197,7 +197,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── spell_fix.py            # Think Alike offline spell-check, US/UK & OOV typo grouping engine
 │   ├── room_persistence.py     # Per-room atomic JSON snapshots (/data/rooms/<CODE>.json) for handoff
 │   ├── store.py                # Atomic JSON persistence, analytics, daily ranking & seeding
-│   ├── github_feedback.py      # Direct GitHub Issues feedback, PR listing, issue priority labels & auto-upvoting
+│   ├── github_feedback.py      # Direct GitHub Issues feedback, PR listing, issue priority labels & upvoting
 │   ├── live_validator.py       # Optional Gemini live fact-checker with caching & offline fallback
 │   ├── security.py             # Shared-Wi-Fi rate limiter, abuse guard, kid-safe filter & origin checks
 │   ├── prompts.py              # 267 Think Alike cue cards

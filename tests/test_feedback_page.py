@@ -24,6 +24,13 @@ class TestFeedbackPage(unittest.TestCase):
         self.assertIn("askFirst: true", FEEDBACK_JS)
         self.assertIn('data.action === "similar_found"', FEEDBACK_JS)
 
+    def test_a_note_leaves_the_box_only_when_it_was_saved(self):
+        self.assertIn("if (note && !data.noteSaved)", FEEDBACK_JS)
+
+    def test_no_page_promises_automatic_upvotes(self):
+        for path in list(PUBLIC.glob("*.js")) + [PUBLIC / "index.html"]:
+            self.assertNotIn("upvoted automatically", path.read_text(encoding="utf-8"), path.name)
+
     def test_buttons_use_the_site_font(self):
         self.assertRegex(
             FEEDBACK_CSS,

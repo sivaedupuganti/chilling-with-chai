@@ -322,11 +322,14 @@
 
     const top = fbState.similarMatches.slice(0, 3);
     const hasAuto = top.some((m) => m.autoMatch);
+    const voted = top.some((m) => m.autoMatch && m.upvotedByMe);
     return `
       <div class="fb-similar-box ${hasAuto ? "is-auto" : ""}">
         <div class="fb-similar-head">
           <span>${
-            hasAuto
+            voted
+              ? "You voted for this. Add your note to it, or send yours as a new request."
+              : hasAuto
               ? "Same as this? Upvote it. If not, send yours as a new request."
               : "Similar open requests"
           }</span>
@@ -342,7 +345,7 @@
                     <span class="fb-similar-title" title="${esc(m.title)}">${esc(m.title)}</span>
                   </div>
                   <button type="button" class="fb-mini-upvote ${m.upvotedByMe ? "is-voted" : ""}" data-fb-similar-upvote="${esc(m.id)}" data-fb-prefix="${prefix}" ${busy ? "disabled" : ""}>
-                    ▲ ${Number(m.votes || 1)} ${m.upvotedByMe ? "Voted" : "Upvote"}
+                    ${m.upvotedByMe ? "Add my note" : `▲ ${Number(m.votes || 1)} Upvote`}
                   </button>
                 </div>
               `;
@@ -428,7 +431,7 @@
     const r = fbState.result;
     if (!r) return "";
     const issue = r.issue || {};
-    const isUpvoted = r.action === "upvoted" || r.action === "already_upvoted";
+    const isUpvoted = r.action === "upvoted" || r.action === "already_upvoted" || r.action === "note_added";
 
     return `
       <div class="fb-result-card ${isUpvoted ? "is-upvote" : "is-created"}">
@@ -437,6 +440,8 @@
           ${
             r.autoUpvoted
               ? "Similar request already open — upvoted!"
+              : r.action === "note_added"
+              ? "Note added — thank you!"
               : isUpvoted
               ? "Vote added — thank you!"
               : "Thanks for helping me improve!"
@@ -792,11 +797,12 @@
     fbState.upvotingIds.add(issueId);
     refreshVisibleSurfaces(false);
 
+    const note = fromSimilar ? fbState.message.trim() : "";
     try {
       const payload = {
         issueId,
         clientId: getClientId(),
-        details: fromSimilar ? fbState.message.trim() : "",
+        details: note,
         context: fromSimilar ? collectSelectedContext() : undefined,
       };
       const { ok, data } = await apiJson("/api/feedback/upvote", {
@@ -813,6 +819,11 @@
           fbState.similarMatches = fbState.similarMatches.map((m) =>
             m.id === updated.id ? { ...m, votes: updated.votes, upvotedByMe: true } : m
           );
+        }
+        if (note && !data.noteSaved) {
+          // Only the vote counted. The note stays in the box, so it can still be sent.
+          showToast("You voted, but your note was not saved. Try again in a minute, or send it as a new request.", true);
+          return;
         }
         if (fromSimilar) {
           fbState.result = {

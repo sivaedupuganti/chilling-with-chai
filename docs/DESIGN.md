@@ -64,7 +64,7 @@ flowchart LR
 | `server/store.py` | Persistent `arcade.json` store, built-in game seeding (`_default_games()`), daily Arcade Hub ranking, and analytics. |
 | `server/auth.py` | Owner-only Google Sign-In verification and signed `HttpOnly` admin sessions. |
 | `server/security.py` | Shared-Wi-Fi rate limiting, abuse guards, kid-safe content filter, and origin validation. |
-| `server/github_feedback.py` | Player feedback issue creation/auto-upvoting, PR listing, and issue priority triage. |
+| `server/github_feedback.py` | Player feedback issue creation and upvoting, PR listing, and issue priority triage. |
 | `server/spell_fix.py` | Offline spell-check, US/UK variant normalization, and OOV typo grouping for Think Alike & Shooting Stars. |
 | `server/live_validator.py` | Optional Gemini-backed live fact validation for Shooting Stars with persistent cache and deterministic offline fallback. |
 | `server/*_bank*.py`, `server/*_words.py`, `server/*_clues.py`, `server/prompts.py` | Curated game prompt, trivia, flag, melody, and Codenames word/clue banks. |

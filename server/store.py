@@ -2892,18 +2892,19 @@ class ArcadeStore:
             return copy.deepcopy(copy_item)
 
     def upvote_local_feedback_issue(
-        self, issue_id: str, note: str = "", context: Optional[Dict] = None
+        self, issue_id: str, note: str = "", context: Optional[Dict] = None, add_vote: bool = True
     ) -> Optional[Dict]:
         with self.lock:
             items = self.data.get("feedbackIssues") or []
             target = next((i for i in items if str(i.get("id")) == str(issue_id)), None)
             if not target:
                 return None
-            target["votes"] = int(target.get("votes") or 1) + 1
+            if add_vote:
+                target["votes"] = int(target.get("votes") or 1) + 1
             target["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             if note or context:
                 notes = target.setdefault("notes", [])
-                notes.append({"note": str(note or "")[:600], "context": context or {}, "at": target["updatedAt"]})
+                notes.append({"note": str(note or "")[:1600], "context": context or {}, "at": target["updatedAt"]})
                 target["notes"] = notes[-25:]
                 target["comments"] = int(target.get("comments") or 0) + 1
             self._save_locked()

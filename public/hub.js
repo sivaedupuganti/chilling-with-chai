@@ -446,7 +446,7 @@ function renderArcadeHub() {
             <span class="create-badge">Feedback</span>
           </div>
           <h3>Help Me Improve</h3>
-          <p>Suggest a new game, ask for a feature, or flag a bug — similar asks get upvoted automatically.</p>
+          <p>Suggest a new game, ask for a feature, or flag a bug.</p>
           <div class="create-card-steps">
             <span>Ideas</span><span>•</span><span>Bugs</span><span>•</span><span>1-Tap Upvote</span>
           </div>

@@ -269,6 +269,40 @@ class TestGitHubFeedback(unittest.TestCase):
         svc.upvote_issue("gh-7", client_id="player-A", extra_details="Fonts look off on this page")
         self.assertIn("Fonts look off on this page", fake_gh.comments[7][0])
 
+    @patch.dict(os.environ, {"GITHUB_TOKEN": "test_token_123", "GEMINI_API_KEY": ""})
+    def test_a_chosen_note_is_kept_when_short_or_after_an_earlier_vote(self):
+        fake_gh, svc = self._upvote_service()
+        _, resp = svc.upvote_issue("gh-7", client_id="player-A")
+        self.assertEqual((resp["action"], resp["noteSaved"]), ("upvoted", False))
+        self.assertNotIn(7, {n for n, c in fake_gh.comments.items() if c})
+
+        _, resp = svc.upvote_issue("gh-7", client_id="player-A", extra_details="Buzzer mode")
+        self.assertEqual((resp["action"], resp["noteSaved"], resp["issue"]["votes"]), ("note_added", True, 2))
+        self.assertIn("> Buzzer mode", fake_gh.comments[7][0])
+        self.assertIn("already voted", fake_gh.comments[7][0])
+        self.assertIn("<!-- chai-votes: 2 -->", fake_gh.issues[7]["body"])
+
+        _, resp = svc.upvote_issue("gh-7", client_id="player-A")
+        self.assertEqual(resp["action"], "already_upvoted")
+        self.assertEqual(len(fake_gh.comments[7]), 1)
+
+    @patch.dict(os.environ, {"GITHUB_TOKEN": "test_token_123", "GEMINI_API_KEY": ""})
+    def test_the_page_is_told_when_a_note_was_not_saved(self):
+        fake_gh, svc = self._upvote_service(create_cooldown_sec=30, max_creates_per_hour=5)
+        notes = [
+            svc.upvote_issue(n, client_id="player-A", extra_details="Buzz faster", actor_key="ip")[1]["noteSaved"]
+            for n in ("7", "8", "8")
+        ]
+        self.assertEqual(notes, [True, False, False])
+
+    @patch.dict(os.environ, {"GITHUB_TOKEN": "", "GH_TOKEN": "", "GEMINI_API_KEY": ""})
+    def test_a_note_after_an_earlier_vote_is_kept_on_the_server_too(self):
+        svc = GitHubFeedbackService(store_ref=self.store, http_fn=FakeGitHubAPI(initial_issues=[]))
+        _, made = svc.submit_feedback(kind="feature", title="Buzzer mode for trivia", client_id="player-A")
+        _, resp = svc.upvote_issue(made["issue"]["id"], client_id="player-A", extra_details="Louder")
+        self.assertEqual((resp["action"], resp["noteSaved"], resp["issue"]["votes"]), ("note_added", True, 1))
+        self.assertEqual(self.store.list_local_feedback_issues()[0]["notes"][-1]["note"], "Louder")
+
     def test_summary_is_plain_text(self):
         body = (
             "<!-- chai-votes: 2 -->\n👍 **Player Votes:** 2\n**What players see:** the `Send` button, "
