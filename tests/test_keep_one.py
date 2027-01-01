@@ -1,5 +1,9 @@
 import copy
+import json
+import shutil
+import subprocess
 import unittest
+from pathlib import Path
 
 from server import keep_one, store as store_mod
 from server.game_logic import (
@@ -127,6 +131,34 @@ class KeepOneTest(unittest.TestCase):
         enter_reveal(room)
         auto_play_bots_for_phase(room)
         self.assertTrue(all_voters_done(room))
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TestKeepOneButtons(unittest.TestCase):
+    """A crowded phone pins one button only, so the host's never covers their own."""
+
+    def actions(self, players, pin, is_host=True):
+        source = (Path(__file__).resolve().parents[1] / "public" / "keep-one.js").read_text()
+        start = source.index("function keepOneActions")
+        function = source[start:source.index("\n}\n", start) + 3]
+        room = {"players": [{}] * players, "isHost": is_host}
+        script = f"{function}console.log(keepOneActions({json.dumps(room)}, 'MINE', {json.dumps(pin)}, 'HOSTS'))"
+        return subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+
+    def test_players_button_is_pinned_above_the_hosts(self):
+        html = self.actions(17, True)
+        self.assertEqual(html.count("host-controls-sticky"), 1)
+        self.assertLess(html.index("host-controls-sticky"), html.index("MINE"))
+        self.assertLess(html.index("MINE"), html.index("HOSTS"))
+
+    def test_hosts_button_is_pinned_once_the_player_is_done(self):
+        html = self.actions(17, False)
+        self.assertEqual(html.count("host-controls-sticky"), 1)
+        self.assertNotIn("MINE", html)
+
+    def test_small_room_pins_nothing(self):
+        self.assertNotIn("host-controls-sticky", self.actions(12, False))
+        self.assertEqual(self.actions(12, False, is_host=False).strip(), "")
 
 
 if __name__ == "__main__":
