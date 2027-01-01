@@ -58,6 +58,8 @@ def verify_session_token(token: str, store: ArcadeStore) -> Optional[Dict]:
         if not hmac.compare_digest(sig, expected):
             return None
         payload = json.loads(_b64decode(body).decode("utf-8"))
+        if payload.get("scope"):
+            return None  # a token made for something narrower is not a session
         if int(payload.get("exp", 0)) < int(time.time()):
             return None
         email = str(payload.get("email") or "").lower()

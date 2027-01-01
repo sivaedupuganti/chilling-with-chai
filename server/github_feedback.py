@@ -304,6 +304,11 @@ def _player_text(text: str) -> str:
     return re.sub(r"(@|https?:(?=//)|www(?=\.))", "\\1\u200b", out, flags=re.I)
 
 
+def _public_item(item: Dict) -> Dict:
+    """A stored suggestion without what only Admin may read."""
+    return {k: v for k, v in item.items() if k not in ("body", "context", "notes", "contact")}
+
+
 def clean_player_note(details: str, contact: str = "") -> Tuple[str, str, str]:
     """The checks of a new report, for a note added to an existing one: (details, contact, why it is refused)."""
     clean_details, blocked = sanitize_creator_input(_scrub_secrets(details), max_len=1600)
@@ -803,7 +808,7 @@ def _evaluate_submission_via_gemini(
         'Return ONLY valid JSON: {"relevant": true, "reason": "", "matchedId": null, "confidence": 0.0}'
     )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -815,7 +820,7 @@ def _evaluate_submission_via_gemini(
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
     try:
@@ -1650,7 +1655,7 @@ class GitHubFeedbackService:
 
         filtered: List[Dict] = []
         for item in combined:
-            out = {k: v for k, v in item.items() if k not in ("body", "context", "notes")}
+            out = _public_item(item)
             if compact:
                 out.pop("summary", None)
             out["upvotedByMe"] = st.has_feedback_vote(out["id"], client_id) if client_id else False
@@ -1812,7 +1817,7 @@ class GitHubFeedbackService:
             if already_voted:
                 return 200, {
                     "action": "already_upvoted",
-                    "issue": {**existing, "upvotedByMe": True},
+                    "issue": {**_public_item(existing), "upvotedByMe": True},
                     "message": f'You already upvoted "{existing["title"]}" ({existing["votes"]} votes).',
                     **self.get_config_info(),
                 }
@@ -1820,7 +1825,7 @@ class GitHubFeedbackService:
             st.record_feedback_vote(clean_id, client_id)
             return 200, {
                 "action": "upvoted",
-                "issue": {**updated, "upvotedByMe": True},
+                "issue": {**_public_item(updated), "upvotedByMe": True},
                 "message": f'Upvoted "{updated["title"]}" (now {updated["votes"]} votes)!',
                 **self.get_config_info(),
             }

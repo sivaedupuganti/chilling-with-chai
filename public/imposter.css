@@ -296,18 +296,6 @@
   color: var(--ink-soft);
 }
 
-.imp-late-note {
-  display: inline-block;
-  margin-top: 10px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--teal-border);
-  color: var(--teal-deep);
-  font-weight: 800;
-  font-size: 0.86rem;
-}
-
 .imp-wait-card {
   padding: 18px;
   border-radius: var(--radius-md);
@@ -674,12 +662,6 @@ html[data-theme="dark"] .imp-clue-pill {
   background: rgba(13, 148, 136, 0.22);
   color: #5eead4;
   border-color: rgba(45, 212, 191, 0.45);
-}
-
-html[data-theme="dark"] .imp-late-note {
-  background: rgba(13, 148, 136, 0.22);
-  border-color: rgba(45, 212, 191, 0.45);
-  color: #99f6e4;
 }
 
 html[data-theme="dark"] .imp-wait-card {

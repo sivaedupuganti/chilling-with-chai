@@ -108,7 +108,7 @@ def _call_gemini(prompt: str, model: Optional[str] = None, max_output_tokens: in
     use_model = (model or GEMINI_DESIGN_MODEL).strip()
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{use_model}:generateContent?key={GEMINI_API_KEY}"
+        f"{use_model}:generateContent"
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -120,7 +120,7 @@ def _call_gemini(prompt: str, model: Optional[str] = None, max_output_tokens: in
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY},
         method="POST",
     )
     try:
@@ -607,7 +607,7 @@ def _call_gemini_text(prompt: str, temperature: float = 0.5, model: Optional[str
     use_model = (model or GEMINI_CODE_MODEL).strip()
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{use_model}:generateContent?key={GEMINI_API_KEY}"
+        f"{use_model}:generateContent"
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -618,7 +618,7 @@ def _call_gemini_text(prompt: str, temperature: float = 0.5, model: Optional[str
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY},
         method="POST",
     )
     try:

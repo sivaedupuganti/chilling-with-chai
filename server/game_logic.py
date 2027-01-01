@@ -2734,13 +2734,12 @@ def _imposter_waiting_ids(imp: Dict) -> set:
 
 
 def _imposter_handle_late_join(room: Dict, player_id: str) -> None:
-    """Place a mid-round joiner at the end of the clue order, or hold them until the next round."""
+    """Somebody who joins mid-round waits for the next one, without the word."""
     imp = room.get("imposter")
     if not imp:
         return
-    order = imp.setdefault("speakingOrder", [])
     # Players already in this round who left and rejoined stay active instead of waiting.
-    if player_id in order:
+    if player_id in (imp.get("speakingOrder") or []):
         clues = imp.get("clues") or {}
         votes = imp.get("votes") or {}
         for p in room["players"]:
@@ -2751,19 +2750,9 @@ def _imposter_handle_late_join(room: Dict, player_id: str) -> None:
                     p["vote"] = votes[player_id]
                 break
         return
-    if room.get("phase") == Phases.WRITING and imp.get("subPhase") == "clues":
-        clues = imp.get("clues") or {}
-        all_previous_posted = bool(order) and all(pid in clues for pid in order)
-        order.append(player_id)
-        if all_previous_posted:
-            imp["speakerIndex"] = len(order) - 1
-        late = imp.setdefault("lateJoinerIds", [])
-        if player_id not in late:
-            late.append(player_id)
-    else:
-        waiting = imp.setdefault("waitingPlayerIds", [])
-        if player_id not in waiting:
-            waiting.append(player_id)
+    waiting = imp.setdefault("waitingPlayerIds", [])
+    if player_id not in waiting:
+        waiting.append(player_id)
 
 
 def imposter_submit_clue(room: Dict, player_id: str, raw_clue: str) -> bool:
@@ -3031,9 +3020,7 @@ def _serialize_imposter_for_client(room: Dict, viewer_id: str) -> Dict:
     imposter_ids = list(imp.get("imposterIds") or [])
     waiting_ids = list(imp.get("waitingPlayerIds") or [])
     waiting_set = set(waiting_ids)
-    late_joiner_ids = list(imp.get("lateJoinerIds") or [])
     is_waiting_viewer = viewer_id in waiting_set
-    is_late_clue_viewer = viewer_id in late_joiner_ids
 
     viewer_role = "spectator"
     viewer_word = ""
@@ -3086,7 +3073,6 @@ def _serialize_imposter_for_client(room: Dict, viewer_id: str) -> Dict:
         "myVote": my_vote,
         "waitingPlayerIds": waiting_ids,
         "viewerWaiting": is_waiting_viewer,
-        "viewerJoinedLate": is_late_clue_viewer,
         # Strictly scoped private viewer fields
         "viewerRole": viewer_role,
         "secretWord": imp.get("secretWord", "") if is_round_over else viewer_word,

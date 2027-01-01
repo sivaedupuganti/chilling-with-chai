@@ -169,10 +169,6 @@ function renderImposterPlay(room) {
     const myClue = me ? (imp.clues || {})[me.id] || "" : "";
     const activeSpeaker = order[imp.speakerIndex || 0] || order[0];
     const allCluesSubmitted = order.length > 0 && order.every((p) => Boolean((imp.clues || {})[p.id]));
-    const isLastInOrder = order.length > 0 && me && order[order.length - 1].id === me.id;
-    const lateNote = imp.viewerJoinedLate
-      ? `<div class="imp-late-note">${isLastInOrder ? "You're in. You speak last." : "You're in for this round."}</div>`
-      : "";
 
     return `
       <section class="imp-stage">
@@ -210,7 +206,6 @@ function renderImposterPlay(room) {
                      : `<div class="imp-role-big">${esc(imp.secretWord)}</div>
                         <div class="imp-cat-hint">Category: <strong>${esc(imp.categoryIcon)} ${esc(imp.categoryName)}</strong> • Give a 1-word clue without giving it away!</div>`
                  }
-                 ${lateNote}
                </div>`
             : me && imp.viewerWaiting
             ? `<div class="panel-card imp-wait-card">

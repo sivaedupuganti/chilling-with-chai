@@ -258,7 +258,7 @@ def _validate_via_gemini(prompt: Dict, raw_answer: str, timeout: float = 8.0) ->
 
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
+        f"{model}:generateContent"
     )
     payload = {
         "contents": [{"parts": [{"text": judge_prompt}]}],
@@ -271,7 +271,7 @@ def _validate_via_gemini(prompt: Dict, raw_answer: str, timeout: float = 8.0) ->
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
     try:

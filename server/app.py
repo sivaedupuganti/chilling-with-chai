@@ -2755,6 +2755,8 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             q = (qs.get("q", [""])[0] or "").strip()
             client_id = (qs.get("clientId", [""])[0] or "").strip()
             force_refresh = (qs.get("refresh", [""])[0] or "").strip().lower() in ("1", "true", "yes")
+            # Only Admin may skip the cache: each skip spends a GitHub call.
+            force_refresh = force_refresh and bool(self._current_admin())
             compact = (qs.get("compact", [""])[0] or "").strip().lower() in ("1", "true", "yes")
             relevant_only = (qs.get("relevantOnly", [""])[0] or "").strip().lower() in ("1", "true", "yes")
             res = feedback_service.list_open_issues(
