@@ -543,6 +543,7 @@ def _drop_left_players(room: Dict) -> None:
 
 
 def remove_player(room: Dict, player_id: str) -> None:
+    _remember_spymasters(room)  # before they go, so that leaving and joining again changes nothing
     room["players"] = [p for p in room["players"] if p["id"] != player_id]
     for g in room["groups"]:
         g["playerIds"] = [pid for pid in g["playerIds"] if pid != player_id]

@@ -62,6 +62,19 @@ class TestCodeRushRoles(unittest.TestCase):
         cn["turn"], cn["turnPhase"] = self.player("p2")["team"], "guess"
         self.assertIsNone(codenames_guess_card(self.room, "p2", 0))
 
+    def test_spymaster_who_left_or_was_removed_cannot_guess_after_rejoining(self):
+        for kind, client, extra in (("leave_room", "p2", {}), ("kick_player", "host", {"playerId": "p2"})):
+            with self.subTest(kind=kind):
+                rooms.pop(self.code, None)
+                self.setUp()
+                for i in (4, 5):
+                    act(self.code, "join_room", f"p{i}", name=f"P{i}")
+                self.assertEqual(act(self.code, kind, client, **extra)[0], 200)
+                self.assertEqual(act(self.code, "join_room", "p2", name="P2")[0], 200)
+                cn = self.room["codenames"]
+                cn["turn"], cn["turnPhase"] = self.player("p2")["team"], "guess"
+                self.assertIsNone(codenames_guess_card(self.room, "p2", 0))
+
 
 class TestUnreadBodies(unittest.TestCase):
     def setUp(self):

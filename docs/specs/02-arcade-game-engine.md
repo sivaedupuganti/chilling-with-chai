@@ -111,6 +111,7 @@ LOBBY ──(start_game)──▶ WRITING ──(all locked / timer / reveal_now
 - **Roles & Lobby**:
   - Players choose or are shuffled into `red` / `blue` teams and `spymaster` / `operative` roles (`cn_set_role`, `cn_randomize_teams`).
   - Enforces at most one Spymaster per team in live rooms.
+  - During a game only the Host may change roles or shuffle. Whoever was a Spymaster in that game may not guess in it, also after a role change or after leaving and joining again.
 - **Turn Loop**:
   1. **`clue` phase**: Active team's Spymaster gives a one-word clue + count (`0..9`, where `0` = unlimited/`99` guesses; otherwise `guessesLeft = count + 1`).
   2. **Spymaster Safe Hint Helper (`cn_request_hint`)**: Each team gets **2 hints per game**. `codenames_spymaster_hints()` searches `CLUE_THEMES` for clues linking `>= 2` unrevealed own words while **strictly excluding** any theme overlapping an unrevealed assassin card, ranking zero-conflict clues first.

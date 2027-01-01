@@ -498,7 +498,7 @@ function renderWriting(room) {
   const me = getMe();
   const lockedCount = room.players.filter((p) => p.locked).length;
   const totalCount = room.players.length;
-  const showControls = room.isHost || !me;
+  const showControls = room.isHost;
   const template = room.template || "blank-slate";
   const isLightning = template === "trivia" && Boolean(room.settings?.lightningMode);
 
@@ -709,7 +709,7 @@ function renderVoting(room) {
           .join("")}
       </div>
       ${
-        room.isHost || !me
+        room.isHost
           ? `<div class="host-controls"><button id="btn-reveal-now" class="btn btn-gold">Finish Voting &amp; Score →</button></div>`
           : ""
       }
