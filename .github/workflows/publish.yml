@@ -79,7 +79,7 @@ jobs:
 
   # GitHub starts nothing by itself when a run ends that a workflow started, and its timer can be hours late.
   tell-admin:
-    needs: [request, publish]
+    needs: [request, publish, cut-next]
     if: ${{ failure() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

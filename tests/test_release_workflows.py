@@ -40,6 +40,8 @@ class TestReleaseWorkflows(unittest.TestCase):
             self.assertIn("    if: ${{ failure() }}\n", job)
             self.assertIn('pending.yml/dispatches" -f ref=main -f "inputs[failed_run]=$GITHUB_RUN_ID"', job)
             self.assertNotIn("id-token", job)
+        # A failed last job fails the whole run and pauses releases, so it is reported too.
+        self.assertIn("    needs: [request, publish, cut-next]\n", read("publish.yml").split("\n  tell-admin:\n")[1])
         text = read("pending.yml")
         self.assertIn("          FAILED_RUN: ${{ inputs.failed_run }}\n", text)
         self.assertIn("fetch-depth: 0", text)  # without the history, going back is not noticed

@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 
+from server import app as app_mod
 from server.github_feedback import GitHubFeedbackService
 
 
@@ -42,6 +43,21 @@ class MergedSinceLiveTests(unittest.TestCase):
         numbers, requests = self.fetch(200, since_sha=f"{198:040x}")
         self.assertEqual(len(numbers), 20)
         self.assertEqual(len(requests), 1)
+
+    def test_the_warning_shows_for_a_release_that_waited_through_many_merges(self):
+        prs = [closed_pr(n) for n in range(60, 0, -1)]
+        service = GitHubFeedbackService()
+        with patch.object(service, "_github_request", return_value=(200, prs)):
+            merged = service.list_merged_pull_requests(limit=20, since_sha=f"{10:040x}")["pullRequests"]
+
+        def waiting(number):
+            return [{"workflow": "publish", "status": "waiting", "createdAt": "2026-01-02T00:00:00Z", "sha": f"{number:040x}"}]
+
+        def warning(number):
+            return app_mod.waiting_version_not_on_staging(merged, f"{10:040x}", f"{60:040x}", waiting(number))
+
+        self.assertEqual(warning(11), f"{11:040x}")  # 49 PRs were merged after it
+        self.assertEqual(warning(5), "")  # a request to go back to an older version
 
     def test_unknown_live_version_does_not_grow_the_list(self):
         numbers, requests = self.fetch(400, since_sha="f" * 40)
