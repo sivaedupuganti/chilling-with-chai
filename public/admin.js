@@ -1376,28 +1376,31 @@
   }
 
   const ROOM_WINDOWS = [
-    { key: "now", label: "Active now", empty: "Nobody is playing right now.", fits: (r) => r.activeNow },
-    { key: "30m", label: "Last 30 min", empty: "No open room was active in the last 30 minutes.", fits: (r) => r.idleSeconds <= 1800 },
-    { key: "1h", label: "Last hour", empty: "No open room was active in the last hour.", fits: (r) => r.idleSeconds <= 3600 },
+    { key: "now", label: "Active now", seconds: 900, empty: "Nobody is playing right now.", fits: (r) => r.activeNow },
+    { key: "30m", label: "Last 30 min", seconds: 1800, empty: "No room was active in the last 30 minutes.", fits: (r) => r.idleSeconds <= 1800 },
+    { key: "1h", label: "Last hour", seconds: 3600, empty: "No room was active in the last hour.", fits: (r) => r.idleSeconds <= 3600 },
   ];
 
-  // Sorts every open room into one place: active in a window, idle, or not a real game.
+  const leftWithin = (r, seconds) => (r.leftSecondsAgo || []).filter((ago) => ago <= seconds).length;
+
+  // Real rooms by time, most recent first. Test rooms stay apart.
   function sortLiveRooms(rooms) {
-    const real = rooms.filter((r) => !r.isTest && r.playerCount > 0);
+    const byTime = [...rooms].sort((a, b) => a.idleSeconds - b.idleSeconds);
+    const real = byTime.filter((r) => !r.isTest);
     const windows = ROOM_WINDOWS.map((w) => {
       const list = real.filter(w.fits);
-      const players = list.reduce((sum, r) => sum + (w.key === "now" ? r.connectedCount : r.playerCount), 0);
-      return { ...w, rooms: list, players };
+      const count = (r) => (w.key === "now" ? r.connectedCount : r.playerCount + leftWithin(r, w.seconds));
+      return { ...w, rooms: list, players: list.reduce((sum, r) => sum + count(r), 0) };
     });
     return {
       real,
       windows,
-      other: rooms.filter((r) => r.isTest || !r.playerCount),
+      test: byTime.filter((r) => r.isTest),
       playing: windows[0].rooms.filter((r) => !["lobby", "finished"].includes(r.phase)).length,
     };
   }
 
-  function renderRoomTable(rooms) {
+  function renderRoomTable(rooms, seconds = 3600) {
     return `
       <div class="admin-table-wrap">
         <table class="admin-table">
@@ -1421,7 +1424,7 @@
                 <td><span class="admin-game-cell">${esc(r.gameIcon)} <strong>${esc(r.gameTitle)}</strong></span></td>
                 <td><span class="admin-phase-pill phase-${esc(r.phase)}">${esc(r.phase)}</span></td>
                 <td>${r.round > 0 ? `#${r.round}` : "—"}</td>
-                <td><strong>${r.playerCount}</strong> / ${r.maxPlayers} <span class="admin-muted">(${r.connectedCount} connected)</span></td>
+                <td><strong>${r.playerCount}</strong> / ${r.maxPlayers} <span class="admin-muted">(${r.connectedCount} connected${leftWithin(r, seconds) ? ` · ${leftWithin(r, seconds)} left` : ""})</span></td>
                 <td>${r.sseCount}</td>
                 <td class="admin-muted">${esc(fmtIdle(r.idleSeconds))}</td>
               </tr>
@@ -1444,14 +1447,15 @@
 
   function renderLiveRoomsPanel(live) {
     const shown = live.windows.find((w) => w.key === adminState.roomWindow) || live.windows[0];
-    const idle = live.real.filter((r) => !shown.rooms.includes(r));
+    const rest = live.real.filter((r) => !shown.rooms.includes(r));
+    const tests = live.test.filter((r) => r.idleSeconds <= shown.seconds);
     const plural = (n, word) => `${fmtNum(n)} ${word}${n === 1 ? "" : "s"}`;
     return `
         <div class="admin-panel">
           <div class="admin-panel-head">
             <div>
               <h2>Rooms</h2>
-              <p class="admin-panel-sub">Active now: a player is connected and something happened in the last 15 minutes. Rooms that closed are not listed.</p>
+              <p class="admin-panel-sub">Active now: a player is connected and something happened in the last 15 minutes. The other times also show rooms that everybody left.</p>
             </div>
             <span class="${live.playing ? "admin-active-deploy-pill" : "admin-safe-deploy-pill"}">${
               live.playing ? `● ${plural(live.playing, "game")} in progress` : "✓ No games in progress"
@@ -1467,9 +1471,9 @@
                 .join("")}
             </div>
           </div>
-          ${shown.rooms.length ? renderRoomTable(shown.rooms) : `<div class="admin-empty">${shown.empty}</div>`}
-          ${renderRoomFold("idle", `${plural(idle.length, "idle room")} open`, idle)}
-          ${renderRoomFold("other", plural(live.other.length, "test or empty room"), live.other)}
+          ${shown.rooms.length ? renderRoomTable(shown.rooms, shown.seconds) : `<div class="admin-empty">${shown.empty}</div>`}
+          ${renderRoomFold("idle", `${plural(rest.length, "other room")} ${shown.key === "now" ? "not active now" : "idle for longer"}`, rest)}
+          ${renderRoomFold("test", `${plural(tests.length, "test room")} in this time, ${fmtNum(live.test.length)} in all`, tests)}
         </div>`;
   }
 

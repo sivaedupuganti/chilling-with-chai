@@ -14,6 +14,7 @@ data/promotion_approval.json
 data/staging_validation.json
 data/release_status.json
 data/rooms/
+data/recent_closed_rooms.json
 data/*.tmp
 .worktrees/
 .env

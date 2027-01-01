@@ -524,6 +524,41 @@ def _admin_invite_path(invite: Dict) -> str:
     return f"/admin?invite={invite['code']}" + ("&approve=1" if invite.get("githubLogin") else "")
 
 
+ADMIN_RECENT_ROOMS_MS = 60 * 60 * 1000  # the longest time in the admin view's filter for rooms
+
+
+def _admin_room_row(room: Dict, now_ms: int, sse_count: int = 0, in_memory: bool = False, closed: bool = False) -> Dict:
+    """One room in the admin view. Only a room in memory can have somebody connected."""
+    players = room.get("players") or []
+    connected = sum(1 for p in players if p.get("connected", True)) if in_memory else 0
+    updated_at = int(room.get("updatedAt") or now_ms)
+    idle_seconds = max(0, int((now_ms - updated_at) / 1000))
+    is_test = not _counts_toward_analytics(room)
+    left_at = room.get("leftAt") if closed else (room.get("_leftAt") or {}).values()
+    gid = str(room.get("gameId") or "")
+    raw_max = room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or DEFAULT_MAX_PLAYERS
+    return {
+        "code": room["code"],
+        "gameId": gid,
+        "gameTitle": room.get("gameTitle") or gid or "Party Game",
+        "gameIcon": room.get("gameIcon") or "🎮",
+        "template": room.get("template") or "",
+        "phase": "closed" if closed else room.get("phase") or Phases.LOBBY,
+        "round": int(room.get("round") or 0),
+        "playerCount": len(players),
+        "connectedCount": connected,
+        "leftSecondsAgo": [max(0, int((now_ms - int(at)) / 1000)) for at in left_at or []],
+        "sseCount": sse_count,
+        "maxPlayers": max(2, min(MAX_PLAYERS_PER_ROOM, int(raw_max))),
+        "createdAt": int(room.get("createdAt") or now_ms),
+        "updatedAt": updated_at,
+        "idleSeconds": idle_seconds,
+        "isTest": is_test,
+        # A forgotten tab stays connected for hours, so a connection alone does not mean that somebody plays.
+        "activeNow": not is_test and connected > 0 and idle_seconds <= RECENT_PLAY_SECONDS,
+    }
+
+
 def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -> Dict:
     """Build complete real-time + historical analytics payload for the /admin dashboard."""
     now_ms = int(time.time() * 1000)
@@ -536,39 +571,18 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
         for code, room in rooms.items():
             if room.get("isPreview"):
                 continue
-            players = room.get("players") or []
-            connected = sum(1 for p in players if p.get("connected", True))
-            sse_cnt = len(subscribers.get(code, []))
-            gid = str(room.get("gameId") or "")
-            idle_seconds = max(0, int((now_ms - int(room.get("updatedAt") or now_ms)) / 1000))
-            is_test = not _counts_toward_analytics(room)
-            # A forgotten tab stays connected for hours, so a connection alone does not mean that somebody plays.
-            active_now = not is_test and connected > 0 and idle_seconds <= RECENT_PLAY_SECONDS
-            raw_max = room.get("maxPlayers") or (room.get("gameConfig") or {}).get("maxPlayers") or DEFAULT_MAX_PLAYERS
-            live_rooms_list.append(
-                {
-                    "code": code,
-                    "gameId": gid,
-                    "gameTitle": room.get("gameTitle") or gid or "Party Game",
-                    "gameIcon": room.get("gameIcon") or "🎮",
-                    "template": room.get("template") or "",
-                    "phase": room.get("phase") or Phases.LOBBY,
-                    "round": int(room.get("round") or 0),
-                    "playerCount": len(players),
-                    "connectedCount": connected,
-                    "sseCount": sse_cnt,
-                    "maxPlayers": max(2, min(MAX_PLAYERS_PER_ROOM, int(raw_max))),
-                    "createdAt": int(room.get("createdAt") or now_ms),
-                    "updatedAt": int(room.get("updatedAt") or now_ms),
-                    "idleSeconds": idle_seconds,
-                    "isTest": is_test,
-                    "activeNow": active_now,
-                }
-            )
-            if gid and active_now:
-                slot = live_by_game.setdefault(gid, {"rooms": 0, "players": 0})
+            row = _admin_room_row(room, now_ms, sse_count=len(subscribers.get(code, [])), in_memory=True)
+            live_rooms_list.append(row)
+            if row["gameId"] and row["activeNow"]:
+                slot = live_by_game.setdefault(row["gameId"], {"rooms": 0, "players": 0})
                 slot["rooms"] += 1
-                slot["players"] += connected
+                slot["players"] += row["connectedCount"]
+        open_codes = set(rooms)
+
+    # Read files outside state_lock, so that players never wait for the admin view.
+    since_ms = now_ms - ADMIN_RECENT_ROOMS_MS
+    live_rooms_list += [_admin_room_row(r, now_ms) for r in room_snapshots.recent_rooms(since_ms, open_codes)]
+    live_rooms_list += [_admin_room_row(r, now_ms, closed=True) for r in room_snapshots.closed_rooms(since_ms)]
 
     live_rooms_list.sort(key=lambda r: (-r["playerCount"], -r["updatedAt"]))
     for g in store_data.get("games", []):
@@ -1520,6 +1534,8 @@ def handle_action(
             room_code = room.get("code") or code
             if not room["players"] and not subscribers.get(room_code):
                 _maybe_record_room_dropoff(room)
+                if _counts_toward_analytics(room):
+                    room_snapshots.note_closed(room, int(time.time() * 1000) - ADMIN_RECENT_ROOMS_MS)
                 rooms.pop(room_code, None)
                 subscribers.pop(room_code, None)
                 room_snapshots.delete_room(room_code)

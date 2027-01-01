@@ -31,6 +31,8 @@ class RoomSnapshotStore:
         self._lock = threading.RLock()
         self._dirty: Set[str] = set()
         self._deleted: Set[str] = set()
+        self._recent: Dict[str, Tuple[int, Optional[Dict]]] = {}  # what recent_rooms read, by file time
+        self._closed_lock = threading.Lock()
 
     @staticmethod
     def _clean_code(code: str) -> str:
@@ -213,6 +215,65 @@ class RoomSnapshotStore:
         except OSError:
             pass
         return expired
+
+    def recent_rooms(self, since_ms: int, skip_codes=()) -> List[Dict]:
+        """Saved rooms active since then. After a release, nobody may have come back to open them again."""
+        recent: Dict[str, Tuple[int, Optional[Dict]]] = {}
+        skip = set(skip_codes)
+        try:
+            paths = list(self.rooms_dir.glob("*.json"))
+        except OSError:
+            paths = []
+        for path in paths:
+            code = self._clean_code(path.stem)
+            if not code or code in skip:
+                continue
+            try:
+                mtime_ns = path.stat().st_mtime_ns
+                if mtime_ns // 1_000_000 < since_ms:
+                    continue
+                known = self._recent.get(code)
+                if known and known[0] == mtime_ns:
+                    recent[code] = known
+                else:
+                    recent[code] = (mtime_ns, self.deserialize_room(json.loads(path.read_text(encoding="utf-8"))))
+            except (OSError, ValueError):
+                continue
+        self._recent = recent
+        return [room for _, room in recent.values() if room and int(room.get("updatedAt") or 0) >= since_ms]
+
+    @property
+    def _closed_path(self) -> Path:
+        return self.rooms_dir.parent / "recent_closed_rooms.json"
+
+    def closed_rooms(self, since_ms: int) -> List[Dict]:
+        """Rooms that closed since then because everybody left. They hold no names."""
+        try:
+            saved = json.loads(self._closed_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(saved, list):
+            return []
+        return [r for r in saved if isinstance(r, dict) and int(r.get("updatedAt") or 0) >= since_ms]
+
+    def note_closed(self, room: Dict, keep_since_ms: int) -> None:
+        """Remember for a while that a room was there. In a file, so that a release does not forget it."""
+        config = room.get("gameConfig") or {}
+        entry = {k: room.get(k) for k in ("code", "gameId", "gameTitle", "gameIcon", "template", "round", "createdAt")}
+        entry.update(
+            maxPlayers=room.get("maxPlayers") or config.get("maxPlayers"),
+            updatedAt=int(time.time() * 1000),
+            leftAt=sorted((room.get("_leftAt") or {}).values()),
+        )
+        with self._closed_lock:
+            keep = self.closed_rooms(keep_since_ms) + [entry]
+            tmp = self._closed_path.with_suffix(f".{os.getpid()}.tmp")
+            try:
+                tmp.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_text(json.dumps(keep, separators=(",", ":")), encoding="utf-8")
+                os.replace(str(tmp), str(self._closed_path))
+            except OSError:
+                pass
 
     def cleanup_expired_files(
         self,

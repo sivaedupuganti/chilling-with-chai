@@ -448,6 +448,7 @@ def add_or_reconnect_player(room: Dict, player_id: str, name: str) -> Dict:
             p.pop("left", None)
             room["updatedAt"] = _now_ms()
             return p
+    (room.get("_leftAt") or {}).pop(player_id, None)
 
     used_colors = {p["color"] for p in room["players"]}
     color = next(
@@ -524,6 +525,9 @@ def trivia_can_answer(room: Dict, player: Dict) -> bool:
     return True
 
 
+LEFT_KEPT_MS = 60 * 60 * 1000
+
+
 def leave_finished_game(room: Dict, player_id: str) -> bool:
     """Someone leaves the final screen: keep their result there until the room plays again."""
     player = next((p for p in room["players"] if p["id"] == player_id), None)
@@ -545,6 +549,11 @@ def _drop_left_players(room: Dict) -> None:
 
 def remove_player(room: Dict, player_id: str) -> None:
     _remember_spymasters(room)  # before they go, so that leaving and joining again changes nothing
+    if any(p["id"] == player_id for p in room["players"]):
+        # For the admin view, which also counts who played in the last hour and left.
+        now = _now_ms()
+        left = {pid: at for pid, at in (room.get("_leftAt") or {}).items() if now - at <= LEFT_KEPT_MS}
+        room["_leftAt"] = {**left, player_id: now}
     room["players"] = [p for p in room["players"] if p["id"] != player_id]
     for g in room["groups"]:
         g["playerIds"] = [pid for pid in g["playerIds"] if pid != player_id]
