@@ -206,8 +206,9 @@ function disconnectRoom() {
 }
 
 // While this page hosts a room it says so, or the server passes the room on after a while (Admin sets how long).
+// A player marked as away says so too, so that a former host is shown as connected again.
 function sendHostAlive() {
-  if (!state.room?.isHost || !state.roomCode) return;
+  if (!state.roomCode || !(state.room?.isHost || getMe()?.connected === false)) return;
   fetch("/api/action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

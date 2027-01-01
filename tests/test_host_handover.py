@@ -82,6 +82,21 @@ class HostHandoverTests(unittest.TestCase):
                     app_mod.drop_silent_host(self.room)
                 self.assertNotEqual(self.room["hostId"], HOST)
 
+    def test_a_former_host_who_is_heard_again_is_connected(self):
+        self.addCleanup(app_mod.host_seen.pop, self.code, None)
+        self._act("join_as_player", HOST, name="Hema")
+        with mock.patch.object(app_mod.time, "monotonic", return_value=1000.0):
+            self._act("host_alive", HOST)
+        with mock.patch.object(app_mod.time, "monotonic", return_value=1062.0):
+            app_mod.drop_silent_host(self.room)
+        former = next(p for p in self.room["players"] if p["id"] == HOST)
+        self.assertFalse(former["connected"])
+        self._act("host_alive", HOST)
+        self.assertTrue(former["connected"])
+        # The page only sends it while it hosts or is shown as away.
+        script = (Path(app_mod.__file__).parent.parent / "public" / "connection.js").read_text(encoding="utf-8")
+        self.assertIn("state.room?.isHost || getMe()?.connected === false", script)
+
     def test_players_learn_that_the_host_left_or_lost_connection(self):
         self.assertIsNone(self._change(ASHA))
         self._act("leave_room", HOST, playerId=public_id(ASHA))
