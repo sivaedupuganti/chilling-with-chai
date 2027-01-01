@@ -448,3 +448,21 @@ html[data-theme="dark"] .vote-status {
     padding: 6px 10px;
   }
 }
+
+/* Phones: the flag, the question and all four answers fit without scrolling (#401). */
+@media (max-width: 600px) {
+  .cue-card-flag { padding: 12px 14px; }
+  .cue-card-flag .cue-card-eyebrow { margin-bottom: 6px; }
+  .cue-card-flag .flag-display { margin: 0 auto 8px; min-width: 0; min-height: 0; }
+  .cue-card-flag .flag-display img {
+    width: auto;
+    max-width: 100%;
+    height: clamp(72px, 16vh, 120px);
+    object-fit: contain;
+  }
+  .cue-card-flag .flag-emoji-fallback { font-size: 3.4rem; }
+  .cue-card-flag .trivia-question-text { font-size: 1.1rem; }
+  .cue-card-flag ~ .trivia-options,
+  .stage-stack:has(.cue-card-flag) .trivia-options { gap: 8px; }
+  .stage-stack:has(.cue-card-flag) .trivia-btn { min-height: 46px; padding: 7px 12px; }
+}

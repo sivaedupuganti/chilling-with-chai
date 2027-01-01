@@ -116,13 +116,13 @@ function render() {
   const { code, phase, round, gameId } = state.room || {};
   const screen = state.room ? [code, gameId, phase, round].join("|") : "";
   const restore = screen && screen === lastScreen ? captureViewState(root) : null;
-  // A Quick Bluff result opens on the winner, not where the voting was scrolled to.
-  const newResult = screen !== lastScreen && state.room?.template === "prompt-vote" && (phase === "scored" || phase === "finished");
+  // A new step (the game starting, a new round, results) opens from the top, not where the last one was scrolled to.
+  const newScreen = screen !== lastScreen;
   lastScreen = screen;
   renderView(root);
   if (restore) restore();
   syncTimerDisplay();
-  if (newResult) window.scrollTo({ top: 0, behavior: "instant" });
+  if (newScreen) window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 function captureViewState(root) {
