@@ -179,7 +179,8 @@ def release_paused(merged_prs: List[Dict], runs: List[Dict]) -> bool:
 def waiting_version_not_on_staging(merged_prs: List[Dict], live_sha: str, staging_sha: str, runs: List[Dict]) -> str:
     """The version that Admin is asked to approve, if Staging shows another one. Otherwise empty.
 
-    A request to go back to an older version is never on Staging, so it does not count.
+    A request to go back to an older version is never on Staging, so it does not count. A version that is
+    not among the latest merged PRs is older than all of them, so it is such a request too.
     """
     waiting = [run for run in runs if run["workflow"] == "publish" and run["status"] == "waiting"]
     waiting.sort(key=lambda run: run["createdAt"], reverse=True)
@@ -190,7 +191,7 @@ def waiting_version_not_on_staging(merged_prs: List[Dict], live_sha: str, stagin
     live_at = merged_at(live_sha)
     for run in waiting:
         sha, at = run["sha"], merged_at(run["sha"])
-        if at and live_at and at <= live_at:
+        if not at or (live_at and at <= live_at):
             continue
         same = bool(sha and staging_sha) and (sha.startswith(staging_sha) or staging_sha.startswith(sha))
         return "" if same or not staging_sha else sha

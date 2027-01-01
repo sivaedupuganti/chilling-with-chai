@@ -574,6 +574,7 @@ class TestAdminAnalytics(unittest.TestCase):
         self.assertEqual(other("c", staged_b, failed_c), "")
         self.assertEqual(other("", waiting_b), "")  # Staging does not answer
         self.assertEqual(other("c", run("publish", "a", "waiting")), "")  # going back
+        self.assertEqual(other("c", run("publish", "d", "waiting")), "")  # going back past the latest merged PRs
         older_again = [run("publish", "b", "completed", "success"), run("publish", "a", "completed", "success", minute=5)]
         self.assertTrue(app_mod.release_paused(self.MERGED, older_again))
         self.assertEqual(states(staged_b, rejected_b, testing_c), ["testing", "testing"])
