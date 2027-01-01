@@ -5,6 +5,7 @@ pending.yml runs this through pending_work.update_page. GitHub then notifies Adm
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Sequence, Tuple
 
@@ -64,8 +65,15 @@ def tell_admin(repo: str, page: int, comments: Sequence[Dict[str, Any]], now: da
         if (c.get("user") or {}).get("login") == WORKFLOW_LOGIN or c.get("author_association") in WRITE_ASSOCIATIONS
     )
     log = []
+    # The run that failed starts pending.yml as its last job, so GitHub still shows it as running.
+    failed = os.environ.get("FAILED_RUN", "")
+
+    def runs(workflow: str) -> List[train.Run]:
+        return [{**r, "status": "completed", "conclusion": "failure"} if failed and str(r["id"]) == failed else r
+                for r in train.runs(repo, workflow)]
+
     try:
-        found = notices(train.runs(repo, "publish"), train.runs(repo, "stage"),
+        found = notices(runs("publish"), runs("stage"),
                         lambda run: train.staged_at(repo, run), now, train.is_ancestor)
         for key, text in found:
             mark = MARK.format(key)

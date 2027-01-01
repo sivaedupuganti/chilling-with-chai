@@ -143,3 +143,16 @@ jobs:
           fi
           title="$(python3 scripts/release_changes.py --title "$GITHUB_SHA" || true)"
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/dispatches" -f ref=main -f "inputs[version]=$GITHUB_SHA" -f "inputs[title]=$title"
+
+  # GitHub starts nothing by itself when a run ends that a workflow started, and its timer can be hours late.
+  tell-admin:
+    needs: [stage, ask-for-approval]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts pending.yml
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/pending.yml/dispatches" -f ref=main -f "inputs[failed_run]=$GITHUB_RUN_ID"

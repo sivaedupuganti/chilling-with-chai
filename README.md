@@ -126,7 +126,7 @@ The rules, and what happens when a step fails, are in [`docs/RELEASE_PROCESS.md`
 | [`cut.yml`](./.github/workflows/cut.yml) | Starts `stage.yml` after a release, or when no release waits for 3 app PRs or one that waited 4 hours | After each release, and hourly |
 | [`publish.yml`](./.github/workflows/publish.yml) | Waits for the owner's approval, then releases that version | After Staging passes, or by hand to go back to an older version |
 | [`check.yml`](./.github/workflows/check.yml) | Puts a ready PR on the page of pending work at once | When a PR is ready |
-| [`pending.yml`](./.github/workflows/pending.yml) | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work), frees old claims, starts due PR checks, and tells Admin when releases stopped | Every 30 minutes, on changes, and when a release or Staging run ends |
+| [`pending.yml`](./.github/workflows/pending.yml) | Updates the [page of pending work](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work), frees old claims, starts due PR checks, and tells Admin when releases stopped | Every 30 minutes, on changes, and when a release or Staging run fails |
 | [`claim.yml`](./.github/workflows/claim.yml) | Handles `/claim` and `/unclaim` comments on issues | On a comment |
 | [`credits.yml`](./.github/workflows/credits.yml) | Removes credit lines that tools add to issues, PRs and comments | When one is posted or edited |
 

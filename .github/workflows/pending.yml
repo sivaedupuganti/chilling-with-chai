@@ -12,10 +12,11 @@ on:
     types: [opened, closed, reopened, labeled, unlabeled]
   issue_comment:
     types: [created]
-  workflow_run: # a release that stopped is reported at once
-    workflows: [Publish, Deploy Staging]
-    types: [completed]
   workflow_dispatch:
+    inputs:
+      failed_run:
+        description: "The run of publish.yml or stage.yml that has just failed, so that Admin hears about it at once"
+        required: false
 
 permissions: {}
 
@@ -46,6 +47,7 @@ jobs:
       - name: Update the page
         env:
           GH_TOKEN: ${{ github.token }}
+          FAILED_RUN: ${{ inputs.failed_run }}
         run: python3 scripts/release_pipeline.py --repo "$GITHUB_REPOSITORY" update-pending
       - name: Start the checks that are due
         env:

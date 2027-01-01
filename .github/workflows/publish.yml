@@ -76,3 +76,16 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main -f "inputs[now]=true"
+
+  # GitHub starts nothing by itself when a run ends that a workflow started, and its timer can be hours late.
+  tell-admin:
+    needs: [request, publish]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts pending.yml
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/pending.yml/dispatches" -f ref=main -f "inputs[failed_run]=$GITHUB_RUN_ID"

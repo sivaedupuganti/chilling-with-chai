@@ -42,9 +42,9 @@ class TestNotices(unittest.TestCase):
         self.assertEqual(keys(stages=[testing], waited=90), ["late:3"])
         self.assertEqual(keys(stages=[testing]), [])  # the games are still being played
 
-    def tell(self, comments):
+    def tell(self, comments, last=None):
         posted = []
-        answers = {"publish": [publish(LIVE), rejected()], "stage": []}
+        answers = {"publish": [{**publish(LIVE), "id": 1}, last or rejected()], "stage": []}
         with patch.object(train, "runs", lambda repo, workflow: answers[workflow]), \
                 patch.object(train, "is_ancestor", older), \
                 patch.object(support, "add_comment", lambda repo, page, body: posted.append(body)):
@@ -59,6 +59,12 @@ class TestNotices(unittest.TestCase):
         self.assertEqual(self.tell([{"body": posted[0], "user": {"login": "github-actions[bot]"}}]), [])
         # Anyone can comment, so a stranger cannot silence it.
         self.assertEqual(self.tell([{"body": posted[0], "user": {"login": "x"}, "author_association": "NONE"}]), posted)
+
+    def test_the_failed_run_reports_itself_while_its_last_job_still_runs(self):
+        running = {**rejected(), "status": "in_progress", "conclusion": None}
+        self.assertEqual(self.tell([], running), [])
+        with patch.dict("os.environ", {"FAILED_RUN": "7"}):
+            self.assertEqual(self.tell([], running), self.tell([]))
 
     def test_trouble_with_github_does_not_stop_the_page(self):
         with patch.object(train, "runs", side_effect=support.PipelineError("no answer")):
