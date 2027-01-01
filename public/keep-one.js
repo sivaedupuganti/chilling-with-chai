@@ -48,9 +48,9 @@ function keepOneStatus(room, label, doneText, isDone, list) {
     </div>`;
 }
 
-// A tap can change the screen and put the host's button under the finger, so that
-// button ignores taps for a moment after each change. Otherwise a second tap ends
-// the step for the whole room.
+// A tap can change the screen and put one of the host's buttons under the finger, so
+// those ignore taps for a moment after each change. Otherwise a second tap ends the
+// step, or skips the result, for the whole room.
 let keepOneStep = "";
 let keepOneWaitUntil = 0;
 function keepOneGuard(step) {
@@ -187,6 +187,7 @@ function renderKeepOneResult(room) {
     ? "Total collision, nobody scores!"
     : "No cards were kept";
   const last = room.phase === "reveal";
+  const wait = keepOneGuard(`${room.code}|${room.round}|result`);
   return `
     <section class="stage-stack">
       <div class="reveal-banner" role="status"><h2>${headline}</h2></div>
@@ -212,7 +213,7 @@ function renderKeepOneResult(room) {
       <div class="host-controls${room.isHost ? " host-next" : ""}">
         ${
           room.isHost
-            ? `<button id="${last ? "btn-lock-scores" : "btn-next-round"}" class="btn btn-gold btn-lg">${last ? "Show Final Scores 🏆" : "Next Round →"}</button>`
+            ? `<button id="${last ? "btn-lock-scores" : "btn-next-round"}" class="btn btn-gold btn-lg" ${wait ? "disabled" : ""}>${last ? "Show Final Scores 🏆" : "Next Round →"}</button>`
             : `<span class="pill pill-round">Waiting for host...</span>`
         }
       </div>

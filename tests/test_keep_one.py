@@ -160,6 +160,13 @@ class TestKeepOneButtons(unittest.TestCase):
         self.assertIn("disabled", self.actions(17, False, wait=True))
         self.assertNotIn("disabled", self.actions(17, False))
 
+    def test_result_button_waits_too(self):
+        source = (Path(__file__).resolve().parents[1] / "public" / "keep-one.js").read_text()
+        result = source[source.index("function renderKeepOneResult"):]
+        result = result[: result.index("\n}\n")]
+        self.assertIn("keepOneGuard(`${room.code}|${room.round}|result`)", result)
+        self.assertIn('${wait ? "disabled" : ""}', result)
+
     def test_hosts_button_waits_after_each_change(self):
         source = (Path(__file__).resolve().parents[1] / "public" / "keep-one.js").read_text()
         start = source.index('let keepOneStep')
