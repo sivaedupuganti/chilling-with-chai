@@ -137,12 +137,12 @@ class KeepOneTest(unittest.TestCase):
 class TestKeepOneButtons(unittest.TestCase):
     """A crowded phone pins one button only, so the host's never covers their own."""
 
-    def actions(self, players, pin, is_host=True, done=""):
+    def actions(self, players, pin, is_host=True, wait=False):
         source = (Path(__file__).resolve().parents[1] / "public" / "keep-one.js").read_text()
         start = source.index("function keepOneActions")
         function = source[start:source.index("\n}\n", start) + 3]
         room = {"players": [{}] * players, "isHost": is_host}
-        script = f"{function}console.log(keepOneActions({json.dumps(room)}, 'MINE', {json.dumps(pin)}, 'HOSTS', {json.dumps(done)}))"
+        script = f"{function}console.log(keepOneActions({json.dumps(room)}, 'MINE', {json.dumps(pin)}, 'HOSTS', {json.dumps(wait)}))"
         return subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
 
     def test_players_button_is_pinned_above_the_hosts(self):
@@ -156,11 +156,23 @@ class TestKeepOneButtons(unittest.TestCase):
         self.assertEqual(html.count("host-controls-sticky"), 1)
         self.assertNotIn("MINE", html)
 
-    def test_status_takes_the_players_spot_below_the_hosts_button(self):
-        html = self.actions(17, False, done="SENT")
-        self.assertLess(html.index("HOSTS"), html.index("ko-slot"))
-        self.assertNotIn("ko-slot", self.actions(12, False, done="SENT"))
-        self.assertNotIn("ko-slot", self.actions(17, True, done="SENT"))
+    def test_hosts_button_can_be_held_back(self):
+        self.assertIn("disabled", self.actions(17, False, wait=True))
+        self.assertNotIn("disabled", self.actions(17, False))
+
+    def test_hosts_button_waits_after_each_change(self):
+        source = (Path(__file__).resolve().parents[1] / "public" / "keep-one.js").read_text()
+        start = source.index('let keepOneStep')
+        guard = source[start:source.index("\n}\n", start) + 3]
+        script = (
+            "let now = 0; Date.now = () => now; const render = () => {}; global.setTimeout = () => {};"
+            f"{guard}const seen = [];"
+            "for (const [at, step] of [[0, 'pick|'], [2000, 'pick|'], [2100, 'pick|1,2'], [3500, 'pick|1,2'], [3700, 'pick|1,2']])"
+            " { now = at; seen.push(keepOneGuard(step)); }"
+            "console.log(JSON.stringify(seen))"
+        )
+        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [True, False, True, True, False])
 
     def test_small_room_pins_nothing(self):
         self.assertNotIn("host-controls-sticky", self.actions(12, False))
