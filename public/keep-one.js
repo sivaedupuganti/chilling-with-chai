@@ -123,7 +123,7 @@ function renderKeepOneKeep(room) {
       <h2 class="ko-title">Keep One Card</h2>
       <p class="ko-note">The lowest number that nobody else keeps wins.</p>
       ${own}
-      <div class="ko-table">
+      <div class="ko-table${holders.length > 12 ? " ko-many" : ""}">
         ${holders
           .map(
             (p) => `
@@ -145,8 +145,9 @@ function renderKeepOneResult(room) {
   const byId = new Map(room.players.map((p) => [p.id, p]));
   const cards = [...new Set(result.picks.map((x) => x.card))].sort((a, b) => a - b);
   const winner = byId.get(result.winnerId);
-  const headline = winner
-    ? `Lowest unique: ${result.winningCard}. ${esc(winner.name)} wins!`
+  // The winner may have left since the cards were revealed.
+  const headline = result.winningCard
+    ? `Lowest unique: ${result.winningCard}. ${winner ? `${esc(winner.name)} wins!` : "The winner has left."}`
     : result.picks.length
     ? "Total collision, nobody scores!"
     : "No cards were kept";

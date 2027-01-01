@@ -143,3 +143,40 @@
   gap: 4px 10px;
   color: var(--ink-soft);
 }
+
+/* A crowded table: one line per player, so 40 fit on a TV without scrolling. */
+@media (min-width: 900px) {
+  .ko-table.ko-many {
+    max-width: 1300px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .ko-many .ko-seat {
+    display: flex;
+    padding: 2px 6px;
+    gap: 6px;
+  }
+
+  .ko-many .avatar-dot {
+    display: none;
+  }
+
+  .ko-many .ko-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ko-many .ko-shown {
+    gap: 4px;
+  }
+
+  .ko-many .ko-shown b {
+    min-width: 28px;
+    padding: 1px 4px;
+  }
+
+  .ko-many .ko-done:empty {
+    display: none;
+  }
+}
