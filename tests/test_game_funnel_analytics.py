@@ -406,8 +406,17 @@ class TestGameFunnelAnalytics(unittest.TestCase):
 
         # Privacy check: arcade.json must never contain room codes, player names, answers, host IDs, or IPs
         raw_disk = self.store_path.read_text(encoding="utf-8")
-        for forbidden in (code_a, code_b, code_c, "Priya-Secret", "Rohan-Secret", "host-secret-A", "127.0.0.1"):
+        for forbidden in ("Priya-Secret", "Rohan-Secret", "host-secret-A", "127.0.0.1"):
             self.assertNotIn(forbidden, raw_disk)
+        # A room code is four letters, so a question or word in the game content can match it by chance.
+        # Look for the codes in everything else that was saved.
+        saved = json.loads(raw_disk)
+        for game in saved["games"]:
+            for content in ("live", "draft", "history"):
+                game.pop(content, None)
+        without_content = json.dumps(saved)
+        for code in (code_a, code_b, code_c):
+            self.assertNotIn(code, without_content)
 
     def test_idle_room_waking_up_to_finish_moves_dropoff_without_double_count(self):
         code, _ = self._create_room("great-minds", client_id="host-w")
