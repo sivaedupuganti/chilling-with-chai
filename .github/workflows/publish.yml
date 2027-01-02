@@ -65,17 +65,20 @@ jobs:
       - name: Release
         run: ./scripts/deploy_blue_green.sh
 
-  # What was merged while this release waited is the next one.
+  # What was merged while this release waited is the next one. Also dispatch live-check.yml
+  # explicitly because GitHub suppresses workflow_run events when Publish was started by GITHUB_TOKEN.
   cut-next:
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: write # starts cut.yml
+      actions: write # starts cut.yml and live-check.yml
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/cut.yml/dispatches" -f ref=main
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/live-check.yml/dispatches" -f ref=main || echo "::warning::Could not start live-check.yml."
 
   # GitHub starts nothing by itself when a run ends that a workflow started, and its timer can be hours late.
   tell-admin:

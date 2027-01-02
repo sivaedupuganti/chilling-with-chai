@@ -117,6 +117,8 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertNotIn("id-token", text)
         self.assertNotIn(": write", text)
         self.assertNotIn("${{ secrets", text)
+        next_job = read("publish.yml").split("\n  cut-next:\n")[1]
+        self.assertIn("workflows/live-check.yml/dispatches", next_job)
 
     def test_only_the_job_that_waits_for_the_owner_can_sign_in_to_production(self):
         text = read("publish.yml")
