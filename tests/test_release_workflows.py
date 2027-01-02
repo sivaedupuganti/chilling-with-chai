@@ -86,6 +86,7 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("    needs: stage\n", wait_job)
         self.assertLess(wait_job.index("Start the Staging tester"), wait_job.index('release_changes.py --wait "$GITHUB_SHA" ||'))
         self.assertIn("workflows/stage-evidence.yml/dispatches", wait_job)
+        self.assertNotIn("STAGING_CHECK_URL", wait_job)
         self.assertNotIn("id-token", wait_job)
         self.assertNotIn("publish.yml", wait_job)
         # An update must not queue behind the wait of the version that it replaces.
@@ -105,6 +106,10 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", text)
         self.assertIn("STAGING_EVIDENCE_KEY", text)
         self.assertIn("scripts/stage_evidence.mjs", text)
+        self.assertIn("git merge-base --is-ancestor", text)
+        self.assertIn("--no-app-only", text)
+        self.assertIn("npm ci --ignore-scripts", text)
+        self.assertNotIn("npm install", text)
         self.assertNotIn("id-token", text)
         self.assertNotIn("publish.yml", text)
 
@@ -113,12 +118,31 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("\n  workflow_run:\n    workflows: [Publish]\n    types: [completed]\n", text)
         self.assertIn("\n  schedule:\n", text)
         self.assertIn("\n  workflow_dispatch:\n", text)
+        self.assertIn("type: choice", text)
+        self.assertIn("npm ci --ignore-scripts", text)
+        self.assertNotIn("npm install", text)
+        self.assertIn('if [ "$EVENT_NAME" = "schedule" ] || [ "$CHECK_MEDIA" = "true" ]; then', text)
         self.assertIn("scripts/live_check/check.js", text)
         self.assertNotIn("id-token", text)
         self.assertNotIn(": write", text)
         self.assertNotIn("${{ secrets", text)
         next_job = read("publish.yml").split("\n  cut-next:\n")[1]
         self.assertIn("workflows/live-check.yml/dispatches", next_job)
+
+    def test_checkout_never_persists_credentials_and_sensitive_scripts_are_codeowned(self):
+        for path in WORKFLOWS.glob("*.yml"):
+            text = path.read_text(encoding="utf-8")
+            if "actions/checkout@" in text:
+                self.assertIn("persist-credentials: false", text, path.name)
+            if path.name != "tests.yml":
+                self.assertIn("\npermissions: {}\n", text, path.name)
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'", read("credits.yml"))
+        codeowners = (WORKFLOWS.parent / "CODEOWNERS").read_text(encoding="utf-8")
+        self.assertIn("/scripts/stage_evidence.mjs", codeowners)
+        self.assertIn("/scripts/live_check/", codeowners)
+        from scripts.pending_work import ADMIN_PATHS
+        self.assertIn("scripts/stage_evidence.mjs", ADMIN_PATHS)
+        self.assertIn("scripts/live_check/", ADMIN_PATHS)
 
     def test_only_the_job_that_waits_for_the_owner_can_sign_in_to_production(self):
         text = read("publish.yml")

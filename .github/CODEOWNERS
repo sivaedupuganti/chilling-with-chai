@@ -16,5 +16,7 @@
 /scripts/release_*                      @sivaedupuganti
 /scripts/deploy_*                       @sivaedupuganti
 /scripts/request_approval.sh            @sivaedupuganti
+/scripts/stage_evidence.mjs             @sivaedupuganti
+/scripts/live_check/                    @sivaedupuganti
 /server/claims.py                       @sivaedupuganti
 /Dockerfile                             @sivaedupuganti

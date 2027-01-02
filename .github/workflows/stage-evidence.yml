@@ -2,7 +2,8 @@ name: Stage Evidence
 
 # Captures before/after Playwright screens and DOM/40-player checks for the commit on Staging,
 # uploads the private bundle to Production (/api/staging-evidence/<sha>), and posts **Staging check**
-# comments via github-actions[bot]. Dispatched from stage.yml's wait-for-results job on main.
+# comments via github-actions[bot]. Skips Playwright and local server boot when a release changes
+# no app files (server/, public/, Dockerfile). Dispatched from stage.yml's wait-for-results job on main.
 on:
   workflow_dispatch:
     inputs:
@@ -49,8 +50,22 @@ jobs:
           fi
           live_sha="$(curl -fsS --max-time 20 https://chillinwithchai.fun/api/health | python3 -c 'import json,sys; print(json.load(sys.stdin).get("gitSha",""))')"
           echo "live_sha=$live_sha" >> "$GITHUB_OUTPUT"
-          if [[ "$live_sha" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${live_sha}^{commit}" 2>/dev/null; then
+          has_app="true"
+          if [[ "$live_sha" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$live_sha" HEAD 2>/dev/null; then
             python3 scripts/release_changes.py --json "$live_sha" "$TARGET_SHA" > /tmp/release-changes.json
+            has_app="$(python3 - <<'PY'
+          import json
+          with open("/tmp/release-changes.json", encoding="utf-8") as fh:
+              items = json.load(fh).get("items") or []
+          # Run full browser capture if any change touches the app (or when no items were listed).
+          print("false" if items and all(item.get("app") is False for item in items) else "true")
+          PY
+          )"
+          else
+            echo '{"items":[]}' > /tmp/release-changes.json
+          fi
+          echo "has_app_changes=$has_app" >> "$GITHUB_OUTPUT"
+          if [ "$has_app" = "true" ] && [[ "$live_sha" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$live_sha" HEAD 2>/dev/null; then
             mkdir -p /tmp/before-app /tmp/before-data
             git archive "$live_sha" | tar -x -C /tmp/before-app
             PORT=3099 ARCADE_DATA_DIR=/tmp/before-data DEPLOY_GIT_SHA="$live_sha" \
@@ -63,13 +78,12 @@ jobs:
               fi
               sleep 1
             done
-          else
-            echo '{"items":[]}' > /tmp/release-changes.json
           fi
       - name: Install Playwright Chromium
+        if: steps.prep.outputs.has_app_changes == 'true'
         run: |
           cd scripts/live_check
-          npm install --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: Capture and upload Staging evidence
         env:
@@ -78,15 +92,21 @@ jobs:
           TARGET_SHA: ${{ inputs.sha }}
           STAGE_RUN_ID: ${{ inputs.stage_run_id }}
           BEFORE_URL: ${{ steps.prep.outputs.before_url || 'https://chillinwithchai.fun' }}
+          HAS_APP_CHANGES: ${{ steps.prep.outputs.has_app_changes }}
           CHANGES_JSON: /tmp/release-changes.json
           NODE_PATH: ${{ github.workspace }}/scripts/live_check/node_modules
         run: |
-          node scripts/stage_evidence.mjs \
-            --sha "$TARGET_SHA" \
-            --before-url "$BEFORE_URL" \
-            --changes-json "$CHANGES_JSON" \
-            --stage-run-id "$STAGE_RUN_ID" \
+          args=(
+            --sha "$TARGET_SHA"
+            --before-url "$BEFORE_URL"
+            --changes-json "$CHANGES_JSON"
+            --stage-run-id "$STAGE_RUN_ID"
             --out /tmp/stage-evidence
+          )
+          if [ "$HAS_APP_CHANGES" = "false" ]; then
+            args+=(--no-app-only)
+          fi
+          node scripts/stage_evidence.mjs "${args[@]}"
       - name: Stop local before server
         if: always()
         run: |

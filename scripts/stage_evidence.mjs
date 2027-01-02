@@ -23,18 +23,17 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const playwrightPath = (() => {
+function loadChromium() {
   for (const candidate of [
     "playwright",
     path.resolve(path.dirname(new URL(import.meta.url).pathname), "live_check/node_modules/playwright"),
   ]) {
     try {
-      return require.resolve(candidate);
+      return require(require.resolve(candidate)).chromium;
     } catch {}
   }
-  return "playwright";
-})();
-const { chromium } = require(playwrightPath);
+  return require("playwright").chromium;
+}
 
 const arg = (name, fallback = "") => {
   const idx = process.argv.indexOf(`--${name}`);
@@ -56,6 +55,7 @@ const STAGE_RUN_ID = (arg("stage-run-id", process.env.STAGE_RUN_ID || "")).trim(
 const CHANGES_JSON = arg("changes-json", process.env.CHANGES_JSON || "");
 const OUT_DIR = path.resolve(arg("out", "/tmp/stage-evidence"));
 const DRY_RUN = hasFlag("dry-run");
+const NO_APP_ONLY = hasFlag("no-app-only");
 
 const MAX_SCREENS = 60;
 const MAX_SCREEN_BYTES = 4 * 1024 * 1024;
@@ -467,6 +467,59 @@ async function main() {
     releaseItems = Array.isArray(parsed.items) ? parsed.items : [];
   }
 
+  const stageRunUrl = REPO && STAGE_RUN_ID ? `https://github.com/${REPO}/actions/runs/${STAGE_RUN_ID}` : "";
+
+  if (NO_APP_ONLY) {
+    const baseRepoUrl = REPO ? `https://github.com/${REPO}` : "";
+    const issueEntries = releaseItems
+      .filter((item) => Number(item.issue) > 0)
+      .map((item) => {
+        const issueNum = Number(item.issue);
+        const prNum = Number(item.pr) || 0;
+        return {
+          number: issueNum,
+          pr: prNum,
+          title: item.title || `Issue #${issueNum}`,
+          app: false,
+          url: baseRepoUrl ? `${baseRepoUrl}/issues/${issueNum}` : "",
+          prUrl: baseRepoUrl && prNum ? `${baseRepoUrl}/pull/${prNum}` : "",
+          result: "no app changes",
+          summary: "Only workflow, test, or doc files changed — no Staging app check needed.",
+          items: [
+            {
+              result: "no app changes",
+              text: "Only workflow, test, or doc files changed (no files in server/, public/, or Dockerfile).",
+            },
+          ],
+          screens: [],
+        };
+      });
+    const report = {
+      sha: TARGET_SHA,
+      beforeSha,
+      generatedAt: new Date().toISOString(),
+      stagingUrl: STAGING_URL,
+      liveUrl: LIVE_URL,
+      stageRunUrl,
+      status: "pass",
+      e2e: {
+        status: "pass",
+        stageRunUrl,
+        summary: "No app files changed in this release; skipped redundant Playwright screen capture.",
+        notes: ["Only workflow, test, or documentation files changed."],
+      },
+      checks: {},
+      comparisons: [],
+      issues: issueEntries,
+      screens: [],
+      problems: [],
+    };
+    fs.writeFileSync(path.join(OUT_DIR, "report.json"), JSON.stringify(report, null, 2));
+    await postIssueComments(TARGET_SHA, issueEntries);
+    console.log(`Staging evidence for ${TARGET_SHA.slice(0, 7)}: no app changes (${issueEntries.length} issue(s) commented).`);
+    return;
+  }
+
   const afterGamesResp = await fetchJson(`${STAGING_URL}/api/arcade/games`).catch(() => ({ games: [] }));
   const beforeGamesResp = await fetchJson(`${BEFORE_URL}/api/arcade/games`).catch(() => ({ games: [] }));
   const afterGameIds = (afterGamesResp.games || afterGamesResp || []).map((g) => g.id).filter(Boolean);
@@ -479,6 +532,7 @@ async function main() {
   const fullRoomResults = [];
   const problems = [];
 
+  const chromium = loadChromium();
   const browser = await chromium.launch();
   try {
     const beforeFront = beforeSha
@@ -531,7 +585,6 @@ async function main() {
 
   if (domStats.errors.length) problems.push(...domStats.errors);
   const allChecksOk = problems.length === 0;
-  const stageRunUrl = REPO && STAGE_RUN_ID ? `https://github.com/${REPO}/actions/runs/${STAGE_RUN_ID}` : "";
 
   const issueEntries = releaseItems
     .filter((item) => Number(item.issue) > 0)
