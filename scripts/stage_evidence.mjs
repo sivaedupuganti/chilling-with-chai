@@ -78,6 +78,7 @@ const FILE_TO_GAME = [
   [/hold[-_]the[-_]clock/i, "hold-the-clock"],
   [/two[-_]thirds/i, "two-thirds"],
   [/tipping[-_]point/i, "tipping-point"],
+  [/cube[-_]count/i, "cube-count"],
   [/quick[-_]bluff/i, "quick-bluff"],
   [/prompts\.py|spell_fix/i, "great-minds"],
 ];
