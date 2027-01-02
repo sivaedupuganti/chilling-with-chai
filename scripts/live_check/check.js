@@ -34,6 +34,7 @@ const PHONES = {
   "telugu-codenames": 4,
   "imposter-word": 3,
   "keep-one": 3,
+  "hold-the-clock": 3,
   "two-thirds": 3,
   "tipping-point": 3,
 };
@@ -150,7 +151,7 @@ async function checkPages(browser) {
         if (cut > 1) bag.errors.add(`feedback page: the cards are cut off on the right by ${cut} px on a phone`);
         // Today's Shooting Stars, played alone. Only opened, not answered.
         await page.goto(`${BASE}/daily`, { waitUntil: "domcontentloaded" });
-        await has(page, ".daily-prompt");
+        await has(page, ".daily-prompt-card, .daily-prompt");
         await has(page, "#daily-answer");
         await checkWidth(page, "daily page", bag.errors);
         await shot(page, "daily-phone");
@@ -445,6 +446,17 @@ const PLAY = {
     await has(host, "#btn-tp-next, .winner-title", { timeout: 6000 }).catch(() => host.click("#btn-tp-reveal"));
     await has(host, "#btn-tp-next, .winner-title");
   },
+  async "cube-count"(host, phones) {
+    await all([host, ...phones], (p) => has(p, ".cube-stack polygon"));
+    await all(phones, async (p, i) => {
+      await p.click('[data-cube-digit="1"]');
+      await p.click(`[data-cube-digit="${i + 1}"]`);
+      await p.click('#cube-guess-form button[type="submit"]');
+    });
+    await has(host, "#cube-next, .winner-title", { timeout: 6000 }).catch(() => host.click("#cube-reveal"));
+    await all([host, ...phones], (p) => has(p, ".cube-heights"));
+    await has(host, "#cube-next, .winner-title");
+  },
 };
 
 const START_BUTTON = "#btn-start-game, #cn-start-btn, #imp-start-btn";
@@ -514,7 +526,7 @@ async function playGame(browser, game) {
     await all([host, ...phones], (p) => p.locator(START_BUTTON).first().waitFor({ state: "detached" }));
     await has(
       phones[0],
-      "#answer-input, [data-trivia-idx], .cn-card, .imp-private-card, [data-ml-pick], .md-dial, [data-ha-pick], .ha-canvas, #ha-main, [data-ko-card], #btn-htc-hold, #btn-tt-lock, [data-tp-platform]"
+      "#answer-input, [data-trivia-idx], .cn-card, .imp-private-card, [data-ml-pick], .md-dial, [data-ha-pick], .ha-canvas, #ha-main, [data-ko-card], #btn-htc-hold, #btn-tt-lock, [data-tp-platform], #cube-guess"
     );
     await checkWidth(phones[0], "game screen", bag.errors);
     // Give a flag time to arrive before the picture is taken; the round itself fails if it never does.
