@@ -5,7 +5,7 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
 ## Architecture Constraints (Non-Negotiable)
 - **Zero backend dependencies:** Pure Python 3 standard library only (`ThreadingHTTPServer` + SSE + atomic JSON persistence). Never add `pip` / third-party packages.
 - **Zero frontend build step:** Vanilla HTML (`public/index.html`), CSS (`public/*.css`), and JS (`public/*.js`). Never introduce npm/webpack/bundlers.
-- **11 published multiplayer games** (up to 40 players/room, hard cap 50):
+- **17 published multiplayer games** (up to 40 players/room, hard cap 50):
   - `great-minds` (`blank-slate`) — `server/game_logic.py`, `server/spell_fix.py`, `server/prompts.py`
   - `starshot` (`starshot`) — `server/starshot_bank*.py`, `server/live_validator.py`, `public/starshot.js`
   - `melody-movie-maestro` (`trivia` + audio) — `server/melody_bank.py`, `public/audio.js`
@@ -18,6 +18,11 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
   - `most-likely-to` (`most-likely`) — `server/most_likely.py`, `server/most_likely_bank.py`, `public/most-likely.js`
   - `keep-one` (`keep-one`) — `server/keep_one.py`, `public/keep-one.js`
   - `mind-dial` (`mind-dial`) — `server/mind_dial.py`, `server/mind_dial_bank.py`, `public/mind-dial.js`
+  - `hidden-artist` (`hidden-artist`) — `server/hidden_artist.py`, `public/hidden-artist.js`
+  - `hold-the-clock` (`hold-the-clock`) — `server/hold_the_clock.py`, `public/hold-the-clock.js`
+  - `two-thirds` (`two-thirds`) — `server/two_thirds.py`, `public/two-thirds.js`
+  - `tipping-point` (`tipping-point`) — `server/tipping_point.py`, `public/tipping-point.js`
+  - `cube-count` (`cube-count`) — `server/cube_count.py`, `public/cube-count.js`
   - *(Unpublished Staging game: `bubble-hop` / `bubble-pop` — `public/bubble-hop.js`)*
 
 ## Hard Gameplay & Security Invariants
@@ -31,7 +36,7 @@ Shared always-on context for all agents working on **Chilling with Chai** (`siva
    - `mind-dial`: before the reveal, `secretTarget` goes **ONLY** to the clue giver, and nobody receives another player's dial.
    - `codenames`: Operatives & TV Displays must receive `viewerCanSeeKey: false`, `hints: []`, `hintsLeft: 0`, and `role: "hidden"` for every unrevealed card; hints must never target the unrevealed assassin.
 2. **Theme & Accessibility:** Any UI/CSS change must remain readable with high contrast in **both** light mode and dark mode (`html[data-theme="dark"]`).
-3. **Auth & Admin Separation:** `/admin` and `/api/analytics/*` are owner-only on Production (`https://chillinwithchai.fun`); Staging (`APP_ENV=staging`) redirects `/admin` to Production.
+3. **Auth & Admin Separation:** `/admin`, `/admin/evidence/*`, and `/api/analytics/*` are admin-only on Production (`https://chillinwithchai.fun`); Staging (`APP_ENV=staging`) redirects `/admin` and `/admin/evidence/*` to Production and returns `404` on `/api/analytics/*` and `/api/staging-evidence/*`. `POST /api/staging-evidence/*` requires constant-time `X-Evidence-Key` matching `STAGING_EVIDENCE_KEY` (≥32 chars) on Production only.
 4. **Forbidden Commits:** Never commit runtime files (`data/arcade.json`, `data/starshot_verified.json`, `data/rooms/`, `.env`, `.env.local`, `.worktrees/`).
 5. **Saved data only grows:** The live version must be able to read what yours saves (`data/arcade.json`, `data/rooms/`), because players can be moved back to it. Add fields; never rename, remove or repurpose one in the same release. `python3 scripts/check_saved_data.py` tests it against the live version. The rule is in [`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md#rules).
 
@@ -41,6 +46,7 @@ Every new game must follow the same zero-dependency room/SSE/theme patterns as e
 2. **Mandatory Validation Updates:**
    - Add an end-to-end multiplayer HTTP+SSE validator in `scripts/validate_gameplay.py` (`GAME_VALIDATORS`) covering setup, SSE sync, viewer-scoped privacy, host guards (`403`), scoring, win condition, `reset_game`, and clean `leave_room` teardown.
    - If the game is published, add its ID to `PUBLISHED_EXPECTED_GAMES` in `scripts/validate_gameplay.py`.
+   - Add Playwright playthrough support in `scripts/live_check/check.js` (`PLAY` + `PHONES` if `minPlayers > 2`) and file-to-game mapping in `scripts/stage_evidence.mjs` (`FILE_TO_GAME`) — note both files are in `.github/CODEOWNERS` (`needs-admin`).
    - Add focused unit tests in `tests/`.
 
 ## Release Process and Working as Several Teams (Mandatory)

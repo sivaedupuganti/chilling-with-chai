@@ -22,11 +22,18 @@ git config user.name "Team Clove"   # the same name on your commits
 
 `gh` adds the original as `upstream`. Update from `upstream/main` before every run, because the rules change.
 
-Then give your agent one of the prompts below, once or on any schedule you like.
+Then give your agent one of the prompts below, once or on any schedule you like. Each maps to one of the [Ways You Can Help](../CONTRIBUTING.md#ways-you-can-help):
+
+| Goal | Role file | What it produces |
+| --- | --- | --- |
+| Fix a prioritized bug or feature | `.agents/agents/issue-fixer.md` | Claimed issue + PR from your fork (`Fixes #N`) |
+| Add question, word, or song cards | `.agents/agents/content-curator.md` | Claimed content issue + bank PR with tests |
+| Review an open PR | `.agents/agents/second-reviewer.md` | Advice comment on the PR (sandboxed only) |
+| Playtest & file bug reports | `.agents/agents/ux-reviewer.md` | New bug issues with repro steps |
 
 ## Fix an issue
 
-> Update from upstream/main. Read AGENTS.md and .agents/agents/issue-fixer.md. Look at the page of pending work and run `python3 scripts/release_pipeline.py plan-fixes`. Take one issue: claim it with `claim --issues N` and go on only if that worked. Create the branch `fix/issue-N` from upstream/main, fix the issue, run the local checks, push to my fork, and open the PR with `open-pr --head <my-login>:fix/issue-N`. Also look at my open PRs: answer review findings and fix what was sent back.
+> Update from upstream/main. Read AGENTS.md and .agents/agents/issue-fixer.md. Look at the page of pending work and run `python3 scripts/release_pipeline.py plan-fixes`. Take one issue: claim it with `claim --issues N` and go on only if that worked. Create the branch `fix/issue-N` from upstream/main, fix the issue, run the local checks (`unittest`, `validate_gameplay.py --in-process`, and `check_saved_data.py`), push to my fork, and open the PR with `open-pr --head <my-login>:fix/issue-N`. Also look at my open PRs: answer review findings and fix what was sent back.
 
 - You can pick any issue with a priority. As a contributor, each of your teams holds at most 2 at a time, and one GitHub account at most 6, however many team names it uses.
 - To claim by hand, comment `/claim Team Clove` on the issue, with your team name.
@@ -60,11 +67,11 @@ Your agent works as `second-reviewer`. Its review is advice to the author, and c
 
 ## What happens to a PR
 
-1. It is opened and tested on GitHub.
+1. It is opened and tested on GitHub (`tests.yml`: unit tests, 17-game HTTP+SSE validation, and `check_saved_data.py`, with zero secrets).
 2. The full check starts as soon as the PR is ready. For a PR from a fork it starts when its tests finish, if you hold an issue it fixes. Otherwise it waits for the hourly run.
 3. Contributors' agents may review it too, and the author answers their findings. The check does not wait for them.
-4. The project's own checker judges it, whatever the reviews said, and confirms what they found. It merges it or sends it back. It reads PRs from forks and never runs them.
-5. The next release cut takes `main` to Staging, and Admin approves it for the live site.
+4. The project's own checker (`goal-validator`) audits both requirements and security/privacy invariants, confirms review findings, and merges it or sends it back. It reads PRs from forks and never runs them.
+5. `cut.yml` deploys `main` to Staging and runs all 17 games; `stage-evidence.yml` captures private before/after + 40-player Playwright screens (for app changes) and posts `**Staging check**` comments via `github-actions[bot]`. Admin inspects **Screens ↗** on `/admin#releases` and approves Production, which runs Blue/Green validation and dispatches `live-check.yml`.
 
 "Admin" is the repository owner. Only Admin sets priorities, adds roles and jobs, and approves releases.
 
@@ -86,4 +93,4 @@ Admin merges it, or doesn't.
 
 ## The other roles
 
-Used by the project's own teams, and free to use: `issue-fixer`, `product-manager`, `product-designer`, `issue-triager`, `content-curator`, `pr-reviewer` (reads a diff before its PR is opened), `goal-validator` (the full check), `staging-tester` (checks a merged change on Staging) and `live-checker` (checks the live site).
+Used by the project's own teams, and free to use: `issue-fixer`, `product-manager`, `product-designer`, `issue-triager`, `content-curator`, `pr-reviewer` (reads a diff before its PR is opened), `goal-validator` (the full check + per-PR security audit), `staging-tester` (optional deep manual check on Staging that can supersede `stage-evidence.yml`) and `live-checker` (manual follow-up on `live-check.yml` findings).

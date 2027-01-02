@@ -16,14 +16,14 @@ Show what a player sees, so that Admin can decide without trying it first.
 ## How
 1. Make a test room (`create_room` with `"testRoom": true`), join made-up players, and leave the room when done.
 2. Follow the steps of the report as a player would. Never type real names or data. Don't save anything that other people will see: add long or odd text on screen only.
-3. Take the same screen, size and theme before and after: phone and host or TV, and dark mode where color matters. Look at every screenshot.
+3. Take the same screen, size and theme before and after: phone (`390x664` and `320x568`) and host or TV (`1366x850`), and dark mode where color matters. Look at every screenshot.
 4. Measure what is claimed, such as pixels, rows or contrast.
 
 ## A mock-up
 Change the live page in the browser (styles, or moving what is there). One rough screen is enough. Check it in every theme the request covers: a color that works in light may not in dark.
 
 ## Where it goes
-- The result goes on the issue as a text comment: steps, what was expected, what happened, and what was not tested.
-- Screens of a release go on the private Staging report, which is the same page for every release, before and after side by side. Images can't be attached to GitHub issues from a command line.
+- The text result goes on the issue as a `**Staging check**` comment: verdict (`pass`, `fail`, `no app changes`, or `not tested`), steps, what was expected, and what happened.
+- Release screenshots are captured automatically by `stage-evidence.yml` (`scripts/stage_evidence.mjs`) and uploaded privately to Production (`POST /api/staging-evidence/<sha>`), where signed-in admins inspect them via **Screens ↗** at `/admin/evidence/<sha>`. Never post private links or secrets on GitHub.
 - Simulated phones are not real phones or TVs: say so.
 - A security problem is never written on an issue or a page others can see. Report it as `SECURITY.md` says.

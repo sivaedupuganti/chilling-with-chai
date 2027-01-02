@@ -205,6 +205,7 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── room_persistence.py     # Per-room atomic JSON snapshots (/data/rooms/<CODE>.json) for handoff
 │   ├── store.py                # Atomic JSON persistence, analytics, daily ranking & seeding
 │   ├── github_feedback.py      # Direct GitHub Issues feedback, PR listing, issue priority labels & upvoting
+│   ├── staging_evidence.py     # Per-SHA Staging evidence storage (<ARCADE_DATA_DIR>/staging-evidence) & admin HTML viewer
 │   ├── live_validator.py       # Optional Gemini live fact-checker with caching & offline fallback
 │   ├── security.py             # Shared-Wi-Fi rate limiter, abuse guard, kid-safe filter & origin checks
 │   ├── prompts.py              # 267 Think Alike cue cards
@@ -237,15 +238,19 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 │   ├── release_support.py      # GitHub access and issue claims for release_pipeline.py
 │   ├── request_approval.sh     # Checks a version and asks the owner to approve it, used by publish.yml
 │   ├── release_changes.py      # Names the issues and PRs in a version with their test results, for the approval request
+│   ├── stage_evidence.mjs      # Automated Playwright before/after & 40-player Staging evidence capture (stage-evidence.yml)
+│   ├── live_check/             # In-repo Playwright live-site checker (check.js + lockfile, run by live-check.yml)
 │   ├── validate_gameplay.py    # All-games multiplayer HTTP+SSE validation suite (auto-discovers published games)
 │   └── workflows/              # Agent workflow scripts (fix_and_stage)
-├── .agents/                    # Checked-in workspace skills & 4 specialist agents for automated triage/QA
-├── .github/                    # Workflows (tests, Staging, publishing, claims) & the pull request template
+├── .agents/                    # Checked-in workspace skills & specialist agents for triage, review, and QA
+├── .github/                    # Workflows (tests, Staging, Stage Evidence, Publish, Live Site Check, claims) & PR template
 ├── tests/                      # Standard-library unittest suite (game logic, privacy, security, Blue/Green, pipeline)
 ├── docs/
 │   ├── DESIGN.md               # Live system design, privacy invariants & New Game Blueprint
-│   ├── RELEASE_PROCESS.md      # How an issue becomes a live change, and what happens when a step fails
-│   └── specs/                  # Historical design & architecture specifications
+│   ├── RELEASE_PROCESS.md      # End-to-end flow from issue to live site, rules, and rollback guide
+│   ├── JOIN_WITH_AGENTS.md     # Fork & team setup + prompts for contributors using coding agents
+│   ├── OPERATIONS_HANDOFF.md   # Two-account model, GCP Workload Identity, STAGING_EVIDENCE_KEY & approvers
+│   └── specs/                  # Design & security architecture specifications
 ├── CONTRIBUTING.md             # Contributor setup, branching, local checks & PR flow
 ├── AGENTS.md                   # Always-on rules shared by human and AI contributors
 ├── Dockerfile                  # Zero-dependency python:3.12-slim container
@@ -254,11 +259,18 @@ Players can open the **Help Me Improve** drawer from the top bar without leaving
 
 ---
 
-## Contributing & Tests
+## How to Contribute & Local Checks
 
-See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for local setup, branching, and the New Game Blueprint. Before opening a PR, run the local checks:
+Contributions are welcome — with or without a coding agent:
+- **Start here:** [`CONTRIBUTING.md`](./CONTRIBUTING.md) (5 ways to help, fork setup, branching, and New Game Blueprint)
+- **Find open work:** [Pending Work board](https://github.com/sivaedupuganti/chilling-with-chai/issues?q=is%3Aopen+label%3Apending-work)
+- **Using a coding agent?** [`docs/JOIN_WITH_AGENTS.md`](./docs/JOIN_WITH_AGENTS.md)
+- **How changes reach Production:** [`docs/RELEASE_PROCESS.md`](./docs/RELEASE_PROCESS.md) · [`docs/OPERATIONS_HANDOFF.md`](./docs/OPERATIONS_HANDOFF.md)
+
+Before opening a PR, run the three checks enforced by `tests.yml`:
 
 ```bash
 python3 -m unittest discover -s tests -q
 python3 scripts/validate_gameplay.py --in-process
+python3 scripts/check_saved_data.py
 ```
