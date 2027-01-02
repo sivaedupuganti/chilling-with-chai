@@ -322,7 +322,18 @@ function renderLobbySettings(room, isTriviaModeSwitch, isTeamBlitz) {
         { v: 45, label: "45s" },
         { v: 60, label: "60s" },
       ];
+  const melodyLanguages = room.melodyLanguages || [];
   return `
+    ${melodyLanguages.length ? `
+      <div class="seg-group" role="group" aria-label="Movie language">
+        <span class="field-label">Movie language</span>
+        <div class="seg-buttons seg-buttons-wrap">
+          ${["", ...melodyLanguages].map((language) => {
+            const selected = (room.settings.melodyLanguage || "") === language;
+            return `<button class="seg-btn ${selected ? "active" : ""}" data-melody-language="${esc(language)}" aria-pressed="${selected}">${esc(language || "All movies")}</button>`;
+          }).join("")}
+        </div>
+      </div>` : ""}
     <p>${esc(room.gameTagline)}</p>
     ${renderTriviaModifierPills(room)}
     <div class="settings-row">
@@ -441,6 +452,7 @@ function lobbySettingsLabel(room, isTriviaModeSwitch) {
     room.template === "mind-dial" ? (s.teamMode ? "2 teams" : "Free-for-All") :
     room.template === "hidden-artist" ? hiddenArtistSettingsLabel(room) :
     room.template === "tipping-point" ? `${s.roundCount || 6} rounds · Limit ${tpLimitForRoom(room)}` :
+    room.melodyLanguages?.length ? (s.melodyLanguage || "All movies") :
     theme || (s.roundCount ? `${s.roundCount} rounds` :
     s.targetScore ? `${s.targetScore} points to win` : "");
   return room.template === "hidden-artist" ? summary : [timer, summary].filter(Boolean).join(", ");
@@ -1017,6 +1029,9 @@ function bindRoomEvents(phase) {
     });
     document.querySelectorAll("[data-timer-sec]").forEach((btn) => {
       btn.addEventListener("click", () => sendAction({ type: "update_settings", timerSeconds: Number(btn.dataset.timerSec) }));
+    });
+    document.querySelectorAll("[data-melody-language]").forEach((btn) => {
+      btn.addEventListener("click", () => sendAction({ type: "update_settings", melodyLanguage: btn.dataset.melodyLanguage }));
     });
     document.querySelectorAll("[data-theme-pack]").forEach((btn) => {
       btn.addEventListener("click", () => sendAction({ type: "update_settings", themePack: btn.dataset.themePack }));

@@ -86,6 +86,7 @@ from server.game_logic import (
     submit_answer,
     submit_vote,
     update_waiting,
+    set_melody_language,
     set_theme_pack,
     switch_room_game,
     trivia_randomize_teams,
@@ -1697,6 +1698,9 @@ def handle_action(
                     room["settings"]["roundCount"] = int(data["roundCount"])
                 if data.get("timeBankSeconds") in hold_the_clock.TIME_BANK_CHOICES and not isinstance(data.get("timeBankSeconds"), bool):
                     room["settings"]["timeBankSeconds"] = int(data["timeBankSeconds"])
+            melody_language = data.get("melodyLanguage")
+            if isinstance(melody_language, str):
+                set_melody_language(room, melody_language)
             theme_pack = data.get("themePack")
             if isinstance(theme_pack, str):
                 set_theme_pack(room, theme_pack)

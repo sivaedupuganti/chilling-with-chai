@@ -331,6 +331,12 @@ def build_room_deck(room: Dict) -> List[Dict]:
     settings = room["settings"]
     game_id = room.get("gameId", "")
     deck = _build_deck_for_game(room.get("gameConfig"), settings.get("customPrompts"))
+    if game_id == "melody-movie-maestro" and (language := settings.get("melodyLanguage")):
+        selected = [
+            card for card in deck
+            if card.get("movieLanguage") == language and card.get("audioUrl")
+        ]
+        deck = selected or deck
     custom = [card for card in deck if card.get("custom")]
     themed, rest = split_by_pack(
         game_id,
@@ -346,6 +352,29 @@ def build_room_deck(room: Dict) -> List[Dict]:
         seen_by_game[game_id] = []
         return deck
     return fresh + [card for card in deck if _card_key(card) in seen]
+
+
+def melody_languages(room: Dict) -> List[str]:
+    if room.get("gameId") != "melody-movie-maestro":
+        return []
+    questions = (room.get("gameConfig") or {}).get("content", {}).get("questions") or []
+    return sorted({
+        card["movieLanguage"] for card in questions
+        if card.get("movieLanguage") and card.get("audioUrl")
+    })
+
+
+def set_melody_language(room: Dict, language: str) -> None:
+    if room["phase"] != Phases.LOBBY:
+        return
+    languages = melody_languages(room)
+    if not languages or (language and language not in languages):
+        return
+    if language == room["settings"].get("melodyLanguage", ""):
+        return
+    room["settings"]["melodyLanguage"] = language
+    room["deck"] = build_room_deck(room)
+    room["deckIndex"] = 0
 
 
 def set_theme_pack(room: Dict, pack: str) -> bool:
@@ -2180,6 +2209,11 @@ def serialize_room_for_client(room: Dict, viewer_id: str) -> Dict:
         "phase": room["phase"],
         "round": room["round"],
         "settings": room["settings"],
+        "melodyLanguages": (
+            melody_languages(room)
+            if room["phase"] == Phases.LOBBY and viewer_id == room["hostId"]
+            else []
+        ),
         "themePacks": (
             theme_packs_for_game(room.get("gameId", ""))
             if room["phase"] == Phases.LOBBY and viewer_id == room["hostId"]

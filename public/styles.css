@@ -1620,6 +1620,10 @@ html[data-theme="dark"] .tint-indigo {
   transition: all 0.15s ease;
 }
 
+[data-melody-language] {
+  min-height: 44px;
+}
+
 .seg-btn:hover {
   color: var(--ink);
 }
