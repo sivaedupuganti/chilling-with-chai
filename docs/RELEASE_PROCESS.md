@@ -12,7 +12,7 @@ How a change goes from an issue to the live site, with several teams working at 
 4. **PR.** It says `Fixes #N` for each issue it fixes. GitHub runs the unit tests and plays every game (`tests.yml`).
 5. **Check and merge.** Another agent, never the one that wrote it, reviews the code, runs the PR's version where it may, makes any other checks it can, writes down what it tried, and merges it. A PR that passes is merged without asking Admin, also when it changes how the site looks, except for the ones only Admin merges ([Rules](#rules)). The full check starts as soon as the PR is ready (`pending.yml`). PRs from forks are read and never run: theirs starts when GitHub's tests on it finish, if the author holds an issue it fixes. An hourly run picks up the rest. Contributors' agents may review a ready PR too, and only comment. [Join with your own agent](./JOIN_WITH_AGENTS.md) says more.
 6. **Cut.** Staging holds one locked release at a time. When no release waits for Admin, every merge goes to [Staging](https://great-minds-staging-4tmq3f3fcq-uc.a.run.app) straight away and every game is played there end to end (`cut.yml` starts `stage.yml`). PRs merged while a release is tested or waits for Admin are queued, and at the end of that release the latest `main` is cut at once, with all of them. `cut.yml` runs on every merge, after each release and every hour. That includes merges that change only tests, documents or the release setup: there is nothing to try on Staging for those, and the request says so. A version that fails on Staging gets one more try by itself.
-7. **Evidence.** [`staging-tester.md`](../.agents/agents/staging-tester.md) makes one private page for that commit: the end-to-end results, then before and after for each issue in the release, each marked pass, fail or not tested. A new game is also played through from the lobby to the final results, as host and player, on phone and TV sizes. The result also goes on each issue in text. A fail becomes a new issue and does not block the approval.
+7. **Evidence.** `stage.yml` dispatches `stage-evidence.yml` (`scripts/stage_evidence.mjs`), which captures before (local live commit) and after (Staging) Playwright screens alongside DOM and 40-player checks, uploads the private bundle to Production (`/api/staging-evidence/<sha>` using `STAGING_EVIDENCE_KEY`), and posts `**Staging check**` comments on each issue in the release via `github-actions[bot]`. [`staging-tester.md`](../.agents/agents/staging-tester.md) may also test changes deeper (including playing any new game through from lobby to final results) and post a newer `**Staging check**` comment to supersede the automated one. A fail becomes a new issue and does not block the approval.
 8. **Approval.** Once each issue that changes the app has a result, GitHub asks Admin to approve that commit. It does not wait for issues whose PRs change nothing in `server/`, `public/` or `Dockerfile`: there is nothing to test on Staging, and the request says so. It names the issues it fixes, with what failed or was not tested first. After 2 hours without all results, it comes anyway. Admin approves or rejects it on GitHub or in the GitHub mobile app. Merges go on meanwhile and are queued for the next release.
 9. **Production.** The build that passed on Staging goes live (`publish.yml`).
 
@@ -45,7 +45,8 @@ Every job that runs on a schedule, and what it does. A job does nothing when not
 | **Fix issues** (Team Masala, [`issue-fixer.md`](../.agents/agents/issue-fixer.md)) | Every 2 hours, at :18 | Claims prioritized issues and opens PRs |
 | **Fix issues** (Team Ginger, `fix_and_stage_workflow.py`) | When that team starts it, on its own computer | The same |
 | **Cut** (`cut.yml`, run by GitHub) | On every merge, after each release, and hourly at :23 | Puts `main` on Staging when no release waits and something was merged |
-| **Staging tester** ([`staging-tester.md`](../.agents/agents/staging-tester.md)) | Hourly, at :35 | Tests a new release before and after, and sends Admin the report. After a release, starts the live site check |
+| **Stage evidence** (`stage-evidence.yml`, run by GitHub) | Dispatched by `stage.yml` once Staging passes | Captures before/after Playwright screens and DOM/40-player checks, uploads them privately to Production (`/admin/evidence/<sha>`), and posts `**Staging check**` comments via `github-actions[bot]` |
+| **Staging tester** ([`staging-tester.md`](../.agents/agents/staging-tester.md)) | Hourly, at :35 (optional deep check) | Can supersede an automated `**Staging check**` with a deeper manual check and new-game playthrough |
 | **Check a PR** ([`goal-validator.md`](../.agents/agents/goal-validator.md)) | As soon as a PR is ready | The full check, and the merge |
 | **Backup PR check** | Hourly, at :48 | Catches any PR that was not checked when it became ready |
 
@@ -53,7 +54,7 @@ Every job that runs on a schedule, and what it does. A job does nothing when not
 
 | Job | When | What it does |
 | --- | --- | --- |
-| **Live site check** ([`live-checker.md`](../.agents/agents/live-checker.md)) | Daily, 8:41 PM, and within about an hour after each release | Plays every published game on the live site and tells Admin what is broken |
+| **Live site check** (`live-check.yml`, run by GitHub; `scripts/live_check/check.js`) | After each successful **Publish** run, nightly at 8:41 PM, and on manual dispatch | Plays every published game on the live site in Playwright (`workflow_run` on Publish + schedule) and reports any breakage |
 | **App review** ([`ux-reviewer.md`](../.agents/agents/ux-reviewer.md)) | Tuesdays and Fridays, 9:51 AM | Plays games on a local copy and opens issues for what it finds |
 | **Product review** ([`product-manager.md`](../.agents/agents/product-manager.md)) | Wednesdays, 1:38 PM | Sorts suggestions, adds design notes and may open up to two issues |
 | **Growth review** | Mondays, 10:23 AM | Compares use of the app with the goal and sets the priority of growth issues ([Rules](#rules)) |
@@ -82,9 +83,9 @@ The growth review and the game trend scout have role files too. They are kept ou
 
 ### The Staging report
 
-The Staging card shows the **Staging report** of the release by itself: the result of each issue, and what the tester tried, saw and did not test. It comes from the tester's comments on the issues for exactly the version on Staging. Until the first one is there, the card says that the report is not ready.
+The Staging card shows the **Staging report** of the release by itself: the result of each issue, and what was tried, saw and did not test. It reads `**Staging check**` comments posted for the exact version on Staging by write-access accounts or `github-actions[bot]` (newest comment wins, so an agent can supersede an automated comment). Until the first one is there, the card says that the report is not ready.
 
-The screens are on a private page, because GitHub is public. The private page of step 7 is the same one for every release: the Staging tester publishes each new report as a new version of it, never as a new page. So its link stays the same. Admin adds it once, in the Staging card under **Add the link to the screens**. The site stores it and sends it only to signed-in admins. Never put it on GitHub. **Screens** then appears next to the release's button once the version on Staging has a result, because until then the page can still show the version before.
+The screens are hosted privately on Production at `/admin/evidence/<sha>` (admin-only, never on public GitHub). Once `stage-evidence.yml` uploads the bundle for the version on Staging, `/admin#releases` automatically links **Screens ↗** to `/admin/evidence/<sha>`. The legacy manual link (**Add the link to the screens** / `stagingReportUrl`) remains supported as a fallback when no built-in evidence bundle exists for that commit.
 
 ### Rejecting an issue
 
@@ -201,3 +202,4 @@ The version that `--rollback` goes to is the one that was live before the last s
 - **Google Cloud** accepts `stage.yml` on `main` for Staging only, and `publish.yml` on `main` for Production only after the approval. No keys are stored on GitHub.
 - **Staging** runs as its own account, with its own data and secrets.
 - **Production's `GITHUB_TOKEN`:** `Issues` and `Pull requests` read and write, for the admin view.
+- **Production's `STAGING_EVIDENCE_KEY`:** shared with GitHub Actions (`stage-evidence.yml` on `main` only) to upload private Staging evidence bundles to Production. See [`docs/OPERATIONS_HANDOFF.md`](./OPERATIONS_HANDOFF.md) for full handoff and rotation details.

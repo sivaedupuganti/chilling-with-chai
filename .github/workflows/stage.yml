@@ -99,20 +99,24 @@ jobs:
         run: python3 scripts/release_train.py withdraw || echo "::warning::Could not cancel the older request."
       - name: Start the Staging tester
         env:
+          GH_TOKEN: ${{ github.token }}
           TEST_URL: ${{ secrets.STAGING_CHECK_URL }}
           TEST_TOKEN: ${{ secrets.STAGING_CHECK_TOKEN }}
         run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/stage-evidence.yml/dispatches" \
+            -f ref=main \
+            -f "inputs[sha]=$GITHUB_SHA" \
+            -f "inputs[stage_run_id]=$GITHUB_RUN_ID" || echo "::warning::Could not start stage-evidence.yml."
           if [ -z "$TEST_URL" ] || [ -z "$TEST_TOKEN" ]; then
-            echo "::warning::STAGING_CHECK_URL or STAGING_CHECK_TOKEN is not set, so the hourly run tests this release."
             exit 0
           fi
-          # The answer stays out of this public log.
+          # Optional external tester webhook; its answer stays out of this public log.
           status="$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' -X POST "$TEST_URL" \
             -H "Authorization: Bearer $TEST_TOKEN" \
             -H 'anthropic-version: 2023-06-01' \
             -H 'Content-Type: application/json' \
             -d "{\"text\": \"Release $GITHUB_SHA\"}" || true)"
-          [ "$status" = 200 ] || echo "::warning::The tester did not start (HTTP $status). The hourly run tests this release."
+          [ "$status" = 200 ] || echo "::warning::The external tester webhook did not start (HTTP $status)."
       - name: Wait for the results
         env:
           GH_TOKEN: ${{ github.token }}

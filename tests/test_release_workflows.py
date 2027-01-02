@@ -85,6 +85,7 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("    needs: may-update\n", login_job)
         self.assertIn("    needs: stage\n", wait_job)
         self.assertLess(wait_job.index("Start the Staging tester"), wait_job.index('release_changes.py --wait "$GITHUB_SHA" ||'))
+        self.assertIn("workflows/stage-evidence.yml/dispatches", wait_job)
         self.assertNotIn("id-token", wait_job)
         self.assertNotIn("publish.yml", wait_job)
         # An update must not queue behind the wait of the version that it replaces.
@@ -97,6 +98,25 @@ class TestReleaseWorkflows(unittest.TestCase):
         self.assertIn("inputs[version]=$GITHUB_SHA", ask_job)
         self.assertNotIn("actions: write", login_job)
         self.assertNotIn("id-token", ask_job)
+
+    def test_stage_evidence_only_runs_from_main_without_cloud_auth(self):
+        text = read("stage-evidence.yml")
+        self.assertIn("\non:\n  workflow_dispatch:\n", text)
+        self.assertIn("github.ref == 'refs/heads/main'", text)
+        self.assertIn("STAGING_EVIDENCE_KEY", text)
+        self.assertIn("scripts/stage_evidence.mjs", text)
+        self.assertNotIn("id-token", text)
+        self.assertNotIn("publish.yml", text)
+
+    def test_live_check_runs_after_publish_nightly_and_by_hand_without_secrets(self):
+        text = read("live-check.yml")
+        self.assertIn("\n  workflow_run:\n    workflows: [Publish]\n    types: [completed]\n", text)
+        self.assertIn("\n  schedule:\n", text)
+        self.assertIn("\n  workflow_dispatch:\n", text)
+        self.assertIn("scripts/live_check/check.js", text)
+        self.assertNotIn("id-token", text)
+        self.assertNotIn(": write", text)
+        self.assertNotIn("${{ secrets", text)
 
     def test_only_the_job_that_waits_for_the_owner_can_sign_in_to_production(self):
         text = read("publish.yml")

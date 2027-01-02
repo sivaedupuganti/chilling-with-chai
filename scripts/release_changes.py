@@ -3,6 +3,7 @@
 
 release_changes.py OLD NEW     Markdown list for the approval page (request_approval.sh). With a third word, `removed`,
                                it leaves the test results out: going back takes these changes away
+release_changes.py --json OLD NEW  JSON summary of issues, PRs, and touched files between OLD and NEW (stage-evidence.yml)
 release_changes.py --title NEW  One line for the title of the approval request, compared with the live site (stage.yml)
 release_changes.py --wait NEW   Wait until each issue that changes the app has a result, for 2 hours at most (stage.yml)
 """
@@ -23,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts import release_support as support  # noqa: E402
 from scripts.release_train import APP_PATHS  # noqa: E402
-from server.claims import WRITE_ASSOCIATIONS, declared_issue_numbers  # noqa: E402
+from server.claims import declared_issue_numbers, is_trusted_staging_checker  # noqa: E402
 from server.github_feedback import STAGING_CHECK_LINE  # noqa: E402
 
 LIVE_URL = "https://chillinwithchai.fun/api/health"
@@ -53,34 +54,39 @@ def changes(repo: str, old: str, new: str) -> List[Dict[str, Any]]:
     by_issue: Dict[int, Dict[str, Any]] = {}
     for commit in log.split("\0")[1:]:
         subject, *files = commit.splitlines()
-        app = any(path.startswith(APP_PATHS) for path in files)
+        clean_files = [f for f in files if f]
+        app = any(path.startswith(APP_PATHS) for path in clean_files)
         match = re.search(r"\(#(\d+)\)$|^Merge pull request #(\d+) ", subject)
         number = int(match.group(1) or match.group(2)) if match else 0
         pr = _get(repo, f"pulls/{number}") if number else {}
         if not pr:
-            found.append({"issue": 0, "pr": 0, "title": subject, "app": app})
+            found.append({"issue": 0, "pr": 0, "title": subject, "app": app, "files": clean_files})
             continue
         issues = declared_issue_numbers(pr.get("title") or "", pr.get("body") or "")
         for issue in issues:
             if issue in by_issue:
                 by_issue[issue]["app"] |= app
+                existing = set(by_issue[issue].get("files") or [])
+                by_issue[issue]["files"] = sorted(existing | set(clean_files))
             else:
                 title = _get(repo, f"issues/{issue}").get("title") or pr["title"]
-                by_issue[issue] = {"issue": issue, "pr": number, "title": title, "app": app}
+                by_issue[issue] = {"issue": issue, "pr": number, "title": title, "app": app, "files": sorted(set(clean_files))}
                 found.append(by_issue[issue])
         if not issues:
-            found.append({"issue": 0, "pr": number, "title": pr["title"], "app": app})
+            found.append({"issue": 0, "pr": number, "title": pr["title"], "app": app, "files": sorted(set(clean_files))})
     return found
 
 
 def staging_check(repo: str, issue: int, version: str) -> Dict[str, str]:
     """The Staging tester's newest result for this issue and version. Empty when there is none.
 
-    Anyone can comment on a public repository, so only comments of people with write access count.
+    Anyone can comment on a public repository, so only comments from write-access accounts or
+    this repository's workflows (`github-actions[bot]`) count. Newer comments win, so an agent can
+    always supersede an automated check.
     """
     for comment in reversed(support.list_comments(repo, issue)):
         found = STAGING_CHECK_LINE.match(str(comment.get("body") or ""))
-        if found and version.startswith(found[1][:7]) and comment.get("author_association") in WRITE_ASSOCIATIONS:
+        if found and version.startswith(found[1][:7]) and is_trusted_staging_checker(comment):
             return {"result": found[2].lower(), "url": str(comment.get("html_url") or "")}
     return {}
 
@@ -194,6 +200,11 @@ def _update_pending(repo: str) -> None:
 def main(argv: Optional[List[str]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     repo = os.environ["GITHUB_REPOSITORY"]
+    if args[0] == "--json":
+        old_sha, new_sha = args[1], args[2]
+        items = changes(repo, old_sha, new_sha)
+        print(json.dumps({"old": old_sha, "new": new_sha, "items": items}, indent=2))
+        return 0
     if not args[0].startswith("--"):
         items = changes(repo, args[0], args[1])
         summary = ""

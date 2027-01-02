@@ -1,0 +1,115 @@
+name: Stage Evidence
+
+# Captures before/after Playwright screens and DOM/40-player checks for the commit on Staging,
+# uploads the private bundle to Production (/api/staging-evidence/<sha>), and posts **Staging check**
+# comments via github-actions[bot]. Dispatched from stage.yml's wait-for-results job on main.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full 40-character commit SHA currently deployed on Staging"
+        required: true
+        type: string
+      stage_run_id:
+        description: "Deploy Staging workflow run ID (optional, for linking E2E results)"
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: stage-evidence
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare release changes and local before server
+        id: prep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ inputs.sha }}
+        run: |
+          if ! [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid sha input."
+            exit 1
+          fi
+          live_sha="$(curl -fsS --max-time 20 https://chillinwithchai.fun/api/health | python3 -c 'import json,sys; print(json.load(sys.stdin).get("gitSha",""))')"
+          echo "live_sha=$live_sha" >> "$GITHUB_OUTPUT"
+          if [[ "$live_sha" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${live_sha}^{commit}" 2>/dev/null; then
+            python3 scripts/release_changes.py --json "$live_sha" "$TARGET_SHA" > /tmp/release-changes.json
+            mkdir -p /tmp/before-app /tmp/before-data
+            git archive "$live_sha" | tar -x -C /tmp/before-app
+            PORT=3099 ARCADE_DATA_DIR=/tmp/before-data DEPLOY_GIT_SHA="$live_sha" \
+              python3 /tmp/before-app/server/app.py > /tmp/before-server.log 2>&1 &
+            echo "$!" > /tmp/before-server.pid
+            for _ in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:3099/api/health >/dev/null 2>&1; then
+                echo "before_url=http://127.0.0.1:3099" >> "$GITHUB_OUTPUT"
+                break
+              fi
+              sleep 1
+            done
+          else
+            echo '{"items":[]}' > /tmp/release-changes.json
+          fi
+      - name: Install Playwright Chromium
+        run: |
+          cd scripts/live_check
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Capture and upload Staging evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_EVIDENCE_KEY: ${{ secrets.STAGING_EVIDENCE_KEY }}
+          TARGET_SHA: ${{ inputs.sha }}
+          STAGE_RUN_ID: ${{ inputs.stage_run_id }}
+          BEFORE_URL: ${{ steps.prep.outputs.before_url || 'https://chillinwithchai.fun' }}
+          CHANGES_JSON: /tmp/release-changes.json
+          NODE_PATH: ${{ github.workspace }}/scripts/live_check/node_modules
+        run: |
+          node scripts/stage_evidence.mjs \
+            --sha "$TARGET_SHA" \
+            --before-url "$BEFORE_URL" \
+            --changes-json "$CHANGES_JSON" \
+            --stage-run-id "$STAGE_RUN_ID" \
+            --out /tmp/stage-evidence
+      - name: Stop local before server
+        if: always()
+        run: |
+          if [ -f /tmp/before-server.pid ]; then
+            kill "$(cat /tmp/before-server.pid)" 2>/dev/null || true
+          fi
+      - name: Write sanitized run summary
+        if: always()
+        run: |
+          if [ ! -f /tmp/stage-evidence/report.json ]; then
+            echo "## Stage Evidence did not produce report.json" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          with open("/tmp/stage-evidence/report.json", encoding="utf-8") as fh:
+              rep = json.load(fh)
+          sha = (rep.get("sha") or "")[:7]
+          print(f"## Stage Evidence ({sha}): {(rep.get('status') or 'unknown').upper()}")
+          print(f"- Screens captured: {len(rep.get('screens') or [])}")
+          print(f"- Issues checked: {len(rep.get('issues') or [])}")
+          if rep.get("problems"):
+              print("\n### Problems")
+              for p in rep["problems"]:
+                  print(f"- {p}")
+          PY

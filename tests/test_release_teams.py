@@ -695,6 +695,50 @@ class TestRequestApproval(unittest.TestCase):
         with patch.object(support, "list_comments", no_answer), patch("sys.stderr"):
             self.assertEqual(wait(items()), [5, 6, 7, 8])
 
+    def test_github_actions_bot_staging_check_is_trusted_and_can_be_superseded(self):
+        from server.claims import WORKFLOW_LOGIN, is_trusted_staging_checker
+
+        bot_pass = {
+            "body": f"**Staging check** of version {SHA_A[:7]}: pass\n\n- **pass**: Automated DOM + 40p checks",
+            "author_association": "NONE",
+            "user": {"login": WORKFLOW_LOGIN},
+            "html_url": "http://x/bot-pass",
+            "issue_url": "https://api.github.com/repos/o/r/issues/55",
+        }
+        stranger_fail = {
+            "body": f"**Staging check** of version {SHA_A[:7]}: fail",
+            "author_association": "NONE",
+            "user": {"login": "random-outsider"},
+            "html_url": "http://x/stranger",
+            "issue_url": "https://api.github.com/repos/o/r/issues/55",
+        }
+        agent_fail = {
+            "body": f"**Staging check** of version {SHA_A[:7]}: fail\n\n- **fail**: Manual check found overlap",
+            "author_association": "COLLABORATOR",
+            "user": {"login": "agent-account"},
+            "html_url": "http://x/agent-fail",
+            "issue_url": "https://api.github.com/repos/o/r/issues/55",
+        }
+
+        self.assertTrue(is_trusted_staging_checker(bot_pass))
+        self.assertTrue(is_trusted_staging_checker(agent_fail))
+        self.assertFalse(is_trusted_staging_checker(stranger_fail))
+
+        # Bot comment alone is trusted; stranger comment is ignored
+        with patch.object(support, "list_comments", lambda repo, num: [bot_pass, stranger_fail]):
+            self.assertEqual(release_changes.staging_check(REPO, 55, SHA_A)["result"], "pass")
+
+        # Newer agent comment supersedes earlier bot comment
+        with patch.object(support, "list_comments", lambda repo, num: [bot_pass, agent_fail]):
+            self.assertEqual(release_changes.staging_check(REPO, 55, SHA_A)["result"], "fail")
+
+        # Same trust & supersede rules in GitHubFeedbackService._parse_staging_check
+        parsed_bot = GitHubFeedbackService._parse_staging_check(bot_pass, SHA_A)
+        self.assertIsNotNone(parsed_bot)
+        self.assertEqual(parsed_bot[0], "55")
+        self.assertEqual(parsed_bot[1]["result"], "pass")
+        self.assertIsNone(GitHubFeedbackService._parse_staging_check(stranger_fail, SHA_A))
+
     def test_a_newer_version_replaces_older_requests_but_not_one_to_go_back(self):
         old, live, new, newest = self.versions
         waiting = ((10, new), (11, old), (60, newest))

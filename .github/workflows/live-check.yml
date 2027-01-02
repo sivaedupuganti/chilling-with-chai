@@ -1,0 +1,106 @@
+name: Live Site Check
+
+# Plays one round of every published game on the live site in a real browser after each
+# successful Publish run, nightly, or when started by hand. Never modifies the repository or
+# accesses Cloud/Production secrets.
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Site URL to check (default: https://chillinwithchai.fun)"
+        required: false
+        default: "https://chillinwithchai.fun"
+      games:
+        description: "Optional comma-separated list of game IDs to check"
+        required: false
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: live-site-check
+  cancel-in-progress: false
+
+jobs:
+  live-check:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check whether the live site is quiet
+        id: gate
+        env:
+          TARGET_URL: ${{ inputs.url || 'https://chillinwithchai.fun' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          health="$(curl -fsS --max-time 20 "${TARGET_URL%/}/api/health")"
+          python3 - "$health" "$EVENT_NAME" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          data = json.loads(sys.argv[1])
+          event = sys.argv[2]
+          draining = bool(data.get("draining"))
+          players = int(data.get("recentPlayers") or 0)
+          skip = event != "workflow_dispatch" and (draining or players > 20)
+          print(f"skip={'true' if skip else 'false'}")
+          print(f"reason={'draining' if draining else f'{players} recent players' if skip else ''}")
+          print(f"sha={data.get('gitSha') or ''}")
+          PY
+      - name: Install Playwright Chromium
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          cd scripts/live_check
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Play every published game on the live site
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          TARGET_URL: ${{ inputs.url || 'https://chillinwithchai.fun' }}
+          TARGET_GAMES: ${{ inputs.games || '' }}
+        run: |
+          args=(--url "$TARGET_URL" --repo "$GITHUB_WORKSPACE" --out /tmp/live-check)
+          if [ -n "$TARGET_GAMES" ]; then
+            args+=(--games "$TARGET_GAMES")
+          fi
+          node scripts/live_check/check.js "${args[@]}"
+      - name: Write run summary
+        if: always()
+        env:
+          SKIPPED: ${{ steps.gate.outputs.skip }}
+          SKIP_REASON: ${{ steps.gate.outputs.reason }}
+        run: |
+          if [ "$SKIPPED" = "true" ]; then
+            echo "## Live Site Check skipped ($SKIP_REASON)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ ! -f /tmp/live-check/report.json ]; then
+            echo "## Live Site Check did not produce report.json" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          with open("/tmp/live-check/report.json", encoding="utf-8") as fh:
+              rep = json.load(fh)
+          passed = sum(1 for g in rep.get("games", []) if g.get("ok"))
+          total = len(rep.get("games", []))
+          status = "PASS" if rep.get("ok") else "FAIL"
+          print(f"## Live Site Check: {status} ({passed}/{total} games)")
+          if rep.get("problems"):
+              print("\n### Problems")
+              for item in rep["problems"]:
+                  print(f"- {item}")
+          if rep.get("notes"):
+              print("\n### Notes")
+              for item in rep["notes"]:
+                  print(f"- {item}")
+          PY

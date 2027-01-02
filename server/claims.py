@@ -56,6 +56,20 @@ def pr_association(raw: Dict[str, Any]) -> str:
     return str(raw.get("author_association") or "")
 
 
+def is_trusted_staging_checker(comment: Dict[str, Any]) -> bool:
+    """Whether a GitHub comment may report a `**Staging check**` result.
+
+    Trusts repository write-access associations (OWNER, MEMBER, COLLABORATOR) as well as
+    `github-actions[bot]` (`WORKFLOW_LOGIN`), which only GitHub Actions workflows in this
+    repository can post under. Newer comments from agents or maintainers supersede older ones.
+    """
+    assoc = str(comment.get("author_association") or "").upper()
+    if assoc in WRITE_ASSOCIATIONS:
+        return True
+    login = str((comment.get("user") or {}).get("login") or "").strip().lower()
+    return login == WORKFLOW_LOGIN.lower()
+
+
 def label_names(labels: Any) -> List[str]:
     """Return clean label names from either GitHub label objects or plain strings."""
     names = [str(lb.get("name") if isinstance(lb, dict) else lb).strip() for lb in (labels or []) if lb]

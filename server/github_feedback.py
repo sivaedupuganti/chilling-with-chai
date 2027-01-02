@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from server.claims import (
     PENDING_LABEL,
     WRITE_ASSOCIATIONS,
+    is_trusted_staging_checker,
     issue_claim,
     label_names,
     linked_issue_numbers,
@@ -1242,7 +1243,7 @@ class GitHubFeedbackService:
     ) -> Optional[Tuple[str, Dict[str, str]]]:
         """Parse a single GitHub comment into (issue_number_str, check_entry) if valid for staging_sha."""
         found = STAGING_CHECK_LINE.match(str(raw.get("body") or ""))
-        if not found or str(raw.get("author_association") or "") not in WRITE_ASSOCIATIONS:
+        if not found or not is_trusted_staging_checker(raw):
             return None
         version, result = found[1], found[2].lower()
         if not staging_sha.startswith(version[:7]):
@@ -1285,9 +1286,9 @@ class GitHubFeedbackService:
     ) -> Dict[str, Dict[str, str]]:
         """The Staging tester's result for each issue, with what was tried, for the version on Staging.
 
-        Anyone can comment on a public repository, so only comments of people with write access count.
-        When ``issue_numbers`` is given, reads each issue's own comments so newer comments on other
-        issues never push results out of view.
+        Anyone can comment on a public repository, so only comments from write-access accounts or
+        this repository's workflows (`github-actions[bot]`) count. When ``issue_numbers`` is given,
+        reads each issue's own comments so newer comments on other issues never push results out of view.
         """
         if not staging_sha:
             return {}

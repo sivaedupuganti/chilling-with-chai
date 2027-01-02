@@ -1,0 +1,7 @@
+{
+  "name": "chai-live-site-check",
+  "private": true,
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}
