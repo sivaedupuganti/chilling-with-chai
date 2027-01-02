@@ -254,6 +254,8 @@ class TestAdminAnalytics(unittest.TestCase):
               assert.ok(unset.includes("Add the link to the screens") && unset.includes("Hidden button."));
 
               const nonApp = await page("ready", {
+                stagingEvidenceUrl: "/admin/evidence/" + "b".repeat(40),
+                stagingReportUrl: "",
                 stagingChecks: {
                   11: { result: "no app changes", url: "comment", text: "- **no app changes**: Only workflow files changed." },
                 },
@@ -261,6 +263,7 @@ class TestAdminAnalytics(unittest.TestCase):
               assert.ok(nonApp.includes("<strong>Staging report</strong>: 1 no app changes, 2 no result yet</summary>"));
               assert.ok(nonApp.includes('class="admin-meta-chip admin-release-state is-check-no-app-changes"'));
               assert.ok(nonApp.includes("#11 no app changes ↗"));
+              assert.ok(!nonApp.includes("Add the link to the screens"));
 
               // The approval can still be found when Staging does not answer.
               const pr = { number: 1, title: "Change", url: "pr", live: false, onStaging: false, release: { state: "ready", url: "release-run" } };

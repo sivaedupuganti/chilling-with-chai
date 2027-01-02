@@ -1870,6 +1870,7 @@
 
     const renderReportForm = () => {
       const saved = dep.stagingReportUrl || "";
+      if (dep.stagingEvidenceUrl && !saved) return "";
       const busy = adminState.busyKey === "staging-report";
       return `
         <details class="admin-env-sub admin-env-ids" data-version-ids="report" ${adminState.openVersionIds.report ? "open" : ""}>
@@ -1964,13 +1965,15 @@
             ${paused ? `<p class="admin-env-sub">No new version is cut until you update the release.</p>` : ""}
             ${
               queuedPrs.length > 0
-                ? `<p class="admin-env-sub">Queued for the next release</p>
+                ? `<div class="admin-env-queued">
+                   <p class="admin-env-sub">Queued for the next release</p>
                    <ul class="admin-env-prs" aria-label="Queued PRs">${queuedPrs
                      .map(
                        (pr) =>
                          `<li><a href="${esc(pr.url)}" target="_blank" rel="noopener"><strong>PR #${esc(pr.number)}</strong> ↗</a> <span>${esc(pr.title)}</span></li>`
                      )
-                     .join("")}</ul>`
+                     .join("")}</ul>
+                   </div>`
                 : ""
             }
             ${

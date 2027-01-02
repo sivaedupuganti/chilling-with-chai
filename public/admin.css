@@ -915,7 +915,29 @@ html[data-theme="dark"] .admin-release-state.is-check-no-app-changes {
   gap: 8px;
 }
 
+.admin-staging-report {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-elevated);
+}
+
+.admin-staging-report[open] {
+  padding: 10px 12px 12px;
+}
+
+.admin-staging-report summary {
+  color: var(--ink);
+}
+
 .admin-staging-report section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.admin-env-queued {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
