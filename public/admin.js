@@ -1903,11 +1903,14 @@
         dep.updateUrl && release?.state !== "publishing" && (queuedPrs.length > 0 || paused || otherSha)
           ? `<a class="btn btn-ghost btn-xs" href="${esc(dep.updateUrl)}" target="_blank" rel="noopener">Update release ↗</a>`
           : "";
-      // The tester updates one page for every release and posts the results once it is ready.
-      const reportUrl = dep.stagingReportUrl || "";
-      const reportIsReady = stagedPrs.some((pr) => (pr.linkedIssueNumbers || []).some((n) => (dep.stagingChecks || {})[n]));
+      // Prefer built-in per-SHA Staging evidence when available; keep stagingReportUrl for backwards compatibility.
+      const evidenceUrl = dep.stagingEvidenceUrl || "";
+      const reportUrl = evidenceUrl || dep.stagingReportUrl || "";
+      const reportIsReady =
+        Boolean(evidenceUrl) ||
+        stagedPrs.some((pr) => (pr.linkedIssueNumbers || []).some((n) => (dep.stagingChecks || {})[n]));
       const reportLink =
-        reportUrl && release && reportIsReady
+        reportUrl && (release || evidenceUrl) && reportIsReady
           ? `<a class="btn btn-ghost btn-xs" href="${esc(reportUrl)}" target="_blank" rel="noopener">Screens ↗</a>`
           : "";
       // The release's own button comes before the queued PRs, so that it does not read as one of theirs.

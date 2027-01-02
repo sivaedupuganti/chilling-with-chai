@@ -112,6 +112,18 @@ from server.seo_pages import (
     render_privacy_page,
     render_seo_landing_page,
 )
+from server.staging_evidence import (
+    EvidenceError,
+    MAX_REPORT_BYTES,
+    MAX_SCREEN_BYTES,
+    MIN_EVIDENCE_KEY_LENGTH,
+    PayloadTooLargeError,
+    ScreenLimitError,
+    is_valid_screen_filename,
+    is_valid_sha,
+    render_evidence_html,
+    staging_evidence,
+)
 from server.store import (
     ADMIN_EMAIL, CODE_RUSH_TAGLINE, CODE_RUSH_TITLES, HOST_SILENT_DEFAULT_SECONDS, HOST_SILENT_MAX_SECONDS,
     HOST_SILENT_MIN_SECONDS, SAME_ANSWER_TAGLINE, SAME_ANSWER_TITLE, THEMES, store,
@@ -693,6 +705,11 @@ def build_admin_analytics_payload(days: int = 30, force_refresh: bool = False) -
             "approvalUrl": f"https://github.com/{get_github_repo()}/actions/workflows/publish.yml",
             "updateUrl": f"https://github.com/{get_github_repo()}/actions/workflows/stage.yml",
             "stagingChecks": staging_checks,
+            "stagingEvidenceUrl": (
+                f"/admin/evidence/{staging['gitSha']}"
+                if staging["gitSha"] and staging_evidence.has_evidence(staging["gitSha"])
+                else ""
+            ),
             "stagingReportUrl": store.staging_report_url(),
             "releasePaused": release_paused(merged_prs, release_runs),
             "waitingShaNotOnStaging": waiting_version_not_on_staging(
@@ -712,6 +729,18 @@ def growth_report_key() -> bytes:
     """The key for /api/growth-report. A missing or short one keeps the report off."""
     key = os.environ.get("GROWTH_REPORT_KEY", "").strip().encode("utf-8")
     return key if len(key) >= MIN_GROWTH_KEY_LENGTH else b""
+
+
+def staging_evidence_key() -> bytes:
+    """The key for POST /api/staging-evidence/*. A missing or short one keeps ingestion off."""
+    key = os.environ.get("STAGING_EVIDENCE_KEY", "").strip().encode("utf-8")
+    return key if len(key) >= MIN_EVIDENCE_KEY_LENGTH else b""
+
+
+_EVIDENCE_REPORT_POST_RE = re.compile(r"^/api/staging-evidence/([^/]+)$")
+_EVIDENCE_SCREEN_POST_RE = re.compile(r"^/api/staging-evidence/([^/]+)/screen/([^/]+)$")
+_ADMIN_EVIDENCE_PAGE_RE = re.compile(r"^/admin/evidence/([^/]+)/?$")
+_ADMIN_EVIDENCE_SCREEN_RE = re.compile(r"^/admin/evidence/([^/]+)/([^/]+)$")
 
 
 def build_growth_report() -> Dict:
@@ -2616,6 +2645,42 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
         secure = "; Secure" if is_https else ""
         return f"Path=/; HttpOnly; SameSite=Lax{secure}"
 
+    def _read_raw_body(self, max_bytes: int) -> Tuple[Optional[bytes], int]:
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            return None, 400
+        if length <= 0:
+            return None, 400
+        if length > max_bytes:
+            self.close_connection = True
+            return None, 413
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            return None, 400
+        if getattr(self, "_keep_alive_if_read", None) is not None:
+            self.close_connection = self._keep_alive_if_read
+        return raw, 200
+
+    def _verify_evidence_key(self) -> bool:
+        if is_staging_env():
+            self._send_json(404, {"error": "Not found."})
+            return False
+        key = staging_evidence_key()
+        if not key:
+            self._send_json(404, {"error": "Not found."})
+            return False
+        client_ip = self._client_ip()
+        if not self._check_rate_limit("staging_evidence_write", client_ip, 180, 60, strike=False):
+            return False
+        given = str(self.headers.get("X-Evidence-Key") or "").strip().encode("utf-8", "replace")
+        if not hmac.compare_digest(given, key):
+            if not self._check_rate_limit("staging_evidence_auth_fail", client_ip, 10, 60, strike=False):
+                return False
+            self._send_json(401, {"error": "Wrong or missing key."})
+            return False
+        return True
+
     def _read_json(self) -> Optional[Dict]:
         try:
             length = int(self.headers.get("Content-Length") or "0")
@@ -3164,13 +3229,87 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
                         broadcast_room(room)
             return
 
-        if pathname in ("/admin", "/analytics", "/releases", "/issues") and is_staging_env() and PRODUCTION_URL:
+        if (
+            pathname in ("/admin", "/analytics", "/releases", "/issues")
+            or pathname == "/admin/evidence"
+            or pathname.startswith("/admin/evidence/")
+        ) and is_staging_env() and PRODUCTION_URL:
+            target = f"{PRODUCTION_URL}/admin#releases"
+            m_screen = _ADMIN_EVIDENCE_SCREEN_RE.match(pathname)
+            m_page = _ADMIN_EVIDENCE_PAGE_RE.match(pathname)
+            if m_screen and is_valid_sha(m_screen.group(1)) and is_valid_screen_filename(m_screen.group(2)):
+                target = f"{PRODUCTION_URL}/admin/evidence/{m_screen.group(1)}/{m_screen.group(2)}"
+            elif m_page and is_valid_sha(m_page.group(1)):
+                target = f"{PRODUCTION_URL}/admin/evidence/{m_page.group(1)}"
             self.send_response(302)
-            self.send_header("Location", f"{PRODUCTION_URL}/admin#releases")
+            self.send_header("Location", target)
             self.send_header("Content-Length", "0")
             self._send_security_headers()
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
+            return
+
+        if pathname == "/admin/evidence" or pathname.startswith("/admin/evidence/"):
+            if not self._check_rate_limit("admin_evidence_read", self._client_ip(), 240, 60, strike=False):
+                return
+            m_screen = _ADMIN_EVIDENCE_SCREEN_RE.match(pathname)
+            m_page = _ADMIN_EVIDENCE_PAGE_RE.match(pathname)
+            if not self._current_admin():
+                if m_screen:
+                    self._send_json(401, {"error": "Admin sign-in required."})
+                else:
+                    body_html = (
+                        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+                        "<meta name='robots' content='noindex, nofollow'>"
+                        "<title>Admin sign-in required</title></head>"
+                        "<body style='font-family:sans-serif;padding:2rem'>"
+                        "<h1>Admin sign-in required</h1>"
+                        "<p>Sign in at <a href='/admin#releases'>/admin#releases</a> to view Staging evidence.</p>"
+                        "</body></html>"
+                    ).encode("utf-8")
+                    self.send_response(401)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body_html)))
+                    self._send_security_headers()
+                    self.send_header("Cache-Control", "no-store, private")
+                    self.end_headers()
+                    self.wfile.write(body_html)
+                return
+            if m_screen:
+                sha, filename = m_screen.group(1), m_screen.group(2)
+                raw = staging_evidence.get_screen(sha, filename)
+                if raw is None:
+                    self._send_json(404, {"error": "Screen not found."})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(raw)))
+                self._send_security_headers()
+                self.send_header("Cache-Control", "no-store, private")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            if m_page:
+                sha = m_page.group(1)
+                report = staging_evidence.get_report(sha)
+                if report is None:
+                    self._send_json(404, {"error": "Staging evidence not found."})
+                    return
+                screens = staging_evidence.list_screens(sha)
+                rendered = render_evidence_html(sha, report, screens).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(rendered)))
+                self._send_security_headers()
+                self.send_header(
+                    "Content-Security-Policy",
+                    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+                )
+                self.send_header("Cache-Control", "no-store, private")
+                self.end_headers()
+                self.wfile.write(rendered)
+                return
+            self._send_json(404, {"error": "Not found."})
             return
 
         if pathname == "/robots.txt":
@@ -3273,6 +3412,70 @@ class GreatMindsHandler(BaseHTTPRequestHandler):
             ALLOWED_ORIGINS,
         ):
             self._send_json(403, {"error": "Cross-origin request blocked."})
+            return
+
+        if pathname.startswith("/api/staging-evidence/"):
+            m_screen = _EVIDENCE_SCREEN_POST_RE.match(pathname)
+            m_report = _EVIDENCE_REPORT_POST_RE.match(pathname)
+            if not m_screen and not m_report:
+                self._send_json(404, {"error": "Not found."})
+                return
+            if not self._verify_evidence_key():
+                return
+            if m_screen:
+                sha, filename = m_screen.group(1), m_screen.group(2)
+                if not is_valid_sha(sha) or not is_valid_screen_filename(filename):
+                    self._send_json(400, {"error": "Invalid SHA or screen filename."})
+                    return
+                raw, status_code = self._read_raw_body(MAX_SCREEN_BYTES)
+                if raw is None:
+                    msg = (
+                        f"PNG exceeds maximum size of {MAX_SCREEN_BYTES} bytes."
+                        if status_code == 413
+                        else "Invalid or empty PNG body."
+                    )
+                    self._send_json(status_code, {"error": msg})
+                    return
+                try:
+                    result = staging_evidence.save_screen(sha, filename, raw)
+                except PayloadTooLargeError as exc:
+                    self._send_json(413, {"error": str(exc)})
+                    return
+                except (ScreenLimitError, EvidenceError) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(200, result)
+                return
+            sha = m_report.group(1)
+            if not is_valid_sha(sha):
+                self._send_json(400, {"error": "Invalid commit SHA."})
+                return
+            raw, status_code = self._read_raw_body(MAX_REPORT_BYTES)
+            if raw is None:
+                msg = (
+                    f"Report exceeds maximum size of {MAX_REPORT_BYTES} bytes."
+                    if status_code == 413
+                    else "Invalid JSON body."
+                )
+                self._send_json(status_code, {"error": msg})
+                return
+            try:
+                parsed_report = json.loads(raw.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                self._send_json(400, {"error": "Invalid JSON body."})
+                return
+            if not isinstance(parsed_report, dict):
+                self._send_json(400, {"error": "Report payload must be a JSON object."})
+                return
+            try:
+                result = staging_evidence.save_report(sha, parsed_report)
+            except PayloadTooLargeError as exc:
+                self._send_json(413, {"error": str(exc)})
+                return
+            except EvidenceError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            self._send_json(200, result)
             return
 
         body = self._read_json()

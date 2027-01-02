@@ -79,6 +79,20 @@ curl -H "X-Growth-Key: $GROWTH_REPORT_KEY" https://chillinwithchai.fun/api/growt
 - **Nothing else**: the key does not sign in, change anything or open `/admin` or `/api/analytics/*`.
 - **Limit**: 10 requests a minute for each IP address, right or wrong.
 
+### 2.7 Staging Evidence Ingestion & Admin Viewer (`server/staging_evidence.py`)
+Per-release Staging evidence bundles (JSON report + validated PNG screenshots) are stored on Production under `<ARCADE_DATA_DIR>/staging-evidence/<sha>/` using atomic writes and automatic pruning past the newest 10 releases.
+
+- **Ingestion (Production only)**:
+  - `POST /api/staging-evidence/<sha>` — stores `report.json` (JSON object, max 512 KB).
+  - `POST /api/staging-evidence/<sha>/screen/<filename>` — stores a validated `.png` image (PNG signature + IHDR check, max 4 MB per screen, max 60 screens per SHA).
+  - **Key**: `STAGING_EVIDENCE_KEY` on the Production server, at least 32 characters, compared in constant time against header `X-Evidence-Key`. Without it (unset or under 32 characters), or on Staging (`APP_ENV=staging`), the endpoints answer `404`. A wrong or missing key answers `401` (rate-limited after 10 bad tries/min).
+  - **Isolation**: `X-Evidence-Key` only authorizes uploading evidence bundles; it never signs into `/admin`, `/admin/evidence/*`, `/api/analytics/*`, or `/api/growth-report`.
+- **Viewer (Admin-only on Production)**:
+  - `GET /admin/evidence/<sha>` renders a self-contained light/dark HTML viewer with the end-to-end summary and before/after screens, served with `Cache-Control: no-store, private` and a restrictive CSP (`default-src 'none'; img-src 'self'`).
+  - `GET /admin/evidence/<sha>/<filename>` serves the stored PNG image.
+  - Both routes require an active admin session (`_current_admin()`) on Production (`401` otherwise) and issue a `302` redirect to Production when accessed on Staging.
+  - When evidence exists for `stagingGitSha`, `build_admin_analytics_payload()` exposes `deployment.stagingEvidenceUrl` (`/admin/evidence/<sha>`) alongside legacy `deployment.stagingReportUrl`, and `/admin#releases` links **Screens ↗** to `stagingEvidenceUrl || stagingReportUrl`.
+
 ---
 
 ## 3. Configuration & Environment Variables
@@ -92,6 +106,7 @@ curl -H "X-Growth-Key: $GROWTH_REPORT_KEY" https://chillinwithchai.fun/api/growt
 | `ARCADE_SESSION_SECRET` | Recommended in prod | Random per boot | HMAC-SHA256 signing key for persistent sessions across restarts |
 | `GOOGLE_CLIENT_ID` | Optional | *(empty)* | Enables Google Identity Services sign-in button |
 | `GROWTH_REPORT_KEY` | Optional | *(empty)* | Key for the growth report (2.6); empty or under 32 characters keeps it off |
+| `STAGING_EVIDENCE_KEY` | Optional | *(empty)* | Key for Staging evidence uploads (2.7, `X-Evidence-Key`, Production only); empty or under 32 characters keeps ingestion off |
 | `GEMINI_API_KEY` | Optional | *(empty)* | Enables Gemini Design Agent, Repository Generator, and HTML5 Coding Agent |
 | `GEMINI_DESIGN_MODEL` | No | `gemini-3.5-flash-lite` | Fast, low-cost model for blueprint chat, JSON patches, and content banks |
 | `GEMINI_CODE_MODEL` / `GEMINI_MODEL` | No | `gemini-4-hydrogen` | High-capability model for HTML5 game generation and bug-fix patches |

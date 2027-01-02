@@ -102,6 +102,7 @@ See [`.env.example`](./.env.example) for the configuration template:
 | `GEMINI_API_KEY` | *(unset)* | Optional Gemini API key for Shooting Stars live fact-checking & semantic issue matching |
 | `GEMINI_VALIDATOR_MODEL` | `gemini-3.5-flash-lite` | Optional Gemini model override |
 | `GROWTH_REPORT_KEY` | *(unset)* | Turns on the read-only [growth report](./docs/specs/05-security-auth-deployment.md#26-growth-report-for-scheduled-checks). At least 32 characters |
+| `STAGING_EVIDENCE_KEY` | *(unset)* | Production only. Accepts Staging evidence uploads at `/api/staging-evidence/<sha>` (`X-Evidence-Key`). At least 32 characters |
 | `DEFAULT_MAX_PLAYERS` | `40` | Default per-room player limit |
 | `MAX_PLAYERS_PER_ROOM` | `50` | Hard ceiling for players in a single room |
 | `MAX_ROOMS` | `2000` | Max concurrent rooms in memory |
