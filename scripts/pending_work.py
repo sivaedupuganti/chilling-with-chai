@@ -31,7 +31,8 @@ RULE_PATHS = (".github/", ".agents/", ".claude/", ".gemini/", ".cursor", "AGENTS
               "CONTRIBUTING.md", "SECURITY.md", "docs/JOIN_WITH_AGENTS.md", "docs/RELEASE_PROCESS.md",
               "scripts/pending_work.py", "scripts/release_", "server/claims.py")
 # Admin merges changes to these too, so that agents cannot loosen their own limits.
-ADMIN_PATHS = (*RULE_PATHS, "Dockerfile", "scripts/deploy_", "scripts/request_approval.sh")
+ADMIN_PATHS = (*RULE_PATHS, "Dockerfile", "scripts/deploy_", "scripts/request_approval.sh",
+               "scripts/stage_evidence.mjs", "scripts/live_check/")
 
 _REVIEW_RE = re.compile(r"\A<!-- review:(ok|findings):([0-9a-f]{40}) -->")
 _ANSWER_RE = re.compile(r"\A<!-- review-answered:([0-9a-f]{40}) -->")

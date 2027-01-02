@@ -125,7 +125,8 @@ for _ in $(seq 6); do # the switch can take a few seconds to reach the public ad
   sleep 5
 done
 [[ "$live" == "true" ]] || { echo "❌ The live site does not serve a healthy copy of this version." >&2; exit 1; }
-python3 scripts/validate_gameplay.py --base-url "$LIVE_URL"
+# Full 17-game validation already ran on green before switching; verify live routing/SSE with a fast 1-game smoke check.
+python3 scripts/validate_gameplay.py --base-url "$LIVE_URL" --games great-minds
 SWITCHED="false" # it works, so nothing below may take players back
 
 if [[ "$AGAIN" == "false" ]]; then

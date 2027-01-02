@@ -1,8 +1,9 @@
 name: Live Site Check
 
 # Plays one round of every published game on the live site in a real browser after each
-# successful Publish run, nightly, or when started by hand. Never modifies the repository or
-# accesses Cloud/Production secrets.
+# successful Publish run, nightly, or when started by hand. External media HEAD checks
+# (flags & song clips) run on the nightly schedule or when explicitly requested. Never
+# modifies the repository or accesses Cloud/Production secrets.
 on:
   workflow_run:
     workflows: [Publish]
@@ -12,13 +13,22 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "Site URL to check (default: https://chillinwithchai.fun)"
+        description: "Site URL to check"
         required: false
+        type: choice
         default: "https://chillinwithchai.fun"
+        options:
+          - "https://chillinwithchai.fun"
+          - "https://great-minds-staging-4tmq3f3fcq-uc.a.run.app"
       games:
         description: "Optional comma-separated list of game IDs to check"
         required: false
         default: ""
+      check_media:
+        description: "Also check all external flag images and song clip URLs (always runs nightly)"
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -60,15 +70,20 @@ jobs:
         if: steps.gate.outputs.skip != 'true'
         run: |
           cd scripts/live_check
-          npm install --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: Play every published game on the live site
         if: steps.gate.outputs.skip != 'true'
         env:
           TARGET_URL: ${{ inputs.url || 'https://chillinwithchai.fun' }}
           TARGET_GAMES: ${{ inputs.games || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+          CHECK_MEDIA: ${{ inputs.check_media || false }}
         run: |
-          args=(--url "$TARGET_URL" --repo "$GITHUB_WORKSPACE" --out /tmp/live-check)
+          args=(--url "$TARGET_URL" --out /tmp/live-check)
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$CHECK_MEDIA" = "true" ]; then
+            args+=(--repo "$GITHUB_WORKSPACE")
+          fi
           if [ -n "$TARGET_GAMES" ]; then
             args+=(--games "$TARGET_GAMES")
           fi
