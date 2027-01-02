@@ -886,6 +886,16 @@ html[data-theme="dark"] .admin-release-state.is-not-released {
   color: #fda4af;
 }
 
+.admin-release-state.is-check-no-app-changes {
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.45);
+}
+
+html[data-theme="dark"] .admin-release-state.is-check-no-app-changes {
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
 .admin-env-ids summary {
   cursor: pointer;
 }

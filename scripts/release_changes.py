@@ -133,9 +133,20 @@ def _failed(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def checks_summary(items: List[Dict[str, Any]]) -> str:
     """What the approver should know first: what failed, and what was not tested."""
-    untested = [i for i in items if i["issue"] and (i.get("check") or {}).get("result", "not tested") == "not tested"]
-    nothing = [i for i in untested if not i.get("app", True)]
-    untested = [i for i in untested if i.get("app", True)]
+    nothing = [
+        i
+        for i in items
+        if i["issue"]
+        and (
+            (i.get("check") or {}).get("result") == "no app changes"
+            or (not i.get("app", True) and (i.get("check") or {}).get("result", "not tested") == "not tested")
+        )
+    ]
+    untested = [
+        i
+        for i in items
+        if i["issue"] and i not in nothing and (i.get("check") or {}).get("result", "not tested") == "not tested"
+    ]
     lines = [
         f"**{label}: {', '.join('#' + str(i['issue']) for i in found)}.**"
         for label, found in (("Failed on Staging", _failed(items)), ("Not tested on Staging", untested))

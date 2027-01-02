@@ -656,7 +656,11 @@ def extract_issue_priority(labels: List[str]) -> str:
 
 
 # The first line of the Staging tester's comment on an issue (.agents/agents/staging-tester.md).
-STAGING_CHECK_LINE = re.compile(r"\*\*Staging check\*\* of version ([0-9a-f]{7,40}): \*{0,2}(pass|fail|not tested)\b", re.I)
+STAGING_CHECK_LINE = re.compile(
+    r"\*\*Staging check\*\* of version ([0-9a-f]{7,40}): \*{0,2}(pass|fail|no app changes|not tested)\b",
+    re.I,
+)
+_NO_APP_CHANGE_NOTE_RE = re.compile(r"no app files|app does not change|nothing in.*server/", re.I)
 
 def _pr_issue_fields(branch: str, title: str, body: str) -> Dict[str, Any]:
     linked = linked_issue_numbers(branch, title, body)
@@ -1252,6 +1256,8 @@ class GitHubFeedbackService:
         if not issue:
             return None
         text = str(raw["body"]).partition("\n")[2].replace("_Team Masala_", "").strip()
+        if result == "not tested" and _NO_APP_CHANGE_NOTE_RE.search(text):
+            result = "no app changes"
         return issue, {"result": result, "url": str(raw.get("html_url") or ""), "text": text[:4000]}
 
     def _fetch_comment_pages(

@@ -1815,7 +1815,7 @@
         .map((number) => {
           const check = (dep.stagingChecks || {})[number];
           return check
-            ? `<a class="admin-meta-chip admin-release-state is-check-${check.result.replace(" ", "-")}" href="${esc(check.url)}" target="_blank" rel="noopener">#${esc(number)} ${esc(check.result)} ↗</a>`
+            ? `<a class="admin-meta-chip admin-release-state is-check-${check.result.replace(/\s+/g, "-")}" href="${esc(check.url)}" target="_blank" rel="noopener">#${esc(number)} ${esc(check.result)} ↗</a>`
             : `<span class="admin-meta-chip">#${esc(number)} no result yet</span>`;
         })
         .join(" ");
@@ -1840,7 +1840,7 @@
       const checks = dep.stagingChecks || {};
       const found = numbers.filter((n) => checks[n]);
       if (!found.length) return `<p class="admin-env-sub">Staging report is not ready yet</p>`;
-      const counts = ["fail", "not tested", "pass"]
+      const counts = ["fail", "not tested", "no app changes", "pass"]
         .map((result) => [found.filter((n) => checks[n].result === result).length, result])
         .concat([[numbers.length - found.length, "no result yet"]])
         .filter(([count]) => count > 0)
@@ -1858,7 +1858,7 @@
                   <h3>#${esc(n)} ${esc(titleOf(n))}</h3>
                   ${
                     check
-                      ? `<a class="admin-meta-chip admin-release-state is-check-${check.result.replace(" ", "-")}" href="${esc(check.url)}" target="_blank" rel="noopener">${esc(check.result)} ↗</a>
+                      ? `<a class="admin-meta-chip admin-release-state is-check-${check.result.replace(/\s+/g, "-")}" href="${esc(check.url)}" target="_blank" rel="noopener">${esc(check.result)} ↗</a>
                          ${renderReportText(check.text)}`
                       : `<span class="admin-meta-chip">no result yet</span>`
                   }

@@ -739,6 +739,35 @@ class TestRequestApproval(unittest.TestCase):
         self.assertEqual(parsed_bot[1]["result"], "pass")
         self.assertIsNone(GitHubFeedbackService._parse_staging_check(stranger_fail, SHA_A))
 
+    def test_non_app_staging_check_reports_no_app_changes(self):
+        from server.claims import WORKFLOW_LOGIN
+
+        direct = {
+            "body": f"**Staging check** of version {SHA_A[:7]}: no app changes\n\n- **no app changes**: Only workflow files changed.",
+            "author_association": "NONE",
+            "user": {"login": WORKFLOW_LOGIN},
+            "html_url": "http://x/no-app",
+            "issue_url": "https://api.github.com/repos/o/r/issues/422",
+        }
+        legacy = {
+            "body": f"**Staging check** of version {SHA_A[:7]}: not tested\n\n- **not tested**: No app files (server/, public/, Dockerfile) were changed.",
+            "author_association": "NONE",
+            "user": {"login": WORKFLOW_LOGIN},
+            "html_url": "http://x/legacy",
+            "issue_url": "https://api.github.com/repos/o/r/issues/422",
+        }
+        self.assertEqual(GitHubFeedbackService._parse_staging_check(direct, SHA_A)[1]["result"], "no app changes")
+        self.assertEqual(GitHubFeedbackService._parse_staging_check(legacy, SHA_A)[1]["result"], "no app changes")
+
+        items = [
+            {"issue": 422, "pr": 421, "title": "Workflow update", "app": False, "check": {"result": "no app changes", "url": "http://x/no-app"}},
+        ]
+        self.assertEqual(
+            release_changes.checks_summary(items),
+            "Not tested, because the app does not change: #422.",
+        )
+        self.assertIn("[no app changes](http://x/no-app)", release_changes.as_markdown(REPO, items))
+
     def test_a_newer_version_replaces_older_requests_but_not_one_to_go_back(self):
         old, live, new, newest = self.versions
         waiting = ((10, new), (11, old), (60, newest))

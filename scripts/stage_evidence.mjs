@@ -61,7 +61,7 @@ const MAX_SCREENS = 60;
 const MAX_SCREEN_BYTES = 4 * 1024 * 1024;
 const STEP_MS = 15000;
 const WRITE_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-const STAGING_CHECK_RE = /\*\*Staging check\*\* of version ([0-9a-f]{7,40}): \*{0,2}(pass|fail|not tested)\b/i;
+const STAGING_CHECK_RE = /\*\*Staging check\*\* of version ([0-9a-f]{7,40}): \*{0,2}(pass|fail|no app changes|not tested)\b/i;
 
 const FILE_TO_GAME = [
   [/starshot/i, "starshot"],
@@ -547,9 +547,14 @@ async function main() {
           app: false,
           url: baseRepoUrl ? `${baseRepoUrl}/issues/${issueNum}` : "",
           prUrl: baseRepoUrl && prNum ? `${baseRepoUrl}/pull/${prNum}` : "",
-          result: "not tested",
-          summary: "PR changes nothing in server/, public/, or Dockerfile.",
-          items: [{ result: "not tested", text: "No app files (server/, public/, Dockerfile) were changed." }],
+          result: "no app changes",
+          summary: "Only workflow, test, or doc files changed — no Staging app check needed.",
+          items: [
+            {
+              result: "no app changes",
+              text: "Only workflow, test, or doc files changed (no files in server/, public/, or Dockerfile).",
+            },
+          ],
           screens: [],
         };
       }
